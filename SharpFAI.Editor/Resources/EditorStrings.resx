@@ -178,7 +178,7 @@
   <data name="HelpTiles" xml:space="preserve"><value>Direction keys place tiles · Tab midspin · Shift+Space full turn · F5/F7 polygons</value></data>
   <data name="HelpSelect" xml:space="preserve"><value>← / → select a tile · Shift extends selection · Home / End first or last tile</value></data>
   <data name="HelpDelete" xml:space="preserve"><value>Backspace deletes the current tile · Delete deletes the next · Ctrl deletes to one side</value></data>
-  <data name="HelpClipboard" xml:space="preserve"><value>Ctrl+C/X/V copy/cut/paste · Shift acts on events</value></data>
+  <data name="HelpClipboard" xml:space="preserve"><value>Ctrl+C/X/V copy/cut/paste · Ctrl+Shift+V merge events</value></data>
   <data name="HelpTransforms" xml:space="preserve"><value>Ctrl+L flips · Shift changes axis · Ctrl+comma/period/slash rotates</value></data>
   <data name="HelpEvents" xml:space="preserve"><value>↑ / ↓ cycle event types · Shift cycles event instances</value></data>
   <data name="HelpEventPages" xml:space="preserve"><value>[ / ] page through events of the same type · Shift jumps to either end</value></data>
@@ -831,7 +831,7 @@
   <data name="TimelineMeasure" xml:space="preserve"><value>Bar {0:0} · Beat {1}</value></data>
   <data name="TimelineAtTime" xml:space="preserve"><value>Beat at {0}</value></data>
   <data name="TimelineNumerator" xml:space="preserve"><value>Beats per bar</value></data>
-  <data name="TimelineBpm" xml:space="preserve"><value>BPM (timeline only)</value></data>
+  <data name="TimelineBpm" xml:space="preserve"><value>BPM (timeline and metronome)</value></data>
   <data name="TimelineLevelBpm" xml:space="preserve"><value>Level BPM ({0:G8})</value></data>
   <data name="TimelineBpmInvalid" xml:space="preserve"><value>Enter a positive BPM or leave it blank.</value></data>
   <data name="TimelineDenominator" xml:space="preserve"><value>Beat unit</value></data>

@@ -970,6 +970,24 @@ public sealed class TestImageDecorationSize
         });
     }
 
+    [TestCase(0.5)]
+    [TestCase(1.0)]
+    [TestCase(1.3)]
+    [TestCase(2.0)]
+    public void PlanetSpritesAdvanceAtTwelveFramesPerPlaybackSecond(double playbackRate)
+    {
+        var export = VideoExportTiming.Create(null, 3 * playbackRate, playbackRate, 24, 0);
+        for (int outputFrame = 0; outputFrame < export.FrameCount; outputFrame++)
+        {
+            int expected = outputFrame / 2 % 11;
+            double chartTime = export.TimeAt(outputFrame);
+            string expectedImage = expected == 0 ? ObjectDecorationArt.PlanetKey : $"{ObjectDecorationArt.PlanetKey}-{expected}";
+            Assert.That(SpriteRenderer.PlanetFrameAt(chartTime, playbackRate), Is.EqualTo(expected), $"Output frame {outputFrame}");
+            Assert.That(ObjectDecorationArt.PlanetImageAt(chartTime, playbackRate), Is.EqualTo(expectedImage), $"Output frame {outputFrame}");
+        }
+        Assert.That(SpriteRenderer.PlanetFrameAt(-0.25, playbackRate), Is.Zero);
+    }
+
     [TestCase("Circle", 500f)]
     [TestCase("Rectangle", 0f)]
     public void ParticleShapeControlsDefaultSpeed(string shape, float speed)

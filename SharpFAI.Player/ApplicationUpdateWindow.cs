@@ -58,12 +58,44 @@ internal sealed unsafe class ApplicationUpdateWindow : IDisposable
         }
         if (!_open) return;
 
-        ImGui.SetNextWindowSize(new ImVec2 { x = 440 }, (int)ImGuiCond.ImGuiCond_FirstUseEver);
+        ImVec2 workSize = ImGui.GetMainViewport()->WorkSize;
+        float quarterWidth = Math.Clamp(MathF.Floor(Math.Min((workSize.x - 24f) / 4f, (workSize.y - 24f) / 3f)), 1f, 110f);
+        ImGui.SetNextWindowSize(new ImVec2 { x = 4f * quarterWidth, y = 3f * quarterWidth });
         if (ImGui.Begin(Tr("软件更新", "Software Update") + "###application-update", ref _open,
-                (int)(ImGuiWindowFlags.ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags.ImGuiWindowFlags_NoCollapse)) != 0)
+                (int)(ImGuiWindowFlags.ImGuiWindowFlags_NoResize | ImGuiWindowFlags.ImGuiWindowFlags_NoCollapse |
+                    ImGuiWindowFlags.ImGuiWindowFlags_NoDocking)) != 0)
         {
             ImGui.TextUnformatted(Tr("当前版本 ", "Current version ") + ApplicationUpdater.CurrentVersion);
             if (_error is not null) ImGui.TextWrapped(_error);
+            string? installHint = ApplicationUpdater.Executable is null
+                ? Tr("请使用发布版可执行文件安装更新。", "Run the published executable to install updates.") : null;
+            if (_offer is { } offer)
+            {
+                ImGui.TextUnformatted($"{Tr("可用更新", "Update available")} {offer.Version} · {offer.Size / (1024d * 1024):F1} MiB");
+                ImGui.TextLinkOpenURL(Tr("打开 GitHub Release", "Open GitHub release"), offer.Page.AbsoluteUri);
+                ImGui.TextUnformatted(Tr("更新内容", "Release notes"));
+                if (offer.Notes.Length == 0)
+                    ImGui.TextUnformatted(Tr("此版本未提供更新说明。", "No release notes were provided."));
+                else
+                {
+                    float controlsHeight = ImGui.GetFrameHeightWithSpacing();
+                    if (_downloading is not null || _ready is not null)
+                        controlsHeight *= 2f;
+                    else if (installHint is not null)
+                    {
+                        float hintHeight = ImGui.CalcTextSize(installHint, null, 0, ImGui.GetContentRegionAvail().x).y;
+                        controlsHeight += Math.Max(hintHeight, ImGui.GetFrameHeight()) + ImGui.GetStyle()->ItemSpacing.y;
+                    }
+                    if (ImGui.BeginChild("##release-notes", new ImVec2 { y = -controlsHeight },
+                            (int)ImGuiChildFlags.ImGuiChildFlags_Borders) != 0)
+                    {
+                        ImGui.PushTextWrapPos(0);
+                        ImGui.TextUnformatted(offer.Notes);
+                        ImGui.PopTextWrapPos();
+                    }
+                    ImGui.EndChild();
+                }
+            }
             if (_checking is not null)
                 ImGui.TextUnformatted(Tr("正在检查 GitHub 更新…", "Checking GitHub for updates…"));
             else if (_downloading is not null && _offer is { } downloading)
@@ -79,25 +111,36 @@ internal sealed unsafe class ApplicationUpdateWindow : IDisposable
                 if (ImGui.Button(Tr("安装并重启", "Install and restart"), default) != 0) requestRestart();
                 ImGui.EndDisabled();
             }
-            else if (_offer is { } offer)
+            else if (_offer is { } available)
             {
-                ImGui.TextUnformatted($"{Tr("可用更新", "Update available")} {offer.Version} · {offer.Size / (1024d * 1024):F1} MiB");
-                if (ApplicationUpdater.Executable is null)
-                    ImGui.TextWrapped(Tr("请使用发布版可执行文件安装更新。", "Run the published executable to install updates."));
-                else
+                if (installHint is not null)
+                    ImGui.TextWrapped(installHint);
+                if (ImGui.Button(Tr("稍后", "Later"), default) != 0) _open = false;
+                if (installHint is null)
                 {
+                    ImGui.SameLine();
+                    string downloadLabel = Tr("下载、安装并重启", "Download, install and restart");
+                    float availableWidth = ImGui.GetContentRegionAvail().x;
+                    float padding = 2f * ImGui.GetStyle()->FramePadding.x;
+                    float downloadWidth = ImGui.CalcTextSize(downloadLabel).x + padding;
+                    if (downloadWidth > availableWidth)
+                    {
+                        downloadLabel = Tr("下载并重启", "Download & restart");
+                        downloadWidth = ImGui.CalcTextSize(downloadLabel).x + padding;
+                    }
+                    ImGui.SetCursorPosX(ImGui.GetCursorPosX() + Math.Max(0f, availableWidth - downloadWidth));
+
                     ImGui.BeginDisabled((byte)(canRestart ? 0 : 1));
-                    if (ImGui.Button(Tr("下载、安装并重启", "Download, install and restart"), default) != 0)
+                    if (ImGui.Button(downloadLabel, default) != 0)
                     {
                         _error = null;
                         Interlocked.Exchange(ref _bytes, 0);
                         _downloadCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-                        _downloading = ApplicationUpdater.DownloadAsync(offer, bytes => Interlocked.Exchange(ref _bytes, bytes),
+                        _downloading = ApplicationUpdater.DownloadAsync(available, bytes => Interlocked.Exchange(ref _bytes, bytes),
                             _downloadCancellation.Token);
                     }
                     ImGui.EndDisabled();
                 }
-                if (ImGui.Button(Tr("稍后", "Later"), default) != 0) _open = false;
             }
             else if (_upToDate)
                 ImGui.TextUnformatted(Tr("已是最新版本。", "You are up to date."));

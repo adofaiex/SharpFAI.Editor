@@ -192,16 +192,24 @@ internal sealed partial class EditorDocument
     public bool CanInsertTiles(int floor, ReadOnlySpan<double> angles) =>
         floor >= 0 && floor <= LastFloor && !angles.IsEmpty && (floor != 0 || angles[0] != 999);
 
-    public void InsertTiles(int floor, double[] angles) => InsertTiles(floor, angles, [], []);
+    public void InsertTiles(int floor, double[] angles)
+    {
+        if (CanInsertTiles(floor, angles))
+            Apply(CreateTileInsertion(floor, angles, [], [], null));
+    }
 
     public sealed record TileClipboard(double[] Angles, JObject[] Actions, JObject[] Decorations,
-        int SourceFirst = 1, int SourceLastFloor = 0);
+        int SourceFirst, int SourceLastFloor)
+    {
+        public bool IsSingle => Angles.Length == 1;
+    }
 
     public TileClipboard CopyTiles(int first, int last)
     {
-        first = Math.Max(1, first);
-        return new(_angles.Skip(first - 1).Take(last - first + 1).Values<double>().ToArray(),
-            CopyRange(_actions, first, last), CopyRange(_decorations, first, last), first, LastFloor);
+        int firstAngle = Math.Max(0, first - 1);
+        var angles = _angles.Skip(firstAngle).Take(last - firstAngle).Values<double>();
+        return new(first == 0 ? [0, .. angles] : [.. angles], CopyRange(_actions, first, last),
+            CopyRange(_decorations, first, last, tileRelativeOnly: true), first, LastFloor);
     }
 
     public IEnumerable<JObject> ActionsOfType(string type) =>
@@ -218,7 +226,7 @@ internal sealed partial class EditorDocument
         return reversed;
     }
 
-    private static JObject[] CopyRange(JArray source, int first, int last)
+    private static JObject[] CopyRange(JArray source, int first, int last, bool tileRelativeOnly = false)
     {
         List<JObject> copies = [];
         foreach (JToken item in source)
@@ -226,6 +234,7 @@ internal sealed partial class EditorDocument
             if (!TryReadFloor(item, out int floor) || floor < first || floor > last) continue;
             if (item is JObject action)
             {
+                if (tileRelativeOnly && !IsTileDecoration(action)) continue;
                 var copy = (JObject)action.DeepClone();
                 copy["floor"] = floor - first;
                 copies.Add(copy);
@@ -235,6 +244,8 @@ internal sealed partial class EditorDocument
         }
         return copies.ToArray();
     }
+
+    private static bool IsTileDecoration(JObject item) => item.Value<string>("relativeTo") == "Tile";
 
     private static bool TryReadFloor(JToken item, out int floor)
     {
@@ -246,15 +257,52 @@ internal sealed partial class EditorDocument
         return TwirlEventToken.TryGetFloor(item, out floor);
     }
 
-    public void PasteTiles(int after, TileClipboard clipboard, bool includeDecorations)
+    public int? PasteTiles(int first, int last, TileClipboard clipboard, bool includeDecorations, EditorCatalog? catalog = null)
     {
+        if (first < 0 || first > last || last > LastFloor)
+            return null;
+        if (clipboard.IsSingle)
+            return PasteTileContents(first, last, clipboard, includeDecorations, overwrite: true, catalog: catalog) ? last : null;
+
+        bool replace = first != last;
+        int floor = replace ? first - 1 : first;
+        if (!CanInsertTiles(floor, clipboard.Angles) ||
+            (clipboard.Angles[0] != 999 && SameDirection(clipboard.Angles[0], IncomingAngle(floor) + 180)))
+            return null;
+
         // A whole-tile paste copies the source's events as-is onto newly inserted floors.
-        InsertTiles(after, clipboard.Angles, clipboard.Actions, includeDecorations ? clipboard.Decorations : [], clipboard);
+        JObject[] decorations = includeDecorations ? clipboard.Decorations : [];
+        if (replace)
+            ReplaceTiles(first, last, clipboard, decorations);
+        else
+            Apply(CreateTileInsertion(floor, clipboard.Angles, clipboard.Actions, decorations, clipboard));
+        return floor + clipboard.Angles.Length;
     }
 
-    private void InsertTiles(int floor, double[] angles, JObject[] actions, JObject[] decorations, TileClipboard? clipboard = null)
+    private void ReplaceTiles(int first, int last, TileClipboard clipboard, JObject[] decorations)
     {
-        if (!CanInsertTiles(floor, angles)) return;
+        int floor = first - 1;
+        Edit deletion = CreateTileDeletion(first, last);
+        Edit? insertion = null;
+        Apply(new(
+            () =>
+            {
+                deletion.Redo();
+                IndexEvents();
+                _floorNumbers = null;
+                _tileReferences = null;
+                insertion ??= CreateTileInsertion(floor, clipboard.Angles, clipboard.Actions, decorations, clipboard);
+                insertion.Value.Redo();
+            },
+            () =>
+            {
+                insertion!.Value.Undo();
+                deletion.Undo();
+            }, true, DecorationList: true));
+    }
+
+    private Edit CreateTileInsertion(int floor, double[] angles, JObject[] actions, JObject[] decorations, TileClipboard? clipboard)
+    {
         int oldLast = LastFloor;
         var references = ReferenceChanges(oldLast, oldLast + angles.Length,
             target => target > floor ? target + angles.Length : target, insertionFloor: floor);
@@ -263,7 +311,7 @@ internal sealed partial class EditorDocument
         JValue[] values = angles.Select(angle => new JValue(angle)).ToArray();
         var events = actions.Select(AtDestination).ToArray();
         var objects = decorations.Select(AtDestination).ToArray();
-        Apply(new(
+        return new(
             () =>
             {
                 InsertAngles(_angles, floor, values);
@@ -283,32 +331,43 @@ internal sealed partial class EditorDocument
             },
             false, Insertion: clipboard is null
                 ? new(floor, (double[])angles.Clone(), movedFloors.Length != 0 || references.Length != 0) : null,
-            DecorationList: movedFloors.Length != 0 || decorations.Length != 0));
+            DecorationList: movedFloors.Length != 0 || decorations.Length != 0);
 
-        JObject AtDestination(JObject item)
-        {
-            JObject copy = (JObject)item.DeepClone();
-            copy["floor"] = floor + 1 + Floor(item);
-            if (clipboard is not null)
-                foreach (string key in TileReferenceKeys(copy))
-                    if (copy[key] is JArray reference && reference.Count >= 2 &&
-                        reference[1]!.Value<string>() is "Start" or "End")
-                    {
-                        bool end = reference[1]!.Value<string>() == "End";
-                        int target = reference[0]!.Value<int>() + (end ? clipboard.SourceLastFloor : 0);
-                        int relative = target - clipboard.SourceFirst;
-                        target = relative >= 0 && relative < clipboard.Angles.Length
-                            ? floor + 1 + relative : target > floor ? target + angles.Length : target;
-                        reference[0] = target - (end ? oldLast + angles.Length : 0);
-                    }
+        JObject AtDestination(JObject item) => CopyAtFloor(item, floor + 1, clipboard, oldLast);
+    }
+
+    private static JObject CopyAtFloor(JObject item, int firstFloor, TileClipboard? clipboard, int lastFloor)
+    {
+        JObject copy = (JObject)item.DeepClone();
+        copy["floor"] = clipboard is null ? firstFloor : firstFloor + Floor(item);
+        if (clipboard is null)
             return copy;
+
+        int inserted = clipboard.Angles.Length;
+        foreach (string key in TileReferenceKeys(copy))
+        {
+            if (copy[key] is not JArray { Count: >= 2 } reference ||
+                reference[1]!.Value<string>() is not ("Start" or "End")) continue;
+
+            bool end = reference[1]!.Value<string>() == "End";
+            int target = reference[0]!.Value<int>() + (end ? clipboard.SourceLastFloor : 0);
+            int relative = target - clipboard.SourceFirst;
+            if (relative >= 0 && relative < inserted) target = firstFloor + relative;
+            else if (target >= firstFloor) target += inserted;
+            reference[0] = target - (end ? lastFloor + inserted : 0);
         }
+        return copy;
     }
 
     public void DeleteTiles(int first, int last)
     {
         if (first < 1 || last > LastFloor || first > last)
             return;
+        Apply(CreateTileDeletion(first, last));
+    }
+
+    private Edit CreateTileDeletion(int first, int last)
+    {
         int count = last - first + 1;
         int newLast = LastFloor - count;
         var references = ReferenceChanges(LastFloor, newLast,
@@ -318,9 +377,8 @@ internal sealed partial class EditorDocument
         for (int i = 0; i < count; i++) angles[i] = _angles[first - 1 + i]!;
         if (last == LastFloor && references.Length == 0 && !(_floorNumbers ??= IndexFloorNumbers()).HasAfter(first - 1))
         {
-            Apply(new(() => RemoveTailAngles(_angles, count), () => { foreach (var angle in angles) _angles.Add(angle); },
-                false, TailRemoval: count));
-            return;
+            return new(() => RemoveTailAngles(_angles, count), () => { foreach (var angle in angles) _angles.Add(angle); },
+                false, TailRemoval: count);
         }
         var moved = AnchorsAfter(last);
         var removed = _actions.Select((token, index) => (token, index))
@@ -331,7 +389,7 @@ internal sealed partial class EditorDocument
         var removedMods = modEvents?.Select((item, index) => (Item: item, Index: index))
             .Where(entry => entry.Item is JObject item && item["anchor"] is JObject anchor && TryReadFloor(anchor, out int floor) &&
                 floor >= first && floor <= last).ToArray() ?? [];
-        Apply(new(
+        return new(
             () =>
             {
                 for (int i = last - 1; i >= first - 1; i--) _angles.RemoveAt(i);
@@ -352,7 +410,7 @@ internal sealed partial class EditorDocument
                 MoveAnchors(attached, 0);
                 MoveAnchors(moved, 0);
                 WriteReferences(references, false);
-            }, true, DecorationList: true));
+            }, true, DecorationList: true);
     }
 
     public void TransformTiles(int first, int last, Func<double, double> transform, TrackTransform? eventTransform = null)
@@ -412,25 +470,87 @@ internal sealed partial class EditorDocument
         EditorCatalog.ExclusiveEventSlot(type) is not { } slot ||
         !Events(floor).Any(item => EditorCatalog.ExclusiveEventSlot(Type(item)) == slot);
 
+    public bool PasteTileContents(int first, int last, TileClipboard clipboard, bool includeDecorations, bool overwrite,
+        EditorCatalog? catalog = null)
+    {
+        if (first < 0 || first > last || last > LastFloor || clipboard.Angles.Length == 0)
+            return false;
+        bool repeat = first != last;
+        if (repeat && !clipboard.IsSingle)
+            return false;
+        if (repeat) first = Math.Max(1, first);
+        else last = Math.Min(LastFloor, first + clipboard.Angles.Length - 1);
+
+        var actions = clipboard.Actions.ToLookup(Floor);
+        var decorations = clipboard.Decorations.ToLookup(Floor);
+        List<JObject> events = [];
+        List<JObject> objects = [];
+        HashSet<int> replaced = [];
+        for (int floor = first; floor <= last; floor++)
+        {
+            int offset = repeat ? 0 : floor - first;
+            if (!actions.Contains(offset) && !decorations.Contains(offset)) continue;
+            if (overwrite) replaced.Add(floor);
+            CopyPastedEvents(floor, actions[offset], events, overwrite, catalog);
+            if (includeDecorations)
+                foreach (JObject item in decorations[offset])
+                    objects.Add(CopyAtFloor(item, floor, null, LastFloor));
+        }
+
+        var removed = replaced.Count == 0 ? [] : _actions.Select((item, index) => (Item: item, Index: index))
+            .Where(entry => TryReadFloor(entry.Item, out int floor) && replaced.Contains(floor)).ToArray();
+        ApplyPastedItems(events, objects, removed);
+        return replaced.Count != 0 || events.Count != 0 || objects.Count != 0;
+    }
+
     public void PasteEvents(int floor, IEnumerable<JObject> items, bool decoration)
     {
-        var occupied = decoration ? null : Events(floor).Select(item => EditorCatalog.ExclusiveEventSlot(Type(item)))
-            .OfType<string>().ToHashSet(StringComparer.Ordinal);
-        List<JObject> copies = [];
-        foreach (JObject item in items)
+        List<JObject> events = [];
+        List<JObject> objects = [];
+        if (decoration)
+            foreach (JObject item in items)
+                objects.Add(CopyAtFloor(item, floor, null, LastFloor));
+        else
+            CopyPastedEvents(floor, items, events, overwrite: false, catalog: null);
+        ApplyPastedItems(events, objects, []);
+    }
+
+    private void CopyPastedEvents(int floor, IEnumerable<JObject> actions, List<JObject> events, bool overwrite,
+        EditorCatalog? catalog)
+    {
+        HashSet<string>? occupied = null;
+        foreach (JObject item in actions)
         {
-            if (occupied is not null && EditorCatalog.ExclusiveEventSlot(Type(item)) is { } slot && !occupied.Add(slot))
-                continue;
-            JObject copy = (JObject)item.DeepClone();
-            copy["floor"] = floor;
-            copies.Add(copy);
+            string type = Type(item);
+            if (floor == 0 && catalog?.Find(type)?.AllowFirstFloor == false) continue;
+            if (EditorCatalog.ExclusiveEventSlot(type) is { } slot)
+            {
+                occupied ??= overwrite ? new(StringComparer.Ordinal) : Events(floor)
+                    .Select(item => EditorCatalog.ExclusiveEventSlot(Type(item))).OfType<string>().ToHashSet(StringComparer.Ordinal);
+                if (!occupied.Add(slot)) continue;
+            }
+            events.Add(CopyAtFloor(item, floor, null, LastFloor));
         }
-        if (copies.Count == 0)
+    }
+
+    private void ApplyPastedItems(List<JObject> events, List<JObject> decorations, (JToken Item, int Index)[] removed)
+    {
+        bool actionsChanged = events.Count != 0 || removed.Length != 0;
+        if (!actionsChanged && decorations.Count == 0)
             return;
-        JArray list = decoration ? _decorations : _actions;
         Apply(new(
-            () => { foreach (var item in copies) list.Add(item); },
-            () => { foreach (var item in copies) item.Remove(); }, !decoration, DecorationList: decoration));
+            () =>
+            {
+                foreach (var (item, _) in removed) CurrentAction(item).Remove();
+                foreach (var item in events) _actions.Add(item);
+                foreach (var item in decorations) _decorations.Add(item);
+            },
+            () =>
+            {
+                foreach (var item in events) item.Remove();
+                foreach (var item in decorations) item.Remove();
+                foreach (var (item, index) in removed) _actions.Insert(index, CurrentAction(item));
+            }, actionsChanged, DecorationList: decorations.Count != 0));
     }
 
     public bool Add(JObject value, bool decoration)
@@ -501,6 +621,26 @@ internal sealed partial class EditorDocument
             !decoration, DecorationList: decoration));
     }
 
+    public void CutTileContents(int floor, IEnumerable<JObject> actions, bool includeDecorations)
+    {
+        var events = actions.Select(item => (Item: item, Index: _actions.IndexOf(item))).Where(entry => entry.Index >= 0)
+            .OrderBy(entry => entry.Index).ToArray();
+        var decorations = includeDecorations ? _decorations.Select((item, index) => (Item: item, Index: index))
+            .Where(entry => entry.Item is JObject item && Floor(item) == floor && IsTileDecoration(item)).ToArray() : [];
+        if (events.Length == 0 && decorations.Length == 0) return;
+        Apply(new(
+            () =>
+            {
+                foreach (var (item, _) in events) item.Remove();
+                foreach (var (item, _) in decorations) item.Remove();
+            },
+            () =>
+            {
+                foreach (var (item, index) in events) _actions.Insert(index, item);
+                foreach (var (item, index) in decorations) _decorations.Insert(index, item);
+            }, events.Length != 0, DecorationList: decorations.Length != 0));
+    }
+
     public void PasteDecorations(IEnumerable<JObject> selection)
     {
         JObject[] copies = selection.Select(item => (JObject)item.DeepClone()).ToArray();
@@ -508,6 +648,19 @@ internal sealed partial class EditorDocument
             Apply(new(
                 () => { foreach (var item in copies) _decorations.Add(item); },
                 () => { foreach (var item in copies) item.Remove(); }, false, DecorationList: true));
+    }
+
+    public void PasteDecorationsOnTiles(JObject[] selection, int first, int last)
+    {
+        List<JObject> copies = [];
+        for (int floor = first; floor <= last; floor++)
+            foreach (JObject item in selection)
+            {
+                JObject copy = CopyAtFloor(item, floor, null, LastFloor);
+                copy["relativeTo"] = "Tile";
+                copies.Add(copy);
+            }
+        ApplyPastedItems([], copies, []);
     }
 
     public void SetDecorationLocks(IEnumerable<JObject> selection, bool locked)

@@ -44,32 +44,38 @@ public sealed class TimeSignatureTimelineTests
     [TestCase(1.0, 0.0)]
     [TestCase(0.5, -0.05)]
     [TestCase(2.0, 0.05)]
-    public void MetronomeUsesLevelBpmAndMeterWithTheSameSamplesAfterASeek(double rate, double shift)
+    public void MetronomeFollowsMeterAndBpmChangesWithTheSameSamplesAfterASeek(double rate, double shift)
     {
         const int sampleRate = 48000;
-        var clock = new EditorBeatClock([-2, .2, 1.2], 120);
-        var meters = EditorTimeSignatures.Read(null).WithChange(2, new TimeSignature(3, 8), 240);
-        var metronome = new EditorMetronome(clock, meters);
+        var meters = EditorTimeSignatures.Read(null)
+            .WithChange(2, new TimeSignature(3, 8), 240)
+            .WithChange(5, new TimeSignature(3, 4));
+        var metronome = new EditorMetronome([-2, .2, 1.2], 120, meters);
         double step = rate / sampleRate;
-        float[] whole = new float[(int)(2.3 / step)];
+        float[] whole = new float[(int)(2.8 / step)];
         float[] block = new float[960];
         metronome.Render(0, step, shift, whole);
 
         int first = FrameAt(.2);
         int regular = FrameAt(.7);
         int meterChange = FrameAt(1.2);
-        int eighthNote = FrameAt(1.45);
-        int nextBar = FrameAt(1.95);
+        int eighthNote = FrameAt(1.325);
+        int nextBar = FrameAt(1.575);
+        int levelTempoReturns = FrameAt(1.95);
+        int nextQuarterNote = FrameAt(2.45);
         Assert.Multiple(() =>
         {
             Assert.That(whole.Take(first), Is.All.Zero);
             Assert.That(whole[first..(first + 180)], Is.EqualTo(whole[meterChange..(meterChange + 180)]));
             Assert.That(whole[regular..(regular + 180)], Is.EqualTo(whole[eighthNote..(eighthNote + 180)]));
             Assert.That(whole[first..(first + 180)], Is.EqualTo(whole[nextBar..(nextBar + 180)]));
+            Assert.That(whole[first..(first + 180)], Is.EqualTo(whole[levelTempoReturns..(levelTempoReturns + 180)]));
+            Assert.That(whole[regular..(regular + 180)], Is.EqualTo(whole[nextQuarterNote..(nextQuarterNote + 180)]));
             Assert.That(whole[first..(first + 180)].Max(), Is.GreaterThan(whole[regular..(regular + 180)].Max()));
-            Assert.That(whole[(eighthNote + 1440)..FrameAt(1.7)], Is.All.Zero);
-            metronome.Render(eighthNote - 200, step, shift, block);
-            Assert.That(block, Is.EqualTo(whole[(eighthNote - 200)..(eighthNote + 760)]));
+            Assert.That(whole[(eighthNote + 1440)..FrameAt(1.45)], Is.All.Zero);
+            Assert.That(whole[(levelTempoReturns + 1440)..nextQuarterNote], Is.All.Zero);
+            metronome.Render(meterChange - 200, step, shift, block);
+            Assert.That(block, Is.EqualTo(whole[(meterChange - 200)..(meterChange + 760)]));
             metronome.Render(eighthNote + 80, step, shift, block);
             Assert.That(block, Is.EqualTo(whole[(eighthNote + 80)..(eighthNote + 1040)]));
         });
@@ -85,7 +91,7 @@ public sealed class TimeSignatureTimelineTests
             .WithChange(2, new TimeSignature(6, 8), 180)
             .WithChange(5, new TimeSignature(3, 4));
         var timeline = new EditorBeatClock(floors, 120, meters);
-        var metronome = new EditorBeatClock(floors, 120);
+        var levelTempo = new EditorBeatClock(floors, 120);
         var initialOverride = new EditorBeatClock(floors, 120, meters.WithChange(0, TimeSignature.Common, 240));
         var floorClock = new EditorBeatClock(floors, [120, 120, 240], 120);
 
@@ -95,7 +101,7 @@ public sealed class TimeSignatureTimelineTests
             Assert.That(timeline.TimeAt(5), Is.EqualTo(2.2).Within(1e-9));
             Assert.That(timeline.TimeAt(6), Is.EqualTo(2.7).Within(1e-9));
             Assert.That(timeline.BeatAt(2.2), Is.EqualTo(5).Within(1e-9));
-            Assert.That(metronome.TimeAt(5), Is.EqualTo(2.7).Within(1e-9));
+            Assert.That(levelTempo.TimeAt(5), Is.EqualTo(2.7).Within(1e-9));
             Assert.That(floorClock.TimeAt(5), Is.EqualTo(1.95).Within(1e-9));
             Assert.That(initialOverride.TimeAt(-1), Is.EqualTo(-.3).Within(1e-9));
             Assert.That(initialOverride.TimeAt(1), Is.EqualTo(.45).Within(1e-9));

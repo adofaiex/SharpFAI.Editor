@@ -450,7 +450,7 @@ internal sealed class ImageDecorationRenderer : IDisposable
         Func<string, Vector2> planet, bool collectEditorQuads = false, Func<int, float>? floorOpacity = null,
         DecorationKinds visibleKinds = DecorationKinds.All, Func<float>? readVolume = null,
         bool forceFloorOutlines = false, bool animateSpeedIcons = true, SceneRenderView? scene = null,
-        bool prefetchUpcoming = true, double planetTrailLifetime = 0)
+        bool prefetchUpcoming = true, double planetTrailLifetime = 0, double planetPlaybackRate = 1)
     {
         if (!ReferenceEquals(timeline, _planetTrailTimeline) || planetTrailLifetime <= 0)
             ResetPlanetTrails();
@@ -497,7 +497,7 @@ internal sealed class ImageDecorationRenderer : IDisposable
                 continue;
             bool isPlanet = pose.Image == ObjectDecorationArt.PlanetKey;
             if (isPlanet)
-                pose = pose with { Image = ObjectDecorationArt.PlanetImageAt(time) };
+                pose = pose with { Image = ObjectDecorationArt.PlanetImageAt(time, planetPlaybackRate) };
             if (pose.ObjectFloor is { ColorMode: not TrackColorMode.Single } color)
             {
                 if (color.ColorMode == TrackColorMode.Volume)

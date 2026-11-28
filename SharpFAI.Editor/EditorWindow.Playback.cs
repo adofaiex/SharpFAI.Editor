@@ -414,8 +414,7 @@ internal sealed unsafe partial class EditorWindow
             return;
         }
 
-        var clock = new EditorBeatClock(timing.EntryTimes, timing.SnapBpm);
-        renderer.SetEditorMetronome(new EditorMetronome(clock, signatures).Render);
+        renderer.SetEditorMetronome(new EditorMetronome(timing.EntryTimes, timing.SnapBpm, signatures).Render);
     }
 
     private void DrawQuickAudition()

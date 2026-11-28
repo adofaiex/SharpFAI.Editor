@@ -9,16 +9,14 @@ internal static class ObjectDecorationArt
     internal const string PlanetKey = "\0object-planet";
     internal const string FloorKey = "\0object-floor";
     internal const string FloorGlowKey = "\0object-floor-glow";
-    private const int PlanetFrames = 11;
-    private const int PlanetFps = 12;
     private static readonly Lazy<ImageDecoder.RgbaImage[]> Planet = new(LoadPlanet);
     private static readonly Lazy<ImageDecoder.RgbaImage> FloorGlow = new(() => Load("Resources.PlayerIcons.light_white.png"));
     internal static readonly ImageDecoder.RgbaImage Particle = new(1, 1, [255, 255, 255, 255]);
 
     private static string PlanetFrameKey(int frame) => frame == 0 ? PlanetKey : $"{PlanetKey}-{frame}";
 
-    internal static string PlanetImageAt(double time) =>
-        PlanetFrameKey((int)(Math.Max(time, 0) * PlanetFps % PlanetFrames));
+    internal static string PlanetImageAt(double chartTime, double playbackRate = 1) =>
+        PlanetFrameKey(SpriteRenderer.PlanetFrameAt(chartTime, playbackRate));
 
     internal static (string Key, Vector4 Tint, float Opacity) Resolve(AddObjectDecoration source,
         Dictionary<string, DecorationImage> images)
@@ -35,7 +33,7 @@ internal static class ObjectDecorationArt
             if (kind == "Planet")
             {
                 var frames = Planet.Value;
-                for (int i = 0; i < PlanetFrames; i++)
+                for (int i = 0; i < frames.Length; i++)
                     images.Add(PlanetFrameKey(i), frames[i]);
             }
             else
@@ -68,11 +66,11 @@ internal static class ObjectDecorationArt
     private static ImageDecoder.RgbaImage[] LoadPlanet()
     {
         var atlas = Load("Resources.planet.png");
-        if (atlas.Height % PlanetFrames != 0)
+        if (atlas.Height % SpriteRenderer.PlanetFrameCount != 0)
             throw new InvalidDataException("The planet atlas does not contain 11 equal rows.");
-        int frameHeight = atlas.Height / PlanetFrames;
+        int frameHeight = atlas.Height / SpriteRenderer.PlanetFrameCount;
         int frameBytes = atlas.Width * frameHeight * 4;
-        var frames = new ImageDecoder.RgbaImage[PlanetFrames];
+        var frames = new ImageDecoder.RgbaImage[SpriteRenderer.PlanetFrameCount];
         for (int i = 0; i < frames.Length; i++)
             frames[i] = new(atlas.Width, frameHeight, atlas.Pixels.AsSpan(i * frameBytes, frameBytes).ToArray());
         return frames;

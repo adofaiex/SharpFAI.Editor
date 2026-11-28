@@ -5,10 +5,10 @@ namespace SharpFAI.Player.Tests;
 
 public sealed class TestApplicationUpdater
 {
-    private static JsonDocument Release(string asset, string digest, bool prerelease = false) => JsonDocument.Parse(
+    private static JsonDocument Release(string asset, string digest, bool prerelease = false, string? notes = null) => JsonDocument.Parse(
         JsonSerializer.Serialize(new
         {
-            draft = false, prerelease, tag_name = "v1.0.5",
+            draft = false, prerelease, tag_name = "v1.0.5", body = notes,
             assets = new[] { new { name = asset, size = 123, digest,
                 browser_download_url = "https://github.com/adofaiex/SharpFAI.Editor/releases/download/v1.0.5/" + asset } },
         }));
@@ -19,6 +19,7 @@ public sealed class TestApplicationUpdater
         using var json = Release("SharpFAI.Editor-win-x64-1.0.5.exe", "sha256:" + new string('a', 64));
         var update = ApplicationUpdater.SelectRelease(json.RootElement, new(1, 0, 4), "win-x64");
         Assert.That(update?.Version, Is.EqualTo(new Version(1, 0, 5)));
+        Assert.That(update?.Notes, Is.Empty);
         Assert.That(ApplicationUpdater.SelectRelease(json.RootElement, new(1, 0, 5), "win-x64"), Is.Null);
         Assert.Throws<InvalidDataException>(() => ApplicationUpdater.SelectRelease(json.RootElement, new(1, 0, 4), "osx-arm64"));
 
@@ -27,11 +28,21 @@ public sealed class TestApplicationUpdater
     }
 
     [Test]
+    public void IncludesReleaseNotesAndVersionSpecificPage()
+    {
+        const string notes = "- 新功能\n- Bug fixes";
+        using var json = Release("SharpFAI.Editor-win-x64-1.0.5.exe", "sha256:" + new string('a', 64), notes: notes);
+        var update = ApplicationUpdater.SelectRelease(json.RootElement, new(1, 0, 4), "win-x64");
+        Assert.That(update?.Notes, Is.EqualTo(notes));
+        Assert.That(update?.Page.AbsoluteUri, Is.EqualTo("https://github.com/adofaiex/SharpFAI.Editor/releases/tag/v1.0.5"));
+    }
+
+    [Test]
     public async Task DownloadRequiresExpectedSizeAndHash()
     {
         byte[] payload = [42, 58, 91];
         var update = new ApplicationUpdater.Release(new(1, 0, 5), new("https://github.com"), payload.Length,
-            Convert.ToHexString(SHA256.HashData(payload)));
+            Convert.ToHexString(SHA256.HashData(payload)), new("https://github.com"), "");
         using var output = new MemoryStream();
         await ApplicationUpdater.CopyVerifiedAsync(new MemoryStream(payload), output, update, _ => { }, default);
         Assert.That(output.ToArray(), Is.EqualTo(payload));

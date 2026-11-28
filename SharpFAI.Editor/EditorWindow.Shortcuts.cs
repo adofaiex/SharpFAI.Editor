@@ -17,8 +17,7 @@ internal sealed unsafe partial class EditorWindow
     private bool _openFindComment;
     private bool _shortcutsToggleRequested;
     private EditorDocument.TileClipboard? _tileClipboard;
-    private JObject[] _eventClipboard = [];
-    private JObject[] _decorationClipboard = [];
+    private JObject[]? _decorationClipboard;
 
     private (int First, int Last) FloorRange =>
         (Math.Min(_rangeAnchor ?? _floor, _floor), Math.Max(_rangeAnchor ?? _floor, _floor));
@@ -260,22 +259,41 @@ internal sealed unsafe partial class EditorWindow
     {
         if (_inspectDecoration)
         {
+            if (events || _selectedDecorations.Count == 0) return;
             _decorationClipboard = _document.Decorations.OfType<JObject>().Where(_selectedDecorations.Contains)
                 .Select(item => (JObject)item.DeepClone()).ToArray();
+            _tileClipboard = null;
             if (cut) DeleteSelection(backwards: true);
             return;
         }
         if (!_hasFloorSelection)
             return;
-        if (events)
+        var (first, last) = FloorRange;
+        if (events && first != last)
+            return;
+        _decorationClipboard = null;
+        if (events || first == last)
         {
-            JObject[] instances = _document.Events(_floor).Where(item => EditorDocument.Type(item) == _eventType).ToArray();
-            IEnumerable<JObject> selected = allOfType ? instances : instances.Skip(_eventPage).Take(1);
-            _eventClipboard = selected.Select(item => (JObject)item.DeepClone()).ToArray();
-            if (cut) _document.RemoveItems(selected, decoration: false);
+            if (!events)
+            {
+                _tileClipboard = _document.CopyTiles(first, first);
+                if (cut) _document.CutTileContents(first, _document.Events(first), includeDecorations: true);
+                return;
+            }
+
+            var source = _document.Events(first);
+            var instances = source.Where(item => EditorDocument.Type(item) == _eventType).ToArray();
+            var selected = _eventType is null ? source : allOfType ? instances : instances.Skip(_eventPage).Take(1).ToArray();
+            JObject[] copies = selected.Select(item =>
+            {
+                JObject copy = (JObject)item.DeepClone();
+                copy["floor"] = 0;
+                return copy;
+            }).ToArray();
+            _tileClipboard = new([_document.IncomingAngle(first)], copies, [], first, _document.LastFloor);
+            if (cut) _document.CutTileContents(first, selected, includeDecorations: false);
             return;
         }
-        var (first, last) = FloorRange;
         _tileClipboard = _document.CopyTiles(first, last);
         if (cut && first > 0)
             DeleteFloorRange(first, last, first - 1);
@@ -283,23 +301,35 @@ internal sealed unsafe partial class EditorWindow
 
     private void PasteSelection(bool events, bool includeDecorations)
     {
-        if (_inspectDecoration)
+        var (first, last) = FloorRange;
+        if (_decorationClipboard is { } decorations)
         {
-            _document.PasteDecorations(_decorationClipboard);
+            if (events || decorations.Length == 0) return;
+            if (_hasFloorSelection && !_inspectDecoration)
+                _document.PasteDecorationsOnTiles(decorations, first, last);
+            else
+                _document.PasteDecorations(decorations);
             return;
         }
-        if (!_hasFloorSelection)
+        if (_inspectDecoration || !_hasFloorSelection || _tileClipboard is not { } clipboard)
             return;
         if (events)
         {
-            _document.PasteEvents(_floor, _eventClipboard, decoration: false);
+            _document.PasteTileContents(first, last, clipboard, includeDecorations, overwrite: false, catalog: _catalog);
             return;
         }
-        if (_pathLocked || _tileClipboard is not { } clipboard || !_document.CanInsertTiles(_floor, clipboard.Angles))
+        if (_pathLocked && !clipboard.IsSingle)
             return;
-        _pendingTiles.Clear();
-        _document.PasteTiles(_floor, clipboard, includeDecorations);
-        SelectFloor(_floor + clipboard.Angles.Length, true);
+        if (_document.PasteTiles(first, last, clipboard, includeDecorations, _catalog) is not int selected)
+            return;
+        if (!clipboard.IsSingle)
+            _pendingTiles.Clear();
+        SelectFloor(selected, true);
+        if (clipboard.IsSingle && _document.Events(selected).FirstOrDefault() is { } pasted)
+        {
+            _eventType = EditorDocument.Type(pasted);
+            _eventPage = 0;
+        }
     }
 
     private void DeleteFloorRange(int first, int last, int select, bool center = false)

@@ -151,11 +151,156 @@ public sealed class TrackEditingRegressionTests
         Add(document, 2, "[3, 'Start']", "[-3, 'End']");
         var clipboard = document.CopyTiles(2, 3);
         string before = State(document);
-        document.PasteTiles(5, clipboard, true);
+        document.PasteTiles(5, 5, clipboard, true);
         JObject copy = document.Events(6).Single();
         Assert.That(copy["startTile"]![0]!.Value<int>(), Is.EqualTo(7));
         Assert.That(copy["endTile"]![0]!.Value<int>(), Is.EqualTo(-1));
         document.Undo();
+        Assert.That(State(document), Is.EqualTo(before));
+    }
+
+    [TestCase(0, true)]
+    [TestCase(2, false)]
+    [TestCase(2, true)]
+    public void SingleTileCopyPastesContentsWithoutChangingTrack(int source, bool includeDecorations)
+    {
+        var document = Chart();
+        Add(document, source, $"[{source}, 'Start']", "[-1, 'End']");
+        document.PasteEvents(source, [JObject.Parse("{eventType:'AddDecoration',relativeTo:'Tile'}")], true);
+        document.PasteEvents(source, [JObject.Parse("{eventType:'AddDecoration',relativeTo:'Global'}")], true);
+        document.PasteEvents(4, [JObject.Parse("{eventType:'Twirl'}")], false);
+        document.PasteEvents(5, [JObject.Parse("{eventType:'MoveCamera'}")], false);
+        string before = State(document);
+        var angles = document.SnapshotForPlayback().root["angleData"]!.DeepClone();
+
+        Assert.That(document.PasteTiles(4, 4, document.CopyTiles(source, source), includeDecorations), Is.EqualTo(4));
+
+        Assert.That(JToken.DeepEquals(document.SnapshotForPlayback().root["angleData"], angles), Is.True);
+        var move = document.Events(4).Single();
+        Assert.That(move["startTile"]![0]!.Value<int>(), Is.EqualTo(source));
+        Assert.That(move["endTile"]![0]!.Value<int>(), Is.EqualTo(-1));
+        Assert.That(document.Events(5).Single().Value<string>("eventType"), Is.EqualTo("MoveCamera"));
+        Assert.That(document.Decorations.OfType<JObject>().Select(EditorDocument.Floor),
+            Is.EqualTo(includeDecorations ? new[] { source, source, 4 } : new[] { source, source }));
+        string after = State(document);
+        document.Undo();
+        Assert.That(State(document), Is.EqualTo(before));
+        document.Redo();
+        Assert.That(State(document), Is.EqualTo(after));
+    }
+
+    [Test]
+    public void SingleTileCutMovesContentsWithoutDeletingATile()
+    {
+        var document = Chart();
+        int version = document.ChangeVersion;
+        Assert.That(document.PasteTiles(4, 4, document.CopyTiles(2, 2), true), Is.Null);
+        Assert.That(document.ChangeVersion, Is.EqualTo(version));
+
+        var moved = Add(document, 2, "[2, 'Start']", "[-1, 'End']");
+        document.PasteEvents(2, [JObject.Parse("{eventType:'AddDecoration',relativeTo:'Tile'}")], true);
+        string before = State(document);
+        var cut = document.CopyTiles(2, 2);
+        document.CutTileContents(2, document.Events(2), includeDecorations: true);
+        Assert.That(document.Events(2), Is.Empty);
+        Assert.That(document.Decorations, Is.Empty);
+        document.PasteTiles(4, 4, cut, true);
+        Assert.That(document.LastFloor, Is.EqualTo(6));
+        Assert.That(document.Events(4).Single()["startTile"]![0]!.Value<int>(), Is.EqualTo(2));
+        Assert.That(EditorDocument.Floor((JObject)document.Decorations.Single()), Is.EqualTo(4));
+        document.Undo();
+        document.Undo();
+        Assert.That(State(document), Is.EqualTo(before));
+        Assert.That(document.Events(2).Single(), Is.SameAs(moved));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SingleTileContentsRepeatAcrossTheSelection(bool overwrite)
+    {
+        var document = Chart();
+        document.PasteEvents(6, [JObject.Parse("{eventType:'MoveCamera'}")], false);
+        document.PasteEvents(6, [JObject.Parse("{eventType:'AddDecoration',relativeTo:'Tile'}")], true);
+        for (int floor = 0; floor <= 2; floor++)
+            document.PasteEvents(floor, [JObject.Parse("{eventType:'Twirl'}")], false);
+        string before = State(document);
+
+        var clipboard = document.CopyTiles(6, 6);
+        if (overwrite)
+            Assert.That(document.PasteTiles(0, 2, clipboard, includeDecorations: true), Is.EqualTo(2));
+        else
+            document.PasteTileContents(0, 2, clipboard, includeDecorations: false, overwrite: false);
+
+        Assert.That(document.LastFloor, Is.EqualTo(6));
+        Assert.That(document.Events(0).Select(EditorDocument.Type), Is.EqualTo(new[] { "Twirl" }));
+        string[] expected = overwrite ? ["MoveCamera"] : ["Twirl", "MoveCamera"];
+        Assert.That(document.Events(1).Select(EditorDocument.Type), Is.EqualTo(expected));
+        Assert.That(document.Events(2).Select(EditorDocument.Type), Is.EqualTo(expected));
+        Assert.That(document.Decorations.OfType<JObject>().Select(EditorDocument.Floor),
+            Is.EqualTo(overwrite ? new[] { 6, 1, 2 } : new[] { 6 }));
+        document.Undo();
+        Assert.That(State(document), Is.EqualTo(before));
+    }
+
+    [Test]
+    public void MultiTileEventPasteStartsAtTargetAndStopsAtTheEnd()
+    {
+        var document = Chart();
+        document.PasteEvents(1, [JObject.Parse("{eventType:'Twirl'}")], false);
+        document.PasteEvents(2, [JObject.Parse("{eventType:'MoveCamera'}")], false);
+        document.PasteEvents(3, [JObject.Parse("{eventType:'Flash'}")], false);
+        document.PasteEvents(5, [JObject.Parse("{eventType:'Twirl'}")], false);
+        var clipboard = document.CopyTiles(1, 3);
+        string before = State(document);
+        document.PasteTileContents(4, 5, clipboard, includeDecorations: true, overwrite: false);
+        Assert.That(State(document), Is.EqualTo(before));
+        document.PasteTileContents(5, 5, clipboard, includeDecorations: true, overwrite: false);
+        Assert.That(document.Events(5).Select(EditorDocument.Type), Is.EqualTo(new[] { "Twirl" }));
+        Assert.That(document.Events(6).Select(EditorDocument.Type), Is.EqualTo(new[] { "MoveCamera" }));
+        Assert.That(document.LastFloor, Is.EqualTo(6));
+        document.Undo();
+        Assert.That(State(document), Is.EqualTo(before));
+    }
+
+    [Test]
+    public void MultiTilePasteReplacesARangeAsOneEditAndPreservesRedoTargets()
+    {
+        var document = Chart();
+        document.TransformTiles(1, 1, _ => 90);
+        document.TransformTiles(2, 2, _ => 45);
+        Add(document, 1, "[2, 'Start']", "[-1, 'End']");
+        document.PasteEvents(3, [JObject.Parse("{eventType:'Twirl'}")], false);
+        document.PasteEvents(6, [JObject.Parse("{eventType:'MoveCamera'}")], false);
+        var clipboard = document.CopyTiles(1, 2);
+        string before = State(document);
+        Assert.That(document.PasteTiles(0, 3, clipboard, includeDecorations: true), Is.Null);
+        Assert.That(State(document), Is.EqualTo(before));
+        Assert.That(document.PasteTiles(3, 5, clipboard, includeDecorations: true), Is.EqualTo(4));
+        Assert.That(document.SnapshotForPlayback().root["angleData"]!.Values<double>(),
+            Is.EqualTo(new[] { 90d, 45d, 90d, 45d, 0d }));
+        var pasted = document.Events(3).Single();
+        Assert.That(pasted.Value<string>("eventType"), Is.EqualTo("MoveTrack"));
+        Assert.That(document.Events(5).Single().Value<string>("eventType"), Is.EqualTo("MoveCamera"));
+        string after = State(document);
+        document.Set(pasted, "angleOffset", new JValue(90));
+        document.Undo();
+        document.Undo();
+        Assert.That(State(document), Is.EqualTo(before));
+        document.Redo();
+        Assert.That(State(document), Is.EqualTo(after));
+        document.Redo();
+        Assert.That(document.Events(3).Single().Value<int>("angleOffset"), Is.EqualTo(90));
+    }
+
+    [Test]
+    public void BackwardsMultiTilePasteDoesNotDeleteTheSelectedRange()
+    {
+        var document = Chart();
+        document.TransformTiles(1, 1, _ => 180);
+        var clipboard = document.CopyTiles(1, 2);
+        string before = State(document);
+
+        Assert.That(document.PasteTiles(4, 5, clipboard, includeDecorations: true), Is.Null);
         Assert.That(State(document), Is.EqualTo(before));
     }
 

@@ -2,21 +2,29 @@ using SharpFAI.Player.ModSupport;
 
 namespace SharpFAI.Editor;
 
-internal sealed class EditorMetronome(EditorBeatClock clock, EditorTimeSignatures signatures)
+internal sealed class EditorMetronome
 {
     private static readonly float[] BeatClick = CreateClick(1300, .24f);
     private static readonly float[] DownbeatClick = CreateClick(1950, .38f);
+    private readonly EditorBeatClock _clock;
+    private readonly EditorTimeSignatures _signatures;
+
+    public EditorMetronome(ReadOnlySpan<double> floorTimes, double levelBpm, EditorTimeSignatures signatures)
+    {
+        _clock = new EditorBeatClock(floorTimes, levelBpm, signatures);
+        _signatures = signatures;
+    }
 
     // The mixer requests arbitrary blocks, including a block starting partway through a click after a seek.
     public void Render(long firstFrame, double step, double offset, Span<float> samples)
     {
         samples.Clear();
         int cursor = 0;
-        var changes = signatures.Changes;
+        var changes = _signatures.Changes;
         while (cursor < samples.Length)
         {
             double time = (firstFrame + cursor + 1e-6) * step + offset;
-            double beat = clock.BeatAt(time);
+            double beat = _clock.BeatAt(time);
             if (!double.IsFinite(beat)) break;
             if (beat < 0)
             {
@@ -24,7 +32,7 @@ internal sealed class EditorMetronome(EditorBeatClock clock, EditorTimeSignature
                 continue;
             }
 
-            int index = signatures.IndexAt(beat);
+            int index = _signatures.IndexAt(beat);
             var change = changes[index];
             double length = change.Signature.BeatLength;
             double ordinal = Math.Max(0, Math.Floor((beat - change.Beat) / length));
@@ -42,7 +50,7 @@ internal sealed class EditorMetronome(EditorBeatClock clock, EditorTimeSignature
             cursor = end;
         }
 
-        double FrameAtBeat(double beat) => Math.Ceiling((clock.TimeAt(beat) - offset) / step - 1e-6);
+        double FrameAtBeat(double beat) => Math.Ceiling((_clock.TimeAt(beat) - offset) / step - 1e-6);
     }
 
     private static float[] CreateClick(double frequency, float gain)

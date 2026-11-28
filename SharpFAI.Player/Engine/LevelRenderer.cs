@@ -230,9 +230,6 @@ public sealed unsafe partial class LevelRenderer : IDisposable
 
     private SpriteRenderer? _spriteRenderer;
 
-    /// <summary>Planet sprite animation rate in frames per second.</summary>
-    private const float PlanetAnimationFps = 12f;
-
     // Trail: tracks each planet's continuous path; see PlanetTrail for the implementation
     private readonly PlanetTrail _trail = new();
     private SpriteRenderer.ParticleInstance[] _trailParticles = [];

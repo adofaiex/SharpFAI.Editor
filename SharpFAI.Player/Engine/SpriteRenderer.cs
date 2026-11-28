@@ -12,6 +12,9 @@ namespace SharpFAI.Player.Engine;
 /// </summary>
 public sealed unsafe class SpriteRenderer : IDisposable
 {
+    internal const int PlanetFrameCount = 11;
+    private const double PlanetFramesPerSecond = 12;
+
     /// <summary>A planet sprite.</summary>
     public struct Planet
     {
@@ -76,7 +79,6 @@ public sealed unsafe class SpriteRenderer : IDisposable
     private readonly int _particleTexture;
 
     // Atlas info ----
-    private readonly int _frameCount;
     private readonly bool _vertical;
     private readonly Vector4 _sphereRect;
 
@@ -87,18 +89,16 @@ public sealed unsafe class SpriteRenderer : IDisposable
     /// </summary>
     public SpriteRenderer()
     {
-        _frameCount = 11;
-
         // Planet atlas ----
         ImageDecoder.RgbaImage planet = ImageDecoder.Decode(EmbeddedAssets.Read("Resources.planet.png"));
         {
             TextureSize = new Vector2(planet.Width, planet.Height);
-            _vertical = planet.Height % _frameCount == 0;
+            _vertical = planet.Height % PlanetFrameCount == 0;
 
             byte[] pixels = planet.Pixels;
             ImageDecoder.FlipVertically(pixels, planet.Width, planet.Height);
 
-            _sphereRect = MeasureSphere(pixels, planet.Width, planet.Height, _frameCount, _vertical);
+            _sphereRect = MeasureSphere(pixels, planet.Width, planet.Height, PlanetFrameCount, _vertical);
             _planetTexture = ImageDecoder.Upload(pixels, planet.Width, planet.Height, generateMipmaps: true);
         }
 
@@ -198,7 +198,15 @@ public sealed unsafe class SpriteRenderer : IDisposable
     }
 
     /// <summary>Number of planet frames.</summary>
-    public int FrameCount => _frameCount;
+    public int FrameCount => PlanetFrameCount;
+
+    // Convert chart seconds to output seconds so playback and export use the same sprite cadence.
+    internal static int PlanetFrameAt(double chartTime, double playbackRate)
+    {
+        double frame = chartTime / playbackRate * PlanetFramesPerSecond;
+        // Rounding in the export clock can put an exact frame boundary just below its integer.
+        return frame > 0 && double.IsFinite(frame) ? (int)((frame + 1e-9) % PlanetFrameCount) : 0;
+    }
 
     /// <summary>Planet texture size.</summary>
     public Vector2 TextureSize { get; }
@@ -225,7 +233,7 @@ public sealed unsafe class SpriteRenderer : IDisposable
         GL.BindTexture(TextureTarget.Texture2D, _planetTexture);
         GL.Uniform1(_planetLtexture, 0);
 
-        GL.Uniform1(_planetLframes, _frameCount);
+        GL.Uniform1(_planetLframes, PlanetFrameCount);
         GL.Uniform1(_planetLvertical, _vertical ? 1 : 0);
         GL.Uniform4(_planetLsphere, _sphereRect.X, _sphereRect.Y, _sphereRect.Z, _sphereRect.W);
 

@@ -594,7 +594,7 @@ public sealed unsafe partial class LevelRenderer
                     AuthoredZoom(_camera.ViewportHeight, _settings.CameraZoom ?? 100f), DecorationFloor, DecorationPlanet,
                     CollectDecorationQuads, DecorationFloorOpacity, _visualSettings.VisibleDecorations,
                     ReadTrackVolume, ForceFloorIconOutlines, _runtimeTrackActive, _sceneRenderView, prefetchUpcoming,
-                    planetTrailLifetime: _trail.ActiveLifetime);
+                    planetTrailLifetime: _trail.ActiveLifetime, planetPlaybackRate: _pitch);
                 return sprites;
             }
         }
@@ -811,7 +811,7 @@ public sealed unsafe partial class LevelRenderer
         }
 
         // The planets themselves
-        int frame = PlanetFrame();
+        int frame = SpriteRenderer.PlanetFrameAt(_playTime, _pitch);
 
         // The diameter is the tile's short side (a tile is 2*Floor.length by 2*Floor.width, so the
         // short side is the height). The planet shader maps the sphere's rect inside the frame cell
@@ -846,27 +846,6 @@ public sealed unsafe partial class LevelRenderer
 
         sprites.DrawPlanets(viewProjection, planets, _sceneRenderView);
         DrawCalls += 1;
-    }
-
-    /// <summary>
-    /// The current animation frame, mirroring <c>PlanetSprite.LateUpdate</c>.
-    /// </summary>
-    /// <remarks>
-    /// 相位取自播放时钟而不是墙上时钟：离线导出时墙上时钟随实际耗时乱走，行星会越转越快。
-    /// 用播放时钟则无论在实时预览还是逐帧导出里，行星都稳定按 <see cref="PlanetAnimationFps"/> 转。
-    /// The phase comes from the playback clock rather than the wall clock. During offline export the
-    /// wall clock races with real elapsed time and the planet spins faster and faster; on the playback
-    /// clock it always turns at exactly `PlanetAnimationFps`.
-    /// </remarks>
-    private int PlanetFrame()
-    {
-        if (_spriteRenderer is null)
-        {
-            return 0;
-        }
-
-        float time = (float)_playTime;
-        return (int)(time * PlanetAnimationFps) % _spriteRenderer.FrameCount;
     }
 
     /// <summary>

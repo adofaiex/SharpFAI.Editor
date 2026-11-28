@@ -143,7 +143,7 @@ public sealed class EventStackingRegressionTests
             EditorDocument document = new(path);
             document.PasteEvents(1, [Event("Twirl", value: 3)], false);
             Assert.That(document.Modified, Is.False);
-            document.PasteTiles(2, document.CopyTiles(1, 1), includeDecorations: true);
+            document.PasteTiles(2, 2, document.CopyTiles(1, 2), includeDecorations: true);
 
             Assert.That(document.Events(1).Select(item => item.Value<int>("testValue")), Is.EqualTo(new[] { 1, 2 }));
             Assert.That(document.Events(3).Select(item => item.Value<int>("testValue")), Is.EqualTo(new[] { 1, 2 }));

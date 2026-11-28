@@ -23,7 +23,7 @@ internal static class ApplicationUpdater
     public static string CurrentVersion => Current.ToString(3);
     public static string? RestartError { get; private set; }
 
-    internal sealed record Release(Version Version, Uri Download, long Size, string Sha256);
+    internal sealed record Release(Version Version, Uri Download, long Size, string Sha256, Uri Page, string Notes);
     internal sealed record Staged(Release Release, string Target, Guid Token)
     {
         public string Directory => StagePath(Target, Token);
@@ -60,7 +60,12 @@ internal static class ApplicationUpdater
             if (size > 0 && asset.GetProperty("browser_download_url").GetString() == expected &&
                 asset.TryGetProperty("digest", out var value) && value.GetString() is { Length: 71 } digest &&
                 digest.StartsWith("sha256:", StringComparison.Ordinal) && digest.AsSpan(7).ContainsOnlyHex())
-                return new(version, new Uri(expected), size, digest[7..]);
+            {
+                string notes = release.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String
+                    ? body.GetString()!.Trim() : "";
+                return new(version, new Uri(expected), size, digest[7..],
+                    new Uri($"https://github.com/{Project}/releases/tag/{tag}"), notes);
+            }
             throw new InvalidDataException($"The GitHub asset '{name}' has invalid download metadata or no SHA-256 digest.");
         }
         throw new InvalidDataException($"The GitHub release does not contain '{name}'.");

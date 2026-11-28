@@ -157,7 +157,7 @@
   <data name="HelpTiles" xml:space="preserve"><value>方向键组铺砖 · Tab 中旋 · Shift+Space 整圈 · F5/F7 多边形</value></data>
   <data name="HelpSelect" xml:space="preserve"><value>← / → 选砖 · Shift 扩选 · Home / End 跳到首尾</value></data>
   <data name="HelpDelete" xml:space="preserve"><value>Backspace 删除当前块 · Delete 删除后一块 · Ctrl 删除一侧</value></data>
-  <data name="HelpClipboard" xml:space="preserve"><value>Ctrl+C/X/V 复制/剪切/粘贴 · Shift 操作事件</value></data>
+  <data name="HelpClipboard" xml:space="preserve"><value>Ctrl+C/X/V 复制/剪切/粘贴 · Ctrl+Shift+V 合并事件</value></data>
   <data name="HelpTransforms" xml:space="preserve"><value>Ctrl+L 翻转 · Shift 切换轴 · Ctrl+逗号/句号/斜杠旋转</value></data>
   <data name="HelpEvents" xml:space="preserve"><value>↑ / ↓ 切换事件类型 · Shift 逐个切换事件</value></data>
   <data name="HelpEventPages" xml:space="preserve"><value>[ / ] 同类事件翻页 · Shift 跳到首尾</value></data>
@@ -811,7 +811,7 @@
   <data name="TimelineMeasure" xml:space="preserve"><value>第 {0:0} 小节 · 第 {1} 拍</value></data>
   <data name="TimelineAtTime" xml:space="preserve"><value>拍点 {0}</value></data>
   <data name="TimelineNumerator" xml:space="preserve"><value>每小节拍数</value></data>
-  <data name="TimelineBpm" xml:space="preserve"><value>BPM（仅时间轴）</value></data>
+  <data name="TimelineBpm" xml:space="preserve"><value>BPM（时间轴与节拍器）</value></data>
   <data name="TimelineLevelBpm" xml:space="preserve"><value>使用关卡 BPM（{0:G8}）</value></data>
   <data name="TimelineBpmInvalid" xml:space="preserve"><value>请输入大于零的 BPM，或留空。</value></data>
   <data name="TimelineDenominator" xml:space="preserve"><value>分母（拍值）</value></data>
