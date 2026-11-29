@@ -231,7 +231,7 @@ public sealed unsafe partial class LevelRenderer : IDisposable
     private SpriteRenderer? _spriteRenderer;
 
     // Trail: tracks each planet's continuous path; see PlanetTrail for the implementation
-    private readonly PlanetTrail _trail = new();
+    private readonly PlanetTrail _trail = new() { UseTimedEmission = ApplicationSettings.PlayerDefaults.UseOriginalPlanetTrail };
     private SpriteRenderer.ParticleInstance[] _trailParticles = [];
 
     // Shader hot reload
@@ -462,16 +462,16 @@ public sealed unsafe partial class LevelRenderer : IDisposable
     private DecodedAudio? _audioHitsound;
 
     /// <summary>
-    /// 离线模式下的拖尾采样间隔（度）。越小越圆滑，但历史点也越多。
-    /// Trail sampling step in degrees while offline. Smaller is smoother but keeps more history.
+    /// 平滑拖尾的轨迹采样间隔（度）。越小越圆滑，但历史点也越多。
+    /// Smooth trail sampling step in degrees. Smaller is smoother but keeps more history.
     /// </summary>
     private const double TrailAngleStepDegrees = 15.0;
 
     private double _previousPlayTime;
 
     private int _previousCurrentIndex = -1;
-    private double _offlineTrailTime = double.NaN;
-    private int _offlineTrailFloor = -1;
+    private double _trailHistoryTime = double.NaN;
+    private int _trailHistoryFloor = -1;
 
     private bool _offlineSubSample;
 

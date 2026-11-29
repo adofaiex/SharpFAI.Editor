@@ -42,6 +42,7 @@ public sealed record ApplicationSettings
     public DecorationKinds VisibleDecorations { get; init; } = DecorationKinds.All;
     public int DecorationTexturePercent { get; init; } = 100;
     public int PlanetTrailPercent { get; init; } = 100;
+    public bool UseOriginalPlanetTrail { get; init; } = true;
     public bool CameraFilters { get; init; } = true;
     public bool ScreenEffects { get; init; } = true;
     public bool ScreenFlash { get; init; } = true;

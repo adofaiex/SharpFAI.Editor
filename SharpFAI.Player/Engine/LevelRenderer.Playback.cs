@@ -724,7 +724,7 @@ public sealed unsafe partial class LevelRenderer
         _isPlaying = false;
 
         UpdateAutomaticConditions(FloorAtTime(_entryTimes, _playTime));
-        UpdateOfflineTrail(_playTime);
+        UpdateAutomaticTrail(_playTime, rebuildHistory: true);
         ApplyTimeline();
         UpdateDecorationTriggers(manual: false);
     }

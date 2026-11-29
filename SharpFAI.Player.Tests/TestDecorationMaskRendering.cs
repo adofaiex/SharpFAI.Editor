@@ -72,8 +72,10 @@ public sealed class TestDecorationMaskRendering
         }
     }
 
-    [Test, Explicit("Requires desktop OpenGL.")]
-    public void PlanetObjectTrailMatchesGameplayTrailForTheSamePath()
+    [TestCase(false)]
+    [TestCase(true)]
+    [Explicit("Requires desktop OpenGL.")]
+    public void PlanetObjectTrailMatchesGameplayTrailForTheSamePath(bool timedEmission)
     {
         bool checkMainThread = GLFWProvider.CheckForMainThread;
         GLFWProvider.CheckForMainThread = false;
@@ -101,13 +103,15 @@ public sealed class TestDecorationMaskRendering
                     Vector2.Zero, Vector2.One, Vector2.One, Vector2.Zero, Vector2.Zero, art.Tint,
                     0, 1, -1, true, true, "RedPlanet");
                 timeline.Items.Add(new(source, pose, Vector2.One, 0));
-                var trail = new PlanetTrail();
+                var trail = new PlanetTrail { UseTimedEmission = timedEmission };
+                double playbackRate = timedEmission ? 2 : 1;
                 foreach (var (time, x) in new[] { (0d, -90f), (.1d, 0f), (.2d, 200f) })
                 {
                     var center = new Vector2(x, 0);
                     trail.RecordPlanet(1, center, art.Tint, time);
-                    decorations.Prepare(timeline, time, camera, 100, camera.Zoom, static (_, _) => default,
-                        _ => center, planetTrailLifetime: PlanetTrail.Lifetime);
+                    decorations.Prepare(timeline, time * playbackRate, camera, 100, camera.Zoom, static (_, _) => default,
+                        _ => center, planetTrailLifetime: PlanetTrail.Lifetime, planetPlaybackRate: playbackRate,
+                        timedPlanetTrail: timedEmission);
                 }
 
                 GL.Clear(ClearBufferMask.ColorBufferBit);

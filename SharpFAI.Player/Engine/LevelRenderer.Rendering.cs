@@ -59,8 +59,8 @@ public sealed unsafe partial class LevelRenderer
         _decorationRenderer?.ResetPlanetTrails();
         _previousCurrentIndex = -1;
         _previousPlayTime = _playTime;
-        _offlineTrailTime = double.NaN;
-        _offlineTrailFloor = -1;
+        _trailHistoryTime = double.NaN;
+        _trailHistoryFloor = -1;
     }
 
     /// <summary>Pan by a screen-space pixel delta.</summary>
@@ -594,7 +594,8 @@ public sealed unsafe partial class LevelRenderer
                     AuthoredZoom(_camera.ViewportHeight, _settings.CameraZoom ?? 100f), DecorationFloor, DecorationPlanet,
                     CollectDecorationQuads, DecorationFloorOpacity, _visualSettings.VisibleDecorations,
                     ReadTrackVolume, ForceFloorIconOutlines, _runtimeTrackActive, _sceneRenderView, prefetchUpcoming,
-                    planetTrailLifetime: _trail.ActiveLifetime, planetPlaybackRate: _pitch);
+                    planetTrailLifetime: _trail.ActiveLifetime, planetPlaybackRate: _pitch,
+                    timedPlanetTrail: _trail.UseTimedEmission);
                 return sprites;
             }
         }
@@ -764,13 +765,8 @@ public sealed unsafe partial class LevelRenderer
 
         SpriteRenderer sprites = _spriteRenderer;
 
-        // 拖尾按「具体星球」记录连续轨迹，再按弧长重采样（见 PlanetTrail）。它跟踪的是**某一颗**
-        // 星球而不是「副星」角色：两颗交换位置时坐标重合，各自的路径天然连续，而副星角色每块砖
-        // 都会瞬移到对侧，永远接不上。
-        // The trail records each planet's own continuous path and resamples it by arc length (see
-        // PlanetTrail). It tracks a **specific planet** rather than the "secondary" role: when the two
-        // trade places their positions coincide, so each planet's path is naturally continuous, whereas
-        // the secondary role teleports to the opposite side every tile and can never join up.
+        // Track each planet rather than its pivot/orbit role so tile handoffs preserve its path.
+        // PlanetTrail samples by time for the original particles or by arc length for the smooth mode.
         //
         // 拖尾只在时间前进时记录：重复渲染同一时刻（暂停、或导出时 UI 那一帧）不该产生新点，
         // 否则同一位置会堆出重复采样，并在换砖处画出虚假的转折。
@@ -780,14 +776,19 @@ public sealed unsafe partial class LevelRenderer
         if (showTrail && _trail.ActiveLifetime > 0 && _playTime > _previousPlayTime)
         {
             if (!_offlineSubSample)
-                RecordTrailPose(_currentIndex, _planetCenter, _secondaryCenter, _thirdCenter, _playTime,
-                    ref _previousCurrentIndex, preserveHistory: false);
+            {
+                if (ManualAttemptActive)
+                    RecordTrailPose(_currentIndex, _planetCenter, _secondaryCenter, _thirdCenter, _playTime,
+                        ref _previousCurrentIndex, preserveHistory: false);
+                else
+                    UpdateAutomaticTrail(_playTime, rebuildHistory: false);
+            }
             _previousCurrentIndex = _currentIndex;
             _previousPlayTime = _playTime;
         }
 
         ReadOnlySpan<PlanetTrail.Sample> samples = showTrail && _trail.ActiveLifetime > 0
-            ? _trail.Build(_playTime, (_sceneRenderView?.Coverage ?? FloorRegion.FromView(_camera)).Expand(Vector2.One)) : [];
+            ? _trail.Build(TrailTime(_playTime), (_sceneRenderView?.Coverage ?? FloorRegion.FromView(_camera)).Expand(Vector2.One)) : [];
 
         if (!samples.IsEmpty)
         {

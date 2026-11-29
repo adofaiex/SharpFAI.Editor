@@ -31,6 +31,7 @@ internal sealed class ImageDecorationRenderer : IDisposable
     private PlanetTrail.Sample[] _planetTrailSamples = [];
     private ImageDecorationTimeline? _planetTrailTimeline;
     private int _planetTrailFrame;
+    private bool _timedPlanetTrail;
     private readonly OfficialFloorRenderer? _floorPipeline;
     private ObjectFloorRenderer? _floorObjects;
     private double _floorObjectTime;
@@ -450,11 +451,14 @@ internal sealed class ImageDecorationRenderer : IDisposable
         Func<string, Vector2> planet, bool collectEditorQuads = false, Func<int, float>? floorOpacity = null,
         DecorationKinds visibleKinds = DecorationKinds.All, Func<float>? readVolume = null,
         bool forceFloorOutlines = false, bool animateSpeedIcons = true, SceneRenderView? scene = null,
-        bool prefetchUpcoming = true, double planetTrailLifetime = 0, double planetPlaybackRate = 1)
+        bool prefetchUpcoming = true, double planetTrailLifetime = 0, double planetPlaybackRate = 1,
+        bool timedPlanetTrail = false)
     {
-        if (!ReferenceEquals(timeline, _planetTrailTimeline) || planetTrailLifetime <= 0)
+        if (!ReferenceEquals(timeline, _planetTrailTimeline) || planetTrailLifetime <= 0 ||
+            _timedPlanetTrail != timedPlanetTrail)
             ResetPlanetTrails();
         _planetTrailTimeline = timeline;
+        _timedPlanetTrail = timedPlanetTrail;
         _planetTrailFrame++;
         _visible.Clear();
         _painterOrder.Clear();
@@ -618,7 +622,7 @@ internal sealed class ImageDecorationRenderer : IDisposable
             if (!_planetTrails.TryGetValue(item, out var trail))
                 _planetTrails[item] = trail = new PlanetDecorationTrail();
             var samples = trail.Sample(item, pose, time, planetTrailLifetime, _planetTrailFrame,
-                model.Row3.Xy * units, units, ref _planetTrailSamples);
+                model.Row3.Xy * units, units, timedPlanetTrail, planetPlaybackRate, ref _planetTrailSamples);
             if (samples.IsEmpty) return;
 
             float scale = Math.Min((model.Row0.Xy * units).Length / pixels.X, (model.Row1.Xy * units).Length / pixels.Y);

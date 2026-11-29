@@ -81,6 +81,43 @@ public sealed class TestRenderingBuffers
         });
 
     [Test, Explicit("Requires desktop OpenGL.")]
+    public void OriginalPlanetTrailUsesTexturedPremultipliedAlpha() =>
+        WithContext(() =>
+        {
+            using var sprites = new SpriteRenderer();
+            int texture = GL.GenTexture();
+            try
+            {
+                GL.BindTexture(TextureTarget.Texture2D, texture);
+                byte[] texel = [102, 153, 204, 128];
+                GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, 1, 1, 0,
+                    PixelFormat.Rgba, PixelType.UnsignedByte, texel);
+                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
+                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
+                GL.ClearColor(.2f, .3f, .4f, .55f);
+                GL.Clear(ClearBufferMask.ColorBufferBit);
+                byte alpha = ReadPixel(32, 32)[3];
+                SpriteRenderer.ParticleInstance[] particles =
+                [
+                    new() { HalfSize = new(.5f), Tint = new(.5f, .25f, .125f, .5f) },
+                ];
+
+                sprites.DrawParticleInstances(Matrix4.Identity, particles, texture, 1, straightAlpha: false);
+
+                byte[] pixel = ReadPixel(32, 32);
+                Assert.That(pixel[0], Is.EqualTo(70).Within(2));
+                Assert.That(pixel[1], Is.EqualTo(86).Within(2));
+                Assert.That(pixel[2], Is.EqualTo(102).Within(2));
+                Assert.That(pixel[3], Is.EqualTo(alpha));
+                Assert.That(GL.GetError(), Is.EqualTo(ErrorCode.NoError));
+            }
+            finally
+            {
+                GL.DeleteTexture(texture);
+            }
+        });
+
+    [Test, Explicit("Requires desktop OpenGL.")]
     public void ModDepthTextureKeepsSurfacesAndBackgroundSeparate() =>
         WithContext(() =>
         {

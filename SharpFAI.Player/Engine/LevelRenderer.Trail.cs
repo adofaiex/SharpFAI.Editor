@@ -4,24 +4,26 @@ namespace SharpFAI.Player.Engine;
 
 public sealed unsafe partial class LevelRenderer
 {
-    private void UpdateOfflineTrail(double time)
+    private double TrailTime(double chartTime) => _trail.UseTimedEmission ? chartTime / _pitch : chartTime;
+
+    private void UpdateAutomaticTrail(double time, bool rebuildHistory)
     {
-        double lifetime = _trail.ActiveLifetime;
+        double lifetime = _trail.ActiveLifetime * (_trail.UseTimedEmission ? _pitch : 1);
         if (lifetime <= 0)
             return;
 
-        double cursor = _offlineTrailTime;
+        double cursor = _trailHistoryTime;
         if (double.IsNaN(cursor) || time < cursor || time - cursor > lifetime)
         {
             _trail.Clear();
-            _offlineTrailFloor = -1;
-            cursor = Math.Max(0.0, time - lifetime);
+            _trailHistoryFloor = -1;
+            cursor = Math.Max(rebuildHistory ? 0.0 : _previousPlayTime, time - lifetime);
             RecordAt(FloorAtTime(_entryTimes, cursor), cursor);
         }
 
-        // A video frame can cross several tiles, including complete revolutions.
+        // A frame can cross several tiles, including complete revolutions.
         // Sample each occupied tile interval before handing off to the next planet.
-        int floor = _offlineTrailFloor;
+        int floor = _trailHistoryFloor;
         while (cursor < time)
         {
             double boundary = floor + 1 < _entryTimes.Length ? _entryTimes[floor + 1] : double.PositiveInfinity;
@@ -29,12 +31,26 @@ public sealed unsafe partial class LevelRenderer
             double end = crossesFloor ? Math.BitDecrement(boundary) : time;
             if (end > cursor)
             {
-                double duration = double.IsPositiveInfinity(boundary) ? LastFloorWindow(floor)
-                    : boundary - (floor == 0 ? 0.0 : _entryTimes[floor]);
-                double degrees = duration > 1e-9 ? Math.Abs(_sweepDelta[floor]) * ((end - cursor) / duration) : 0.0;
-                int steps = (int)Math.Clamp(Math.Ceiling(degrees / TrailAngleStepDegrees), 1.0, 48.0);
-                for (int step = 1; step < steps; step++)
-                    RecordAt(floor, cursor + (end - cursor) * (step / (double)steps));
+                if (_trail.UseTimedEmission)
+                {
+                    // Evaluate the orbit at each emission rather than interpolating a chord between rendered frames.
+                    double emission = Math.Floor(TrailTime(cursor) * PlanetTrail.EmissionsPerSecond) + 1;
+                    for (; ; emission++)
+                    {
+                        double sampleTime = emission / PlanetTrail.EmissionsPerSecond * _pitch;
+                        if (sampleTime >= end) break;
+                        RecordAt(floor, sampleTime);
+                    }
+                }
+                else
+                {
+                    double duration = double.IsPositiveInfinity(boundary) ? LastFloorWindow(floor)
+                        : boundary - (floor == 0 ? 0.0 : _entryTimes[floor]);
+                    double degrees = duration > 1e-9 ? Math.Abs(_sweepDelta[floor]) * ((end - cursor) / duration) : 0.0;
+                    int steps = (int)Math.Clamp(Math.Ceiling(degrees / TrailAngleStepDegrees), 1.0, 48.0);
+                    for (int step = 1; step < steps; step++)
+                        RecordAt(floor, cursor + (end - cursor) * (step / (double)steps));
+                }
                 RecordAt(floor, end);
             }
 
@@ -47,13 +63,13 @@ public sealed unsafe partial class LevelRenderer
             while (floor + 1 < _entryTimes.Length && _entryTimes[floor + 1] <= cursor);
             RecordAt(floor, cursor);
         }
-        _offlineTrailTime = time;
+        _trailHistoryTime = time;
 
         void RecordAt(int index, double sampleTime)
         {
             PlanetPose pose = EvaluatePlanetPose(index, sampleTime, manual: false);
             RecordTrailPose(index, pose.Pivot, pose.Orbit, pose.Third, sampleTime,
-                ref _offlineTrailFloor, preserveHistory: true);
+                ref _trailHistoryFloor, preserveHistory: true);
         }
     }
 
@@ -69,10 +85,11 @@ public sealed unsafe partial class LevelRenderer
                     _trail.ResetPlanet(id);
         }
 
-        _trail.RecordPlanet(track.Pivot, pivot, PlanetTint(track.Pivot), time, preserveHistory);
-        _trail.RecordPlanet(track.Orbit, orbit, PlanetTint(track.Orbit), time, preserveHistory);
+        double trailTime = TrailTime(time);
+        _trail.RecordPlanet(track.Pivot, pivot, PlanetTint(track.Pivot), trailTime, preserveHistory);
+        _trail.RecordPlanet(track.Orbit, orbit, PlanetTint(track.Orbit), trailTime, preserveHistory);
         if (track.Count == 3)
-            _trail.RecordPlanet(track.Third, third, PlanetTint(track.Third), time, preserveHistory);
+            _trail.RecordPlanet(track.Third, third, PlanetTint(track.Third), trailTime, preserveHistory);
         previousFloor = floor;
     }
 

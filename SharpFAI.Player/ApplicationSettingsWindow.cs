@@ -235,6 +235,9 @@ public sealed unsafe class ApplicationSettingsWindow
                     if (Percent("planet-trail", Tr("星球拖尾长度", "Planet trail length"),
                             _draft.PlanetTrailPercent, 200, out int trail))
                         Change(_draft with { PlanetTrailPercent = trail });
+                    if (Toggle("original-planet-trail", Tr("使用原版拖尾", "Use original trail behavior"),
+                            _draft.UseOriginalPlanetTrail, out bool originalTrail))
+                        Change(_draft with { UseOriginalPlanetTrail = originalTrail });
                     if (editor && Toggle("tiles-only-hide-planets", Tr("仅轨道时隐藏星球", "Hide planets in track-only mode"),
                             _draft.HidePlanetsInTilesOnly, out bool hidePlanets))
                         Change(_draft with { HidePlanetsInTilesOnly = hidePlanets });

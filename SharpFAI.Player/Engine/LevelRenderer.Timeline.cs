@@ -261,7 +261,9 @@ public sealed unsafe partial class LevelRenderer
         _levelDuration = timeline.LevelDuration;
         _offsetSeconds = timeline.OffsetSeconds;
         _videoCountdownLead = timeline.SeparateCountdownLead;
+        bool resetTrail = _trail.UseTimedEmission && _pitch != timeline.Pitch;
         _pitch = timeline.Pitch;
+        if (resetTrail) ResetTrail();
     }
 
     private void ApplyTimelineData(PlaybackTimeline timeline)

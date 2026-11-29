@@ -20,15 +20,18 @@ public sealed unsafe partial class LevelRenderer
         _trail.FireColorOverride = _firePlanetTint == PlanetTint(1) ? null : _firePlanetTint.Xyz;
         _trail.IceColorOverride = _icePlanetTint == PlanetTint(0) ? null : _icePlanetTint.Xyz;
 
-        if (settings.PlanetTrailPercent != previous.PlanetTrailPercent)
+        bool trailChanged = settings.PlanetTrailPercent != previous.PlanetTrailPercent ||
+            settings.UseOriginalPlanetTrail != previous.UseOriginalPlanetTrail;
+        if (trailChanged)
         {
             _trail.ActiveLifetime = PlanetTrail.Lifetime * settings.PlanetTrailPercent / 100.0;
+            _trail.UseTimedEmission = settings.UseOriginalPlanetTrail;
             ResetTrail();
         }
 
         bool filterPassesChanged = settings.CameraFilters != previous.CameraFilters ||
             settings.ScreenEffects != previous.ScreenEffects;
-        if (filterPassesChanged || settings.VisibleDecorations != previous.VisibleDecorations ||
+        if (filterPassesChanged || trailChanged || settings.VisibleDecorations != previous.VisibleDecorations ||
             settings.FirePlanetColor != previous.FirePlanetColor || settings.IcePlanetColor != previous.IcePlanetColor)
         {
             _filterBackend?.ResetCameraHistory();

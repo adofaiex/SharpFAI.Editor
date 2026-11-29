@@ -22,7 +22,7 @@ public sealed class TestApplicationSettings
             VisibleDecorations = DecorationKinds.Image | DecorationKinds.Planet,
             MasterVolume = 50, MusicVolume = 70, HitsoundVolume = 25, AudioMonitorPeakCount = 8,
             SkipAudio = true, Language = "zh-Hans",
-            DecorationTexturePercent = 50, PlanetTrailPercent = 175,
+            DecorationTexturePercent = 50, PlanetTrailPercent = 175, UseOriginalPlanetTrail = false,
             CameraFilters = false, ScreenEffects = false, ScreenFlash = false, CameraShake = false,
             ShowSelectionStatistics = false, SelectionStatistics = SelectionStatisticsFields.Beats,
             ExcludeLastSelectedTileFromTiming = true, FineTrackRotation = false, TrackRotationStep = 45f,
@@ -78,6 +78,19 @@ public sealed class TestApplicationSettings
 
         File.WriteAllText(path, "{");
         Assert.That(store.Load(), Is.EqualTo(ApplicationSettings.EditorDefaults));
+    }
+
+    [Test]
+    public void SettingsWithoutATrailPreferenceEnableTheOriginalTrailMode()
+    {
+        string path = Path.Combine(_directory.FullName, "settings.json");
+        var store = new ApplicationSettingsStore(path, ApplicationSettings.EditorDefaults);
+        Assert.That(store.Load().UseOriginalPlanetTrail, Is.True);
+
+        File.WriteAllText(path, """{"PlanetTrailPercent":75}""");
+        var settings = store.Load();
+        Assert.That(settings.UseOriginalPlanetTrail, Is.True);
+        Assert.That(settings.PlanetTrailPercent, Is.EqualTo(75));
     }
 
     [TestCase(true, 0, 120, 120)]

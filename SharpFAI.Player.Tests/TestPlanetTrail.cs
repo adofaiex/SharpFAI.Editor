@@ -5,8 +5,10 @@ using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
+using SharpFAI.Framework;
 using SharpFAI.Player.Engine;
 using SharpFAI.Serialization;
+using SharpFAI.Util;
 using Thrust.Graphics;
 
 namespace SharpFAI.Player.Tests;
@@ -90,8 +92,101 @@ public sealed class TestPlanetTrail
         Assert.That(samples[^1].Center.X, Is.EqualTo(6999).Within(.01));
     }
 
-    [Test, Explicit("Requires desktop OpenGL."), NonParallelizable, Apartment(ApartmentState.STA)]
-    public void OfflineFramesKeepTheTrailWhenThePlanetsReturnToTheirStartingPositions()
+    [Test]
+    public void TimedEmissionKeepsTheSameRateAtDifferentTravelSpeeds()
+    {
+        PlanetTrail.Sample[] idle = Emit(0);
+        PlanetTrail.Sample[] moving = Emit(500);
+
+        Assert.That(moving, Has.Length.EqualTo(471));
+        Assert.That(idle, Has.Length.EqualTo(moving.Length));
+        Assert.That(idle.All(sample => sample.Center.LengthSquared <= 100.001f), Is.True);
+        for (int i = 0; i < moving.Length; i++)
+        {
+            Vector2 travel = moving[i].Center - idle[i].Center;
+            Assert.That(travel.X, Is.EqualTo(500 * (31 + i) / 501.2).Within(.0001));
+            Assert.That(travel.Y, Is.Zero);
+        }
+        Assert.That(moving[0].Size, Is.LessThan(moving[^1].Size));
+        Assert.That(moving[0].Tint.W, Is.LessThan(moving[^1].Tint.W));
+
+        static PlanetTrail.Sample[] Emit(float pathLength)
+        {
+            var trail = new PlanetTrail { UseTimedEmission = true };
+            trail.RecordPlanet(1, Vector2.Zero, PlanetTrail.RedTint, 0);
+            trail.RecordPlanet(1, new Vector2(pathLength, 0), PlanetTrail.RedTint, 1);
+            var samples = trail.Build(1).ToArray();
+            Assert.That(trail.Build(1).ToArray(), Is.EqualTo(samples));
+            Assert.That(trail.Build(1.95).IsEmpty, Is.True);
+            return samples;
+        }
+    }
+
+    [TestCase(0, 80)]
+    [TestCase(.25, 30.31188f)]
+    [TestCase(.503937, 0)]
+    [TestCase(.75, 0)]
+    public void TimedEmissionUsesTheOriginalSizeOverLifetimeCurve(double age, float expectedSize)
+    {
+        var trail = new PlanetTrail { UseTimedEmission = true };
+        trail.RecordPlanet(1, Vector2.Zero, new Vector4(1, 0, 0, 1), 0);
+        trail.RecordPlanet(1, new Vector2(100, 0), new Vector4(1, 0, 0, 1), 1);
+
+        var samples = trail.Build(age * PlanetTrail.Lifetime);
+
+        Assert.That(samples[0].Size, Is.EqualTo(expectedSize).Within(.002));
+    }
+
+    [Test]
+    public void TimedEmissionUsesTheOriginalSpawnDiskAndMultipliedColorGradients()
+    {
+        var color = new Vector4(.2f, .5f, .8f, 1f);
+        var trail = new PlanetTrail { UseTimedEmission = true };
+        trail.RecordPlanet(1, Vector2.Zero, color, 0);
+        trail.RecordPlanet(1, Vector2.Zero, color, .1);
+        var samples = trail.Build(.1).ToArray();
+
+        Assert.That(samples.Select(sample => sample.Center).Distinct().Count(), Is.GreaterThan(40));
+        for (int i = 0; i < samples.Length; i++)
+        {
+            var sample = samples[i];
+            float age = (float)((.1 - i / 501.2) / PlanetTrail.Lifetime);
+            float variation = (sample.Tint.W / (1 - age) - .4f) / .2f;
+            Assert.That(sample.Center.LengthSquared, Is.LessThanOrEqualTo(100.001f));
+            Assert.That(variation, Is.InRange(-.00001f, 1.00001f));
+            Vector3 expected = color.Xyz * color.Xyz * (.5f * (1 - .4f * variation) * (1 - .4f * age));
+            Assert.That((sample.Tint.Xyz - expected).Length, Is.LessThan(.00001f));
+        }
+        Assert.That(trail.Build(.1).ToArray(), Is.EqualTo(samples));
+    }
+
+    [TestCase(1d)]
+    [TestCase(60d)]
+    public void TimedEmissionSpawnDirectionsDoNotFormAPeriodicWave(double now)
+    {
+        var trail = new PlanetTrail { UseTimedEmission = true };
+        trail.RecordPlanet(1, Vector2.Zero, PlanetTrail.RedTint, now - PlanetTrail.Lifetime);
+        trail.RecordPlanet(1, Vector2.Zero, PlanetTrail.RedTint, now);
+        var samples = trail.Build(now).ToArray();
+        Assert.That(samples.Length, Is.GreaterThan(450));
+
+        foreach (int lag in new[] { 1, 2 })
+        {
+            double correlation = 0;
+            for (int i = lag; i < samples.Length; i++)
+                correlation += Vector2.Dot(samples[i].Center.Normalized(), samples[i - lag].Center.Normalized());
+            correlation /= samples.Length - lag;
+            Assert.That(Math.Abs(correlation), Is.LessThan(.15),
+                $"Spawn directions at lag {lag} must not repeatedly align or alternate across the trail.");
+        }
+        Assert.That(trail.Build(now).ToArray(), Is.EqualTo(samples));
+    }
+
+    [TestCase(false, 100)]
+    [TestCase(true, 100)]
+    [TestCase(true, 175)]
+    [Explicit("Requires desktop OpenGL."), NonParallelizable, Apartment(ApartmentState.STA)]
+    public void RealtimeAndOfflineTrailsFollowTheSamePathAcrossFrameGaps(bool timedEmission, int pitch)
     {
         bool checkMainThread = GLFWProvider.CheckForMainThread;
         var resolve = Shader.SourceResolver;
@@ -106,6 +201,133 @@ public sealed class TestPlanetTrail
             window.MakeCurrent();
             Shader.SourceResolver = ShaderLibrary.ResolveForEngine;
             using var renderer = new LevelRenderer { SkipAudio = true };
+            renderer.ApplyVisualSettings(ApplicationSettings.PlayerDefaults with { UseOriginalPlanetTrail = timedEmission });
+            var level = new Level(new Dictionary<string, object>
+            {
+                ["angleData"] = new JArray(new[] { 0, 0, 90, 999 }.Concat(Enumerable.Repeat(0, 16))),
+                ["settings"] = new JObject
+                {
+                    ["version"] = 19, ["bpm"] = 1200, ["offset"] = 0, ["pitch"] = pitch,
+                    ["countdownTicks"] = 1, ["songFilename"] = "", ["zoom"] = 100,
+                },
+                ["actions"] = JArray.Parse("""[{"floor":2,"eventType":"Twirl"}]"""),
+                ["decorations"] = new JArray(),
+            });
+            var floors = level.CreateFloors();
+            var timeline = LevelRenderer.BuildTimeline(level, floors);
+            renderer.Resize(640, 480);
+            Assert.That(renderer.Load(level, Path.Combine(Path.GetTempPath(), "trail-frame-gaps.adofai")), Is.True);
+            var clock = Stopwatch.StartNew();
+            while (renderer.IsLoading && clock.Elapsed < TimeSpan.FromSeconds(20))
+            {
+                renderer.Tick(clock.Elapsed.TotalSeconds);
+                Thread.Sleep(1);
+            }
+            Assert.That(renderer.LoadError, Is.Null);
+            Assert.That(renderer.IsLoading, Is.False);
+            var trail = (PlanetTrail)typeof(LevelRenderer).GetField("_trail", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(renderer)!;
+
+            foreach (double frameSeconds in new[] { .08, 1d / 60, 1d / 240 })
+            {
+                renderer.EndOfflineRender();
+                renderer.Restart();
+                renderer.Play();
+                double start = (double)typeof(LevelRenderer).GetField("_lastFrameTime", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(renderer)!;
+                for (double elapsed = frameSeconds; elapsed < .24; elapsed += frameSeconds)
+                {
+                    renderer.Tick(start + elapsed);
+                    renderer.Render();
+                }
+                renderer.Tick(start + .24);
+                renderer.Render();
+                double time = renderer.PlayTime;
+                double particleTime = timedEmission ? time / (pitch / 100d) : time;
+                var realtime = trail.Build(particleTime).ToArray();
+                renderer.Pause();
+                renderer.Render();
+                Assert.That(trail.Build(particleTime).ToArray(), Is.EqualTo(realtime));
+
+                renderer.SeekForOfflineRender(time);
+                var offline = trail.Build(particleTime).ToArray();
+                Assert.That(realtime, Is.Not.Empty, $"Frame interval {frameSeconds} lost its path.");
+                if (timedEmission)
+                {
+                    var stationary = new PlanetTrail { UseTimedEmission = true };
+                    stationary.RecordPlanet(1, Vector2.Zero, PlanetTrail.RedTint, 0);
+                    stationary.RecordPlanet(1, Vector2.Zero, PlanetTrail.RedTint, particleTime);
+                    var offsets = stationary.Build(particleTime).ToArray();
+                    foreach (int id in new[] { 0, 1 })
+                    {
+                        var particles = realtime.Where(sample => (sample.Tint.X > 0 ? 1 : 0) == id).ToArray();
+                        Assert.That(particles, Has.Length.EqualTo(offsets.Length));
+                        for (int i = 0; i < particles.Length; i++)
+                        {
+                            double emissionTime = i / 501.2 * pitch / 100d;
+                            int floor = LevelRenderer.FloorAtTime(timeline.EntryTimes, emissionTime);
+                            Vector2 pivot = new(floors[floor].position.X, floors[floor].position.Y);
+                            float radius = (particles[i].Center - offsets[i].Center - pivot).Length;
+                            float expected = timeline.PlanetTrack[floor].Pivot == id ? 0 : Floor.length * 2;
+                            Assert.That(radius, Is.EqualTo(expected).Within(.001f), "The path must stay on the planet's orbit.");
+                        }
+                    }
+                    int common = Math.Min(realtime.Length, offline.Length);
+                    float deviation = Enumerable.Range(1, common)
+                        .Max(i => (realtime[^i].Center - offline[^i].Center).Length);
+                    Assert.That(deviation, Is.LessThan(.001f), $"Frame interval {frameSeconds} changed the particle path.");
+                    Assert.That(realtime, Has.Length.EqualTo(offline.Length));
+                }
+                else
+                {
+                    foreach (var sample in realtime)
+                    {
+                        var path = offline.Where(other => (other.Tint.Z > 0) == (sample.Tint.Z > 0)).ToArray();
+                        float distance = float.PositiveInfinity;
+                        for (int i = 1; i < path.Length; i++)
+                        {
+                            Vector2 from = path[i - 1].Center, delta = path[i].Center - from;
+                            float progress = delta.LengthSquared > 0
+                                ? Math.Clamp(Vector2.Dot(sample.Center - from, delta) / delta.LengthSquared, 0, 1) : 0;
+                            distance = Math.Min(distance, (sample.Center - from - delta * progress).Length);
+                        }
+                        Assert.That(distance, Is.LessThan(2f), $"Frame interval {frameSeconds} cut across an orbit.");
+                    }
+                }
+                renderer.EndOfflineRender();
+                renderer.Seek(time / 2);
+                renderer.Render();
+                Assert.That(trail.SampleCount, Is.Zero, "Seeking must not connect to the previous path.");
+            }
+            Assert.That(GL.GetError(), Is.EqualTo(ErrorCode.NoError));
+        }
+        finally
+        {
+            Shader.SourceResolver = resolve;
+            GLFWProvider.CheckForMainThread = checkMainThread;
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    [Explicit("Requires desktop OpenGL."), NonParallelizable, Apartment(ApartmentState.STA)]
+    public void OfflineFramesKeepTheTrailWhenThePlanetsReturnToTheirStartingPositions(bool timedEmission)
+    {
+        bool checkMainThread = GLFWProvider.CheckForMainThread;
+        var resolve = Shader.SourceResolver;
+        GLFWProvider.CheckForMainThread = false;
+        try
+        {
+            using var window = new NativeWindow(new NativeWindowSettings
+            {
+                ClientSize = new(640, 480), StartVisible = false, StartFocused = false,
+                APIVersion = new(4, 1), Profile = ContextProfile.Core,
+            });
+            window.MakeCurrent();
+            Shader.SourceResolver = ShaderLibrary.ResolveForEngine;
+            using var renderer = new LevelRenderer { SkipAudio = true };
+            var settings = ApplicationSettings.PlayerDefaults with { UseOriginalPlanetTrail = timedEmission };
+            renderer.ApplyVisualSettings(settings);
             var level = new Level(new Dictionary<string, object>
             {
                 ["angleData"] = new JArray(Enumerable.Range(0, 400).Select(i => i % 2 * 180)),
@@ -146,7 +368,7 @@ public sealed class TestPlanetTrail
             renderer.SeekForOfflineRender(1.25);
             renderer.Render();
             Assert.That(trail.SampleCount, Is.EqualTo(samples));
-            renderer.ApplyVisualSettings(ApplicationSettings.PlayerDefaults with
+            renderer.ApplyVisualSettings(settings with
             {
                 FirePlanetColor = "#00FF00", IcePlanetColor = "#FF00FF",
             });
@@ -156,11 +378,11 @@ public sealed class TestPlanetTrail
             Assert.That(recolored.Any(sample => sample.Tint.Y > 0f && sample.Tint.X == 0f), Is.True);
             Assert.That(recolored.Any(sample => sample.Tint.X > 0f && sample.Tint.X == sample.Tint.Z), Is.True);
 
-            renderer.ApplyVisualSettings(ApplicationSettings.PlayerDefaults with { PlanetTrailPercent = 0 });
+            renderer.ApplyVisualSettings(settings with { PlanetTrailPercent = 0 });
             renderer.SeekForOfflineRender(1.25);
             renderer.Render();
             Assert.That(trail.SampleCount, Is.Zero);
-            renderer.ApplyVisualSettings(ApplicationSettings.PlayerDefaults);
+            renderer.ApplyVisualSettings(settings);
             renderer.SeekForOfflineRender(1.25);
             renderer.Render();
             Assert.That(trail.SampleCount, Is.EqualTo(samples));
