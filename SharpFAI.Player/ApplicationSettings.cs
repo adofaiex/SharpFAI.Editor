@@ -29,6 +29,7 @@ public sealed record ApplicationSettings
 {
     public const string DefaultFireColor = "#FF0000";
     public const string DefaultIceColor = "#0000FF";
+    internal const int MaxAudioMonitorPeakCount = 10;
 
     public bool VSync { get; init; }
     public ApplicationWindowMode WindowMode { get; init; }
@@ -48,6 +49,7 @@ public sealed record ApplicationSettings
     public int MasterVolume { get; init; } = 100;
     public int MusicVolume { get; init; } = 100;
     public int HitsoundVolume { get; init; } = 100;
+    public int AudioMonitorPeakCount { get; init; } = 5;
     public bool SkipAudio { get; init; }
     public string? Language { get; init; }
     public bool ShowSelectionStatistics { get; init; } = true;
@@ -73,6 +75,7 @@ public sealed record ApplicationSettings
         MasterVolume = Math.Clamp(MasterVolume, 0, 100),
         MusicVolume = Math.Clamp(MusicVolume, 0, 100),
         HitsoundVolume = Math.Clamp(HitsoundVolume, 0, 100),
+        AudioMonitorPeakCount = Math.Clamp(AudioMonitorPeakCount, 1, MaxAudioMonitorPeakCount),
         Language = Language is "en" or "zh-Hans" ? Language : null,
         SelectionStatistics = SelectionStatistics & SelectionStatisticsFields.All,
         TrackRotationStep = float.IsFinite(TrackRotationStep) ? Math.Clamp(TrackRotationStep, .001f, 360f) : 22.5f,

@@ -4,10 +4,13 @@ namespace SharpFAI.Editor;
 
 internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider clock)
 {
+    internal const string FileName = "backup2.adofai";
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan CaptureBudget = TimeSpan.FromMilliseconds(2);
-    private sealed record Target(EditorDocument Document, string? OriginalPath, string FileName);
-    private sealed record Result(Target Target, int Version, string Destination);
+    private static readonly StringComparison PathComparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    private sealed record Target(EditorDocument Document, string? OriginalPath);
+    private sealed record Result(Target Target, int Version);
     private sealed record Capture(int Version, IEnumerator<(string Text, bool Last)> Chunks) : IDisposable
     {
         public List<string> Data { get; } = [];
@@ -17,7 +20,6 @@ internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider cl
     private Target? _target;
     private long _lastCheck;
     private int _backedUpVersion = -1;
-    private string? _destination;
     private Task<Result?>? _write;
     private Capture? _capture;
 
@@ -29,13 +31,9 @@ internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider cl
         if (target is null || target.Document != document || target.OriginalPath != document.Path)
         {
             DiscardCapture();
-            string name = Path.GetFileNameWithoutExtension(document.Path) ?? "untitled";
-            if (name.Length > 100)
-                name = name[..(char.IsHighSurrogate(name[99]) ? 99 : 100)];
-            _target = target = new Target(document, document.Path, $"{name}.sharpfai-backup-{Guid.NewGuid():N}.adofai");
+            _target = target = new Target(document, document.Path);
             _lastCheck = now;
             _backedUpVersion = -1;
-            _destination = null;
         }
 
         if (_write is not null)
@@ -68,10 +66,7 @@ internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider cl
         var result = _write.GetAwaiter().GetResult();
         _write = null;
         if (result is not null && ReferenceEquals(result.Target, _target))
-        {
             _backedUpVersion = result.Version;
-            _destination = result.Destination;
-        }
     }
 
     private void CaptureSnapshot(Target target, TimeSpan budget)
@@ -88,8 +83,7 @@ internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider cl
 
         DiscardCapture();
         _lastCheck = clock.GetTimestamp();
-        string? previous = _destination;
-        _write = Task.Run(() => Write(target, capture.Version, capture.Data, previous));
+        _write = Task.Run(() => Write(target, capture.Version, capture.Data));
     }
 
     private void DiscardCapture()
@@ -98,29 +92,33 @@ internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider cl
         _capture = null;
     }
 
-    private Result? Write(Target target, int version, IReadOnlyList<string> snapshot, string? previous)
+    private Result? Write(Target target, int version, IReadOnlyList<string> snapshot)
     {
-        string fallback = Path.Combine(fallbackDirectory, target.FileName);
-        string? destination = previous ?? (target.OriginalPath is { } original
-            ? Path.Combine(Path.GetDirectoryName(original)!, target.FileName) : null);
-        if (destination is not null && destination != fallback)
+        string fallback = Path.GetFullPath(Path.Combine(fallbackDirectory, FileName));
+        if (fallback.Equals(target.OriginalPath, PathComparison))
+            fallback = Path.Combine(Path.GetDirectoryName(fallback)!, "Recovery", FileName);
+        if (target.OriginalPath is { } original)
         {
-            try
+            string destination = Path.Combine(Path.GetDirectoryName(original)!, FileName);
+            if (!destination.Equals(original, PathComparison) && !destination.Equals(fallback, PathComparison))
             {
-                Save(destination);
-                return new Result(target, version, destination);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                Console.Error.WriteLine($"[Editor] Could not write the backup beside the chart: {error.Message}");
+                try
+                {
+                    Save(destination);
+                    return new Result(target, version);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    Console.Error.WriteLine($"[Editor] Could not write the backup beside the chart: {error.Message}");
+                }
             }
         }
 
         try
         {
-            Directory.CreateDirectory(fallbackDirectory);
+            Directory.CreateDirectory(Path.GetDirectoryName(fallback)!);
             Save(fallback);
-            return new Result(target, version, fallback);
+            return new Result(target, version);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -131,6 +129,6 @@ internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider cl
         void Save(string path) => EditorFileStorage.WriteAtomically(path, writer =>
         {
             foreach (string chunk in snapshot) writer.Write(chunk);
-        }, overwrite: path == previous);
+        }, overwrite: true);
     }
 }

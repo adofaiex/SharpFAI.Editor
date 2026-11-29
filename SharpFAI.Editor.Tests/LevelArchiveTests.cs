@@ -22,7 +22,8 @@ public sealed class LevelArchiveTests
     public void ExtractsNestedLevelsAndAssetsAndSortsChoicesWithoutBackups()
     {
         string source = CreateZip(("z/other.adofai", "other"), ("a/deep/main.ADOFAI", "main"),
-            ("a/deep/music/song.ogg", "audio"), ("a/deep/BackUP.AdOfAi", "backup"), ("empty/", ""));
+            ("a/deep/music/song.ogg", "audio"), ("a/deep/BackUP.AdOfAi", "backup"),
+            ("a/deep/BackUP2.AdOfAi", "editor backup"), ("empty/", ""));
         byte[] original = File.ReadAllBytes(source);
         string existing = Path.Combine(_directory, "a", "deep", "main.ADOFAI");
         Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
@@ -37,6 +38,7 @@ public sealed class LevelArchiveTests
             Assert.That(first.Levels, Is.EqualTo(new[] { Path.Combine("a", "deep", "main.ADOFAI"), Path.Combine("z", "other.adofai") }));
             Assert.That(File.ReadAllText(Path.Combine(first.DirectoryPath, "a", "deep", "music", "song.ogg")), Is.EqualTo("audio"));
             Assert.That(File.ReadAllText(Path.Combine(first.DirectoryPath, "a", "deep", "BackUP.AdOfAi")), Is.EqualTo("backup"));
+            Assert.That(File.ReadAllText(Path.Combine(first.DirectoryPath, "a", "deep", "BackUP2.AdOfAi")), Is.EqualTo("editor backup"));
             Assert.That(Directory.Exists(Path.Combine(first.DirectoryPath, "empty")), Is.True);
             Assert.That(first.DirectoryPath, Is.Not.EqualTo(second.DirectoryPath));
             Assert.That(Path.GetDirectoryName(first.DirectoryPath), Is.EqualTo(_directory));

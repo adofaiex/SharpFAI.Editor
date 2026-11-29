@@ -13,7 +13,7 @@ internal sealed unsafe class PlaybackPerformanceWindow(Func<string, string>? loc
     private double _viewStart;
     private double _viewLength;
     private long _lastStats;
-    private (float P95, float P99, float Max) _stats;
+    private (float P95, float P99, float Max, double LowFps) _stats;
 
     public bool IsOpen { get; set; }
     public bool IsCapturing => IsOpen && !_frozen;
@@ -47,9 +47,11 @@ internal sealed unsafe class PlaybackPerformanceWindow(Func<string, string>? loc
             {
                 if (_lastStats == 0 || Stopwatch.GetElapsedTime(_lastStats).TotalSeconds >= .25)
                 {
-                    _stats = _history.Percentiles();
+                    _stats = _history.Statistics();
                     _lastStats = Stopwatch.GetTimestamp();
                 }
+                ImGui.SameLine();
+                ImGui.TextUnformatted($"1% Low FPS {_stats.LowFps:0.0}");
                 ImGui.TextUnformatted(string.Format(Text("PerformanceStats", "窗口帧间隔 · {0:N0} 帧 · P95 {1:0.00} ms · P99 {2:0.00} ms · 最大 {3:0.00} ms"),
                     _history.Count, _stats.P95, _stats.P99, _stats.Max));
                 int hovered = DrawGraph(seek);

@@ -15,11 +15,16 @@ internal sealed class EventPaletteIcons : IDisposable
 
     internal readonly record struct Icon(int Texture, int Width, int Height);
 
-    internal Icon? Get(string eventType)
+    internal Icon? Get(string eventType) =>
+        Resources.TryGetValue(eventType, out string? resource) ? GetTexture(resource) : null;
+
+    internal Icon? GetFloorEvent(string type) => type == "Checkpoint"
+        ? GetTexture("Resources.PlayerIcons.tile_diamond_gray.png")
+        : Get(type);
+
+    private Icon? GetTexture(string resource)
     {
-        if (!Resources.TryGetValue(eventType, out string? resource))
-            return null;
-        if (_textures.TryGetValue(eventType, out Icon? cached))
+        if (_textures.TryGetValue(resource, out Icon? cached))
             return cached;
 
         Icon? result = null;
@@ -35,7 +40,7 @@ internal sealed class EventPaletteIcons : IDisposable
             }
             finally { GL.BindTexture(TextureTarget.Texture2D, previous); }
         }
-        _textures[eventType] = result;
+        _textures[resource] = result;
         return result;
     }
 

@@ -26,7 +26,10 @@ internal sealed unsafe partial class EditorWindow
     private string? _meterNumeratorDraft;
     private int _meterDenominator = 4;
     private string _meterBpmDraft = "";
-    private float TimelineRulerHeight => Math.Max(38 * _uiScale, 2 * ImGui.GetTextLineHeight() + 8);
+    private float TimelineTimeRulerHeight => Math.Max(20 * _uiScale, ImGui.GetTextLineHeight() + 6);
+    private float TimelineBandHeight => Math.Max(18 * _uiScale, ImGui.GetTextLineHeight() + 4);
+    private float TimelineWaveformHeight => _chartTimeline.Waveform is null ? 0f : TimelineBandHeight;
+    private float TimelineRulerHeight => TimelineTimeRulerHeight + TimelineWaveformHeight + 2 * TimelineBandHeight;
     private float TimelineFloorHeight => Math.Max(21 * _uiScale, ImGui.GetTextLineHeight() + 4);
     private float TimelineContentHeight => TimelineHeight(TimelineTrackCount);
     private float TimelineHeight(int trackCount) => TimelineRulerHeight + TimelineFloorHeight * trackCount;
@@ -40,12 +43,15 @@ internal sealed unsafe partial class EditorWindow
             return 0;
         }
 
-        _chartTimeline.RulerHeight = TimelineRulerHeight;
-        _chartTimeline.ExtraBeatHeight = 0;
-        _chartTimeline.TrackHeight = TimelineFloorHeight;
-        _chartTimeline.TrackCount = trackCount;
         if (renderer?.EditorTiming is { } currentTiming)
             UpdateTimelineSnapshot(renderer, currentTiming, editing);
+
+        _chartTimeline.RulerHeight = TimelineRulerHeight;
+        _chartTimeline.TimeRulerHeight = TimelineTimeRulerHeight;
+        _chartTimeline.WaveformHeight = TimelineWaveformHeight;
+        _chartTimeline.TimeSignatureHeight = TimelineBandHeight;
+        _chartTimeline.TrackHeight = TimelineFloorHeight;
+        _chartTimeline.TrackCount = trackCount;
         if (_showPalette) ImGui.Separator();
         if (!HasTimelineSnapshot)
         {
@@ -78,7 +84,6 @@ internal sealed unsafe partial class EditorWindow
         var clock = _beatClock;
         double position = renderer?.PlayTime ?? _chartTimeline.Playhead;
         double beat = Math.Max(0, clock.BeatAt(position));
-        var current = meters.Changes[meters.IndexAt(beat)];
         int selectedFloor = _timelineFloor;
         bool canSeek = ready && _playbackView != PlaybackView.Manual;
 
@@ -87,33 +92,26 @@ internal sealed unsafe partial class EditorWindow
             ToolbarReadout(L.F("TimelineFloorNumber", selectedFloor));
         var (measure, beatInMeasure) = meters.PositionAt(beat);
         ToolbarReadout(L.F("TimelineMeasure", measure, beatInMeasure));
-        string meterLabel = $"{current.Signature} · {current.TimelineBpm ?? timing.SnapBpm:G8} BPM###edit-time-signature";
+        string meterLabel = L.T("TimeSignature") + "###edit-time-signature";
         ContinueToolbarGroup(ButtonWidth(meterLabel));
         bool canEditMeter = canSeek && renderer?.IsPlaying == false;
         if (!canEditMeter) ImGui.BeginDisabled(1);
         if (ImGui.Button(meterLabel, default) != 0)
         {
-            _meterBeat = meters.Snap(beat);
-            if (clock.TimeAt(_meterBeat) > duration + 1e-7)
-                _meterBeat = meters.Snap(beat, previousOnly: true);
-            var change = meters.Changes[meters.IndexAt(_meterBeat)];
-            (_meterNumerator, _meterDenominator) = (change.Signature.Numerator, change.Signature.Denominator);
-            _meterNumeratorDraft = null;
-            _meterBpmDraft = change.Beat == _meterBeat
-                ? change.TimelineBpm?.ToString(CultureInfo.InvariantCulture) ?? "" : "";
-            ImGui.OpenPopup("##chart-time-signature", 0);
+            double editBeat = meters.Snap(beat);
+            if (clock.TimeAt(editBeat) > duration + 1e-7)
+                editBeat = meters.Snap(beat, previousOnly: true);
+            OpenTimeSignaturePopup(editBeat, meters);
         }
         WidgetDraw.ItemTooltip(L.T("TimeSignature"));
         if (!canEditMeter) ImGui.EndDisabled();
-        DrawTimeSignaturePopup(clock, meters, timing.SnapBpm, canEditMeter);
-
         ImGui.BeginDisabled((byte)(ready ? 0 : 1));
         DrawTimelineRangeControls(duration, editing, timing.EntryTimes, canSeek);
         ImGui.EndDisabled();
         float extraHeight = AvailableTimelineHeight(trackCount, contentBottom);
         if (_chartTimeline.Waveform is not null)
         {
-            _chartTimeline.ExtraBeatHeight = extraHeight;
+            _chartTimeline.WaveformHeight += extraHeight;
             _chartTimeline.RulerHeight += extraHeight;
         }
         else
@@ -122,6 +120,8 @@ internal sealed unsafe partial class EditorWindow
         PlaybackRange? previousRange = _chartTimeline.PlaybackRange;
         bool moved = _chartTimeline.DrawChart("chart", duration, clock, meters, timing.EntryTimes, _timelineEventTracks, selectedFloor,
             _timelineRangeAnchor, editing, canSeek, renderer?.IsPlaying == true, _lastTimelinePosition, out int floor, out bool extend);
+        if (canEditMeter && _chartTimeline.PickedTimeSignatureBeat is double pickedBeat)
+            OpenTimeSignaturePopup(pickedBeat, meters);
         if (renderer is not null)
         {
             if (moved)
@@ -140,6 +140,7 @@ internal sealed unsafe partial class EditorWindow
         DrawTimelineRangeContext(ready);
         if (ready) _modUi?.DrawContext(SharpFAI.ModApi.MenuSlot.TimelineContext, "###mod-timeline-context");
         DrawTimelineEventSelection(renderer, editing);
+        DrawTimeSignaturePopup(clock, meters, timing.SnapBpm, canEditMeter, timing.EntryTimes, selectedFloor);
         _lastTimelinePosition = _chartTimeline.Playhead;
         return extraHeight;
     }
@@ -314,7 +315,19 @@ internal sealed unsafe partial class EditorWindow
         }
     }
 
-    private void DrawTimeSignaturePopup(EditorBeatClock clock, EditorTimeSignatures meters, double levelBpm, bool canEdit)
+    private void OpenTimeSignaturePopup(double beat, EditorTimeSignatures meters)
+    {
+        _meterBeat = beat;
+        var change = meters.Changes[meters.IndexAt(beat)];
+        (_meterNumerator, _meterDenominator) = (change.Signature.Numerator, change.Signature.Denominator);
+        _meterNumeratorDraft = null;
+        _meterBpmDraft = change.Beat == beat
+            ? change.TimelineBpm?.ToString(CultureInfo.InvariantCulture) ?? "" : "";
+        ImGui.OpenPopup("##chart-time-signature", 0);
+    }
+
+    private void DrawTimeSignaturePopup(EditorBeatClock clock, EditorTimeSignatures meters, double levelBpm, bool canEdit,
+        ReadOnlySpan<double> floorTimes, int selectedFloor)
     {
         if (ImGui.BeginPopup("##chart-time-signature", 0) == 0)
             return;
@@ -377,6 +390,22 @@ internal sealed unsafe partial class EditorWindow
                 ImGui.CloseCurrentPopup();
             }
         }
+
+        double? floorBeat = TimelineNavigation.TimeSignatureBeatAtFloor(floorTimes, selectedFloor, clock, meters);
+        ImGui.BeginDisabled((byte)(valid && floorBeat.HasValue ? 0 : 1));
+        if (ImGui.Button(L.T("TimelineApplyAtFloor"), default) != 0 && floorBeat is double exactBeat)
+        {
+            _document.SetTimeSignature(exactBeat, signature, timelineBpm);
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.EndDisabled();
+        if (floorBeat.HasValue)
+        {
+            ImGui.SameLine();
+            WidgetDraw.TextDisabled(L.F("TimelineFloorAtTime", selectedFloor, Timeline.FormatPosition(floorTimes[selectedFloor])));
+        }
+        else if (ImGui.IsItemHovered((int)ImGuiHoveredFlags.ImGuiHoveredFlags_AllowWhenDisabled) != 0)
+            WidgetDraw.Tooltip(L.T("TimelineSelectFloorForSignature"));
         ImGui.EndPopup();
     }
 

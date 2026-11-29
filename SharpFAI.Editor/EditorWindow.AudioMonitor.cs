@@ -11,5 +11,10 @@ internal sealed partial class EditorWindow
         var renderer = _displayedRevision?.Document == _document ? _playback : null;
         var music = _audioMonitor.IsOpen ? renderer?.AudioSources.Music : null;
         _audioMonitor.Draw(music, renderer?.PlayTime ?? 0, renderer?.IsPlaying == true);
+        if (!_audioMonitor.IsEditingPeakCount && _audioMonitor.PeakCount != _applicationSettings.AudioMonitorPeakCount)
+        {
+            _applicationSettings = _applicationSettings with { AudioMonitorPeakCount = _audioMonitor.PeakCount };
+            _settingsStore.TrySave(_applicationSettings);
+        }
     }
 }

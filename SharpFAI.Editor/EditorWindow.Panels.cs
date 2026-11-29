@@ -629,11 +629,7 @@ internal sealed unsafe partial class EditorWindow
         string play = L.T(PlaybackCanPause ? "Pause" : "Play");
         if (Action("transport-play", PlaybackCanPause ? ControlIcon.Pause : ControlIcon.Play, play,
                 emphasized: true, stretch: true))
-        {
-            if (PlaybackCanPause) PauseToPreview();
-            else if (_playbackView == PlaybackView.Manual && HasCurrentPlayback) _playback!.Play();
-            else SwitchPlaybackView(SelectedPlaybackMode, HeldPlaybackRate);
-        }
+            TogglePlaybackTransport(HeldPlaybackRate);
         WidgetDraw.ItemTooltip(L.T("PlayTooltip"));
 
         NextRow();

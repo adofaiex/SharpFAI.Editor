@@ -78,20 +78,21 @@ public sealed class EditorChartFilesTests
 
         clock.Seconds = 59;
         backup.Update(chart);
-        Assert.That(_directory.GetFiles("*.sharpfai-backup-*.adofai"), Is.Empty);
+        string copy = Path.Combine(_directory.FullName, "backup2.adofai");
+        Assert.That(File.Exists(copy), Is.False);
+        File.WriteAllText(copy, "Older backup from a previous run");
 
         clock.Seconds = 60;
         backup.Update(chart);
         chart.Set(chart.Settings, "song", "Second edit");
         backup.CompleteWrite(wait: true);
-        var copy = _directory.GetFiles("*.sharpfai-backup-*.adofai").Single();
-        Assert.That(new EditorDocument(copy.FullName).Settings.Value<string>("song"), Is.EqualTo("First edit"));
+        Assert.That(new EditorDocument(copy).Settings.Value<string>("song"), Is.EqualTo("First edit"));
 
         clock.Seconds = 120;
         backup.Update(chart);
         backup.CompleteWrite(wait: true);
-        Assert.That(_directory.GetFiles("*.sharpfai-backup-*.adofai").Single().FullName, Is.EqualTo(copy.FullName));
-        Assert.That(new EditorDocument(copy.FullName).Settings.Value<string>("song"), Is.EqualTo("Second edit"));
+        Assert.That(_directory.GetFiles("*.adofai"), Has.Length.EqualTo(2));
+        Assert.That(new EditorDocument(copy).Settings.Value<string>("song"), Is.EqualTo("Second edit"));
         Assert.That(File.ReadAllText(source), Is.EqualTo(original));
         Assert.That(chart.Path, Is.EqualTo(source));
         Assert.That(chart.Modified, Is.True);
@@ -114,7 +115,7 @@ public sealed class EditorChartFilesTests
         clock.Seconds = 120;
         backup.Update(chart);
         backup.CompleteWrite(wait: true);
-        var reopened = new EditorDocument(Directory.GetFiles(destination, "*.adofai").Single());
+        var reopened = new EditorDocument(Path.Combine(destination, "backup2.adofai"));
         Assert.That(reopened.Settings.Value<string>("song"), Is.EqualTo("An unsaved chart"));
         Assert.That(chart.Path, Is.Null);
         Assert.That(chart.Modified, Is.True);
@@ -137,7 +138,7 @@ public sealed class EditorChartFilesTests
         clock.Seconds = 120;
         backup.Update(chart);
         backup.CompleteWrite(wait: true);
-        Assert.That(_directory.GetFiles("*.sharpfai-backup-*.adofai"), Is.Empty);
+        Assert.That(File.Exists(Path.Combine(_directory.FullName, "backup2.adofai")), Is.False);
     }
 
     [Test]
@@ -180,8 +181,45 @@ public sealed class EditorChartFilesTests
         clock.Seconds = 60;
         backup.Update(chart);
         backup.CompleteWrite(wait: true);
-        var reopened = new EditorDocument(_directory.GetFiles("*.sharpfai-backup-*.adofai").Single().FullName);
+        var reopened = new EditorDocument(Path.Combine(_directory.FullName, "backup2.adofai"));
         Assert.That(JToken.DeepEquals(reopened.SnapshotForPlayback().root, chart.SnapshotForPlayback().root), Is.True);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void EditingTheBackupItselfPreservesTheOriginalFile(bool inFallbackDirectory)
+    {
+        string fallback = _directory.CreateSubdirectory("Backups").FullName;
+        string source = Path.Combine(inFallbackDirectory ? fallback : _directory.FullName, "backup2.adofai");
+        var chart = new EditorDocument();
+        chart.Save(source);
+        string original = File.ReadAllText(source);
+        var clock = new TestClock();
+        var backup = new EditorAutoBackup(fallback, clock);
+        backup.Update(chart);
+        chart.Set(chart.Settings, "song", "Recovered edits");
+        clock.Seconds = 60;
+        backup.Update(chart);
+        backup.CompleteWrite(wait: true);
+
+        string result = Path.Combine(inFallbackDirectory ? Path.Combine(fallback, "Recovery") : fallback, "backup2.adofai");
+        Assert.That(new EditorDocument(result).Settings.Value<string>("song"), Is.EqualTo("Recovered edits"));
+        Assert.That(File.ReadAllText(source), Is.EqualTo(original));
+    }
+
+    [TestCase("MoveCamera,MoveCamera", "MoveCamera")]
+    [TestCase("MoveCamera,Flash", "")]
+    [TestCase("!Flash,MoveCamera", "MoveCamera")]
+    [TestCase("!MoveCamera", null)]
+    [TestCase("Flash,Checkpoint", "Checkpoint")]
+    [TestCase("MoveCamera,SetFloorIcon", null)]
+    public void TileEventIconsUseTheCommonTypeForActiveEvents(string types, string? expected)
+    {
+        var chart = new EditorDocument();
+        foreach (string type in types.Split(','))
+            chart.Add(new JObject { ["floor"] = 0, ["eventType"] = type.TrimStart('!'), ["active"] = !type.StartsWith('!') },
+                decoration: false);
+        Assert.That(chart.FloorEventIcon(0), Is.EqualTo(expected));
     }
 
     [Test]

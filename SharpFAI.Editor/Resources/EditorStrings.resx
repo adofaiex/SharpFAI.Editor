@@ -78,7 +78,7 @@
   <data name="OpenLastChart" xml:space="preserve"><value>Open Last Chart</value></data>
   <data name="LastChartMissing" xml:space="preserve"><value>The last opened chart could not be found at {0}.</value></data>
   <data name="ChooseArchiveLevel" xml:space="preserve"><value>Choose a level from the ZIP</value></data>
-  <data name="NoArchiveLevels" xml:space="preserve"><value>The ZIP contains no .adofai levels other than backup.adofai.</value></data>
+  <data name="NoArchiveLevels" xml:space="preserve"><value>The ZIP contains no playable .adofai levels. Backup files are skipped.</value></data>
   <data name="Save" xml:space="preserve"><value>Save</value></data>
   <data name="SaveLevel" xml:space="preserve"><value>Save Level...</value></data>
   <data name="ChartSaved" xml:space="preserve"><value>Chart saved</value></data>
@@ -819,6 +819,8 @@
   <data name="TimelineFloorNumber" xml:space="preserve"><value>Tile #{0}</value></data>
   <data name="TimelineFloorAtTime" xml:space="preserve"><value>Tile #{0} · {1}</value></data>
   <data name="TimelineTileTrack" xml:space="preserve"><value>Tiles</value></data>
+  <data name="TimelineWaveformTrack" xml:space="preserve"><value>Waveform</value></data>
+  <data name="TimelineBeatTrack" xml:space="preserve"><value>Beats</value></data>
   <data name="TimelineTimingEvents" xml:space="preserve"><value>Timing events</value></data>
   <data name="TimelineCameraEvents" xml:space="preserve"><value>Camera</value></data>
   <data name="TimelineEffectEvents" xml:space="preserve"><value>Other effects</value></data>
@@ -836,6 +838,8 @@
   <data name="TimelineBpmInvalid" xml:space="preserve"><value>Enter a positive BPM or leave it blank.</value></data>
   <data name="TimelineDenominator" xml:space="preserve"><value>Beat unit</value></data>
   <data name="TimelineApplyHere" xml:space="preserve"><value>Apply from this beat</value></data>
+  <data name="TimelineApplyAtFloor" xml:space="preserve"><value>Apply from selected tile</value></data>
+  <data name="TimelineSelectFloorForSignature" xml:space="preserve"><value>Select a tile at or after the first beat.</value></data>
   <data name="TimelineApplyAtStart" xml:space="preserve"><value>Set initial signature</value></data>
   <data name="TimelineRemoveSignature" xml:space="preserve"><value>Remove this signature</value></data>
   <data name="TimelineHelp" xml:space="preserve"><value>Drag to seek · Shift-drag to snap to whole beats · Ctrl-drag to set A–B · Wheel to zoom · Shift-wheel to pan</value></data>

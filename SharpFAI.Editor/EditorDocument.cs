@@ -102,6 +102,35 @@ internal sealed partial class EditorDocument
         };
     }
 
+    // A null type means no editor marker; an empty type means a mix of event types.
+    internal string? FloorEventIcon(int floor)
+    {
+        if (!_eventsByFloor.TryGetValue(floor, out var events))
+            return null;
+        if (events is JObject single)
+        {
+            string type = Type(single);
+            return single["active"] is JValue { Value: false } || type is "" or "SetFloorIcon" ? null : type;
+        }
+        if (events is not List<JToken> group)
+            return null;
+
+        string? first = null;
+        bool mixed = false, checkpoint = false;
+        foreach (JToken item in group)
+        {
+            if (item is JRaw) return null; // Compact twirls already have a track icon.
+            if (item is not JObject action || action["active"] is JValue { Value: false }) continue;
+            string type = Type(action);
+            if (type == "SetFloorIcon") return null;
+            if (type.Length == 0) continue;
+            checkpoint |= type == "Checkpoint";
+            first ??= type;
+            mixed |= type != first;
+        }
+        return checkpoint ? "Checkpoint" : mixed ? "" : first;
+    }
+
     private JObject[] MaterializeGroup(List<JToken> group, int floor)
     {
         var items = new JObject[group.Count];

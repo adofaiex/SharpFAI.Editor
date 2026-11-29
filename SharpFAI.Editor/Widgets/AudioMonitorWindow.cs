@@ -1,13 +1,13 @@
 using System.Diagnostics;
 using System.Globalization;
 using ImGui4NET;
+using SharpFAI.Player;
 using Thrust.Audio;
 
 namespace SharpFAI.Editor.Widgets;
 
 internal sealed unsafe class AudioMonitorWindow
 {
-    private const int MaxPeaks = 10;
     private static readonly int[] FrequencyTicks = [AudioMonitorAnalysis.MinFrequency, 100, 500, 2000, 10000];
     private AudioMonitorAnalysis? _analysis;
     private DecodedAudio? _source;
@@ -16,12 +16,13 @@ internal sealed unsafe class AudioMonitorWindow
     private long _lastSample;
     private double _position;
     private bool _wasPlaying;
-    private int _peakCount = 5;
-
     internal bool IsOpen;
+    internal int PeakCount;
+    internal bool IsEditingPeakCount { get; private set; }
 
     internal void Draw(DecodedAudio? music, double seconds, bool playing)
     {
+        IsEditingPeakCount = false;
         if (!IsOpen)
         {
             ClearSource();
@@ -40,6 +41,11 @@ internal sealed unsafe class AudioMonitorWindow
         ImGui.SetNextWindowSize(WidgetDraw.V2(560, 320), (int)ImGuiCond.ImGuiCond_FirstUseEver);
         if (ImGui.Begin(L.T("AudioMonitor") + "###audio-monitor", ref IsOpen) != 0)
         {
+            ImGui.SetNextItemWidth(Math.Min(ImGui.GetFontSize() * 8, ImGui.GetContentRegionAvail().x * .45f));
+            ImGui.SliderInt(L.T("AudioMonitorPeakCount") + "###audio-peak-count", ref PeakCount, 1,
+                ApplicationSettings.MaxAudioMonitorPeakCount, "%d",
+                (int)ImGuiSliderFlags.ImGuiSliderFlags_AlwaysClamp);
+            IsEditingPeakCount = ImGui.IsItemActive() != 0;
             if (music is null || _readFailed)
                 ImGui.TextWrapped(L.T("AudioMonitorNoMusic"));
             else
@@ -78,9 +84,6 @@ internal sealed unsafe class AudioMonitorWindow
             _wasPlaying = playing;
         }
 
-        ImGui.SetNextItemWidth(Math.Min(ImGui.GetFontSize() * 8, ImGui.GetContentRegionAvail().x * .45f));
-        ImGui.SliderInt(L.T("AudioMonitorPeakCount") + "###audio-peak-count", ref _peakCount, 1, MaxPeaks, "%d");
-        _peakCount = Math.Clamp(_peakCount, 1, MaxPeaks);
         string position = Timeline.FormatPosition(_position);
         if (ImGui.GetContentRegionAvail().x >= ImGui.GetItemRectSize().x + ImGui.CalcTextSize(position).x + 24)
             ImGui.SameLine();
@@ -97,7 +100,7 @@ internal sealed unsafe class AudioMonitorWindow
         float highest = sampleRate / 2f;
         float labelWidth = ImGui.CalcTextSize(FrequencyLabel(highest)).x + 8;
         int labelsPerRow = Math.Max(1, (int)((width - 16) / labelWidth));
-        int labelRows = (_peakCount + labelsPerRow - 1) / labelsPerRow;
+        int labelRows = (PeakCount + labelsPerRow - 1) / labelsPerRow;
         var draw = ImGui.GetWindowDrawList();
         height = Math.Max(height, (6 + labelRows) * lineHeight);
         var origin = ImGui.GetCursorScreenPos();
@@ -157,9 +160,9 @@ internal sealed unsafe class AudioMonitorWindow
             ImDrawList.AddLine(draw, WidgetDraw.V2(x, Y(level)), WidgetDraw.V2(x, bottom), fill, thickness);
         }
 
-        Span<LabelBounds> labels = stackalloc LabelBounds[MaxPeaks];
+        Span<LabelBounds> labels = stackalloc LabelBounds[ApplicationSettings.MaxAudioMonitorPeakCount];
         int placed = 0;
-        for (int i = 0; i < Math.Min(_peakCount, analysis.Peaks.Count); i++)
+        for (int i = 0; i < Math.Min(PeakCount, analysis.Peaks.Count); i++)
         {
             var peak = analysis.Peaks[i];
             var point = WidgetDraw.V2(X(peak.Frequency), Y(peak.Level));

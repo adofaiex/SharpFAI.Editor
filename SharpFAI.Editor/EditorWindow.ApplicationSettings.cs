@@ -18,6 +18,7 @@ internal sealed unsafe partial class EditorWindow
     private void LoadApplicationSettings()
     {
         _applicationSettings = _settingsStore.Load();
+        _audioMonitor.PeakCount = _applicationSettings.AudioMonitorPeakCount;
         if (_commandLineLanguage is not null)
             _applicationSettings = _applicationSettings with { Language = L.IsChinese ? "zh-Hans" : "en" };
         ApplyApplicationSettings();
@@ -84,6 +85,7 @@ internal sealed unsafe partial class EditorWindow
 
     private bool TryApplyApplicationSettings(ApplicationSettings settings)
     {
+        settings = settings with { AudioMonitorPeakCount = _audioMonitor.PeakCount };
         if (!_settingsStore.TrySave(settings))
             return false;
 

@@ -21,7 +21,7 @@ public sealed unsafe partial class Timeline
 
     private void DrawWaveform(ImDrawList* draw, ImVec2 origin, float width)
     {
-        if (Waveform is not { } waveform) return;
+        if (Waveform is not { } waveform || WaveformHeight <= 0) return;
 
         int columns = Math.Max(1, (int)MathF.Ceiling(width));
         var view = (ViewStart, ViewLength, columns);
@@ -35,10 +35,12 @@ public sealed unsafe partial class Timeline
             _waveformViewport = view;
         }
 
-        // Use the beat band of the ruler so the range can be dragged directly over the music.
-        float halfHeight = (RulerHeight - BeatBandOffset) * .5f;
-        float middle = origin.y + RulerHeight - halfHeight;
+        float top = origin.y + TimeRulerHeight;
+        float halfHeight = WaveformHeight * .5f;
+        float middle = top + halfHeight;
         float amplitude = Math.Max(0, halfHeight - 2);
+        ImDrawList.AddLine(draw, WidgetDraw.V2(origin.x, top), WidgetDraw.V2(origin.x + width, top),
+            WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_Separator), 1f);
         ImDrawList.AddLine(draw, WidgetDraw.V2(origin.x, middle), WidgetDraw.V2(origin.x + width, middle),
             WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_PlotLines, .18f));
         uint color = WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_PlotLines, .60f);

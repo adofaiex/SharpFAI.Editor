@@ -9,8 +9,7 @@ public sealed unsafe partial class Timeline
 
     internal static float LaneLabelWidth(ReadOnlySpan<TimelineEventTrack> tracks, float available)
     {
-        if (tracks.IsEmpty) return 0;
-        float width = ImGui.CalcTextSize(L.T("TimelineTileTrack")).x;
+        float width = Math.Max(ImGui.CalcTextSize(L.T("TimelineTileTrack")).x, ImGui.CalcTextSize(L.T("TimeSignature")).x);
         foreach (var track in tracks)
             width = Math.Max(width, ImGui.CalcTextSize(L.T(track.Label)).x);
         return Math.Min(width + 18, available * .26f);
@@ -25,6 +24,22 @@ public sealed unsafe partial class Timeline
         uint divider = WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_Border);
         ImDrawList.AddLine(draw, WidgetDraw.V2(end.x, origin.y), end, divider, 1f);
         float textHeight = ImGui.GetTextLineHeight();
+        float meterTop = origin.y + TimeSignatureBandOffset;
+        float meterBottom = meterTop + TimeSignatureHeight;
+        uint labelColor = WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_Text, .8f);
+        if (WaveformHeight > 0)
+        {
+            float waveTop = origin.y + TimeRulerHeight;
+            ImDrawList.AddLine(draw, WidgetDraw.V2(origin.x, waveTop), WidgetDraw.V2(end.x, waveTop), divider, 1f);
+            ImDrawList.AddLine(draw, WidgetDraw.V2(origin.x, meterTop), WidgetDraw.V2(end.x, meterTop), divider, 1f);
+            ImDrawList.AddText(draw, WidgetDraw.V2(origin.x + 8, waveTop + (WaveformHeight - textHeight) * .5f),
+                labelColor, L.T("TimelineWaveformTrack"));
+        }
+        ImDrawList.AddLine(draw, WidgetDraw.V2(origin.x, meterBottom), WidgetDraw.V2(end.x, meterBottom), divider, 1f);
+        ImDrawList.AddText(draw, WidgetDraw.V2(origin.x + 8, meterTop + (TimeSignatureHeight - textHeight) * .5f),
+            labelColor, L.T("TimeSignature"));
+        ImDrawList.AddText(draw, WidgetDraw.V2(origin.x + 8, meterBottom + (top - meterBottom - textHeight) * .5f),
+            labelColor, L.T("TimelineBeatTrack"));
         for (int row = 0; row < TrackCount; row++)
         {
             float y = top + row * TrackHeight;

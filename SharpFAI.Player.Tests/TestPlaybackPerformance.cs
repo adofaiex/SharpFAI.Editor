@@ -85,7 +85,9 @@ public sealed class TestPlaybackPerformance
         Assert.That(history[0].Interval, Is.EqualTo(10).Within(.01));
         Assert.That(history[1].Time, Is.EqualTo(5.03));
         Assert.That(history[1].Floor, Is.EqualTo(43));
-        Assert.That(history.Percentiles().P99, Is.EqualTo(30).Within(.01));
+        var stats = history.Statistics();
+        Assert.That(stats.P99, Is.EqualTo(30).Within(.01));
+        Assert.That(stats.LowFps, Is.EqualTo(1000d / 30).Within(.01));
 
         void Present(long stamp, double time, int floor)
         {
@@ -93,5 +95,23 @@ public sealed class TestPlaybackPerformance
             PlaybackPerformance.MarkScene(time, floor);
             history.Present(stamp);
         }
+    }
+
+    [Test]
+    public void LowFpsUsesTheMeanIntervalOfTheSlowestOnePercent()
+    {
+        var history = new PlaybackPerformance();
+        long millisecond = Stopwatch.Frequency / 1000;
+        long timestamp = millisecond;
+        for (int i = 0; i <= 200; i++)
+        {
+            using var frame = history.BeginFrame(capture: true);
+            PlaybackPerformance.MarkScene(0, 0);
+            timestamp += (i == 50 ? 20 : i == 150 ? 80 : 10) * millisecond;
+            history.Present(timestamp);
+        }
+
+        Assert.That(history.Count, Is.EqualTo(200));
+        Assert.That(history.Statistics().LowFps, Is.EqualTo(20).Within(.01));
     }
 }

@@ -38,4 +38,20 @@ internal static class TimelineNavigation
             time = Math.Clamp(clock.TimeAt(beat), 0, duration);
         return time;
     }
+
+    public static double? TimeSignatureBeatAtFloor(ReadOnlySpan<double> floorTimes, int floor,
+        EditorBeatClock clock, EditorTimeSignatures signatures)
+    {
+        if ((uint)floor >= (uint)floorTimes.Length || !double.IsFinite(floorTimes[floor]))
+            return null;
+
+        double time = floorTimes[floor];
+        double beat = clock.BeatAt(time);
+        if (!double.IsFinite(beat) || beat < 0)
+            return null;
+
+        double existing = signatures.Changes[signatures.IndexAt(beat)].Beat;
+        // Reuse the stored beat if the time conversion differs only by floating-point rounding.
+        return Math.Abs(clock.TimeAt(existing) - time) <= 1e-9 ? existing : beat;
+    }
 }

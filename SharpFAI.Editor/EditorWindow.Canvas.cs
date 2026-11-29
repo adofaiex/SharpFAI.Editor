@@ -325,6 +325,8 @@ internal sealed unsafe partial class EditorWindow
             return;
         }
         if (previewingAngle) return;
+        if (_tilesOnly && ready)
+            DrawFloorEventIcons(renderer, ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
         if (_canvasOnly)
         {
             _playbackHovered = ImGui.IsItemHovered() != 0;
@@ -602,6 +604,42 @@ internal sealed unsafe partial class EditorWindow
         }
 
         ImVec2 SpriteCorner(Vector2 position) => WidgetDraw.V2(origin.x + position.X / scale.X, origin.y + position.Y / scale.Y);
+    }
+
+    private void DrawFloorEventIcons(LevelRenderer renderer, ImVec2 origin, ImVec2 end)
+    {
+        float scaleX = (end.x - origin.x) / _playbackWidth;
+        float scaleY = (end.y - origin.y) / _playbackHeight;
+        float size = renderer.TileSpacing * renderer.Camera.Zoom * Math.Min(scaleX, scaleY) * .35f;
+        if (size < 4) return;
+
+        var draw = ImGui.GetWindowDrawList();
+        uint color = WidgetDraw.U32(250, 240, 189);
+        ImDrawList.PushClipRect(draw, origin, end, 1);
+        renderer.VisitResidentFloorsBackToFront(floor =>
+        {
+            if (!renderer.TryGetFloorEventIconCenter(floor, out Vector2 center))
+                return;
+            Vector2 pixel = renderer.Camera.WorldToScreen(center);
+            var point = WidgetDraw.V2(origin.x + pixel.X * scaleX, origin.y + pixel.Y * scaleY);
+            float half = size * .5f;
+            if (point.x + half < origin.x || point.x - half > end.x ||
+                point.y + half < origin.y || point.y - half > end.y ||
+                _document.FloorEventIcon(floor) is not { } type)
+                return;
+
+            if (_eventPaletteIcons.GetFloorEvent(type) is { } icon)
+            {
+                float scale = half / Math.Max(icon.Width, icon.Height);
+                float x = icon.Width * scale, y = icon.Height * scale;
+                ImDrawList.AddImage(draw, new ImTextureRef { _TexID = (uint)icon.Texture },
+                    WidgetDraw.V2(point.x - x, point.y - y), WidgetDraw.V2(point.x + x, point.y + y),
+                    default, WidgetDraw.V2(1, 1), type == "Checkpoint" ? uint.MaxValue : color);
+            }
+            else
+                ImDrawList.AddCircleFilled(draw, point, size * .23f, color);
+        });
+        ImDrawList.PopClipRect(draw);
     }
 
     private static bool InsideQuad(ReadOnlySpan<Vector2> corners, Vector2 point)

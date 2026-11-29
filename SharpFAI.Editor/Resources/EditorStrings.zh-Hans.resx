@@ -57,7 +57,7 @@
   <data name="OpenLastChart" xml:space="preserve"><value>打开上次的谱面</value></data>
   <data name="LastChartMissing" xml:space="preserve"><value>找不到上次打开的谱面。路径为 {0}。</value></data>
   <data name="ChooseArchiveLevel" xml:space="preserve"><value>从 ZIP 中选择关卡</value></data>
-  <data name="NoArchiveLevels" xml:space="preserve"><value>ZIP 中没有 backup.adofai 之外的 .adofai 关卡。</value></data>
+  <data name="NoArchiveLevels" xml:space="preserve"><value>ZIP 中没有可打开的 .adofai 关卡。备份文件会被跳过。</value></data>
   <data name="Save" xml:space="preserve"><value>保存</value></data>
   <data name="SaveLevel" xml:space="preserve"><value>保存关卡……</value></data>
   <data name="ChartSaved" xml:space="preserve"><value>谱面已保存</value></data>
@@ -799,6 +799,8 @@
   <data name="TimelineFloorNumber" xml:space="preserve"><value>砖块 #{0}</value></data>
   <data name="TimelineFloorAtTime" xml:space="preserve"><value>砖块 #{0} · {1}</value></data>
   <data name="TimelineTileTrack" xml:space="preserve"><value>砖块</value></data>
+  <data name="TimelineWaveformTrack" xml:space="preserve"><value>波形</value></data>
+  <data name="TimelineBeatTrack" xml:space="preserve"><value>拍数</value></data>
   <data name="TimelineTimingEvents" xml:space="preserve"><value>时间事件</value></data>
   <data name="TimelineCameraEvents" xml:space="preserve"><value>摄像机</value></data>
   <data name="TimelineEffectEvents" xml:space="preserve"><value>其他特效</value></data>
@@ -816,6 +818,8 @@
   <data name="TimelineBpmInvalid" xml:space="preserve"><value>请输入大于零的 BPM，或留空。</value></data>
   <data name="TimelineDenominator" xml:space="preserve"><value>分母（拍值）</value></data>
   <data name="TimelineApplyHere" xml:space="preserve"><value>从此拍应用</value></data>
+  <data name="TimelineApplyAtFloor" xml:space="preserve"><value>从所选砖块应用</value></data>
+  <data name="TimelineSelectFloorForSignature" xml:space="preserve"><value>请选中首拍或之后的砖块。</value></data>
   <data name="TimelineApplyAtStart" xml:space="preserve"><value>设为初始拍号</value></data>
   <data name="TimelineRemoveSignature" xml:space="preserve"><value>移除此拍号</value></data>
   <data name="TimelineHelp" xml:space="preserve"><value>拖动定位 · Shift 拖动吸附整拍 · Ctrl 拖动设定 A–B · 滚轮缩放 · Shift 滚轮平移</value></data>

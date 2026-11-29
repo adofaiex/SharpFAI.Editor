@@ -72,13 +72,18 @@ internal sealed class PlaybackPerformance
         _lastPresent = timestamp;
     }
 
-    public (float P95, float P99, float Max) Percentiles()
+    public (float P95, float P99, float Max, double LowFps) Statistics()
     {
         if (Count == 0) return default;
         for (int i = 0; i < Count; i++)
             _sorted[i] = this[i].Interval;
         Array.Sort(_sorted, 0, Count);
-        return (_sorted[(int)Math.Ceiling(Count * .95) - 1], _sorted[(int)Math.Ceiling(Count * .99) - 1], _sorted[Count - 1]);
+        int slowCount = (Count + 99) / 100;
+        double slowTotal = 0;
+        for (int i = Count - slowCount; i < Count; i++)
+            slowTotal += _sorted[i];
+        return (_sorted[(int)Math.Ceiling(Count * .95) - 1], _sorted[(int)Math.Ceiling(Count * .99) - 1],
+            _sorted[Count - 1], slowTotal > 0 ? 1000 * slowCount / slowTotal : 0);
     }
 
     internal readonly struct WindowFrame(PlaybackPerformance? owner) : IDisposable

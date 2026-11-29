@@ -20,7 +20,8 @@ public sealed class TestApplicationSettings
             VSync = true, WindowMode = ApplicationWindowMode.Fullscreen, FrameLimit = 144, ShowFrameRate = false,
             FirePlanetColor = "#AD15E0", IcePlanetColor = "#39FF88",
             VisibleDecorations = DecorationKinds.Image | DecorationKinds.Planet,
-            MasterVolume = 50, MusicVolume = 70, HitsoundVolume = 25, SkipAudio = true, Language = "zh-Hans",
+            MasterVolume = 50, MusicVolume = 70, HitsoundVolume = 25, AudioMonitorPeakCount = 8,
+            SkipAudio = true, Language = "zh-Hans",
             DecorationTexturePercent = 50, PlanetTrailPercent = 175,
             CameraFilters = false, ScreenEffects = false, ScreenFlash = false, CameraShake = false,
             ShowSelectionStatistics = false, SelectionStatistics = SelectionStatisticsFields.Beats,
@@ -40,7 +41,7 @@ public sealed class TestApplicationSettings
         string path = Path.Combine(_directory.FullName, "settings.json");
         File.WriteAllText(path, """
             {"WindowMode":99,"FrameLimit":10,"MasterVolume":-3,"MusicVolume":101,"HitsoundVolume":63,"Language":"bad",
-             "DecorationTexturePercent":0,"PlanetTrailPercent":250,
+             "DecorationTexturePercent":0,"PlanetTrailPercent":250,"AudioMonitorPeakCount":12,
              "FirePlanetColor":"a123c9","IcePlanetColor":"invalid","VisibleDecorations":257}
             """);
         var store = new ApplicationSettingsStore(path, ApplicationSettings.PlayerDefaults);
@@ -48,6 +49,7 @@ public sealed class TestApplicationSettings
         Assert.That(store.Load(), Is.EqualTo(ApplicationSettings.PlayerDefaults with
         {
             MasterVolume = 0, MusicVolume = 100, HitsoundVolume = 63,
+            AudioMonitorPeakCount = 10,
             PlanetTrailPercent = 200,
             FirePlanetColor = "#A123C9", VisibleDecorations = DecorationKinds.Image,
         }));

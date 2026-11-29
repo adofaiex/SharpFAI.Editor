@@ -40,9 +40,11 @@ public sealed class TimelineClip
 public sealed unsafe partial class Timeline
 {
     internal const double MinimumViewLength = .005;
-    private const float BeatBandStart = .53f;
-    internal float ExtraBeatHeight { get; set; }
-    private float BeatBandOffset => (RulerHeight - ExtraBeatHeight) * BeatBandStart;
+    internal float TimeRulerHeight { get; set; } = 20f;
+    internal float WaveformHeight { get; set; }
+    internal float TimeSignatureHeight { get; set; }
+    private float TimeSignatureBandOffset => TimeRulerHeight + WaveformHeight;
+    private float BeatBandOffset => TimeSignatureBandOffset + TimeSignatureHeight;
     private static readonly double[] TickSteps =
         [.001, .002, .005, .01, .02, .05, .1, .25, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600];
     private readonly List<TimelineClip> _clips = [];
@@ -55,6 +57,7 @@ public sealed unsafe partial class Timeline
     internal double? RangeDragTarget { get; private set; }
     internal bool RangeClearedBySeek { get; private set; }
     internal bool HoveringPlaybackRange { get; private set; }
+    internal double? PickedTimeSignatureBeat { get; private set; }
 
     /// <summary>Whether clips were modified last frame.</summary>
     public bool ClipsModified { get; private set; }
@@ -144,6 +147,7 @@ public sealed unsafe partial class Timeline
         RangeClearedBySeek = false;
         HoveringPlaybackRange = false;
         PickedEventGroup = null;
+        PickedTimeSignatureBeat = null;
         float height = RulerHeight + TrackHeight * TrackCount;
         ImVec2 avail = ImGui.GetContentRegionAvail();
         ImVec2 size = WidgetDraw.V2(Math.Max(1, avail.x), height);
@@ -161,7 +165,7 @@ public sealed unsafe partial class Timeline
         bool active = ImGui.IsItemActive() != 0;
         ImGui.PopID();
 
-        float gutter = LaneLabelWidth(eventTracks, size.x);
+        float gutter = clock is null ? 0 : LaneLabelWidth(eventTracks, size.x);
         if (gutter > 0)
         {
             DrawLaneLabels(draw, origin, gutter, eventTracks);
@@ -176,6 +180,8 @@ public sealed unsafe partial class Timeline
         ImGuiIO* io = ImGui.GetIO();
         ImVec2 mouse = ImGui.GetMousePos();
         hovered &= mouse.x >= origin.x;
+        bool onMeterBand = hovered && clock is not null &&
+            mouse.y >= origin.y + TimeSignatureBandOffset && mouse.y < origin.y + BeatBandOffset;
         bool onFloors = mouse.y >= origin.y + RulerHeight && mouse.y < origin.y + RulerHeight + TrackHeight;
         if (!canSeek || !active && !finishRange)
         {
@@ -230,9 +236,12 @@ public sealed unsafe partial class Timeline
         ImDrawList.PushClipRect(draw, origin, max, 1);
         DrawTracks(draw, in origin, in size, hovered ? mouse.y : float.NegativeInfinity);
         DrawWaveform(draw, origin, size.x);
-        DrawRuler(draw, in origin, in size, clock is null ? RulerHeight : (RulerHeight - ExtraBeatHeight) * .51f);
+        DrawRuler(draw, in origin, in size, clock is null ? RulerHeight : TimeRulerHeight);
         if (clock is not null && signatures is not null)
         {
+            DrawTimeSignatureBand(draw, origin, size.x, clock, signatures, mouse.x, onMeterBand, !active,
+                canSeek && !playing && active && clicked && io->KeyCtrl == 0 && io->KeyShift == 0);
+            if (PickedTimeSignatureBeat.HasValue) _chartGestureStartedInPlot = false;
             DrawBeatGrid(draw, origin, size, clock, signatures);
             DrawFloorMarkers(draw, origin, size, floorTimes, selectedFloor, rangeAnchor);
             DrawEventTracks(draw, origin, size, eventTracks, hovered, canSeek && active && clicked && io->KeyShift == 0 &&
@@ -250,7 +259,8 @@ public sealed unsafe partial class Timeline
         {
             HoveringPlaybackRange = hovered && mouse.x >= XAt(range.Start, origin.x, size.x) - 2 &&
                 mouse.x <= XAt(range.End, origin.x, size.x) + 2;
-            if (canSeek && clicked && active && hovered && !SelectingPlaybackRange && !_floorRangeGesture && !HoveringPlaybackRange)
+            if (canSeek && clicked && active && hovered && PickedTimeSignatureBeat is null &&
+                !SelectingPlaybackRange && !_floorRangeGesture && !HoveringPlaybackRange)
             {
                 RangeClearedBySeek = true;
                 PlaybackRange = null;
@@ -298,7 +308,7 @@ public sealed unsafe partial class Timeline
                     }
                 }
             }
-            if (hovered && !active && (mouse.y < origin.y + RulerHeight || onFloors && editing && snap))
+            if (hovered && !active && (!onMeterBand && mouse.y < origin.y + RulerHeight || onFloors && editing && snap))
                 WidgetDraw.ItemTooltip(L.T(onFloors ? "TimelineFloorRangeHelp" : "TimelineHelp"));
         }
         else if (hovered && clicked)
@@ -388,6 +398,59 @@ public sealed unsafe partial class Timeline
         }
     }
 
+    private void DrawTimeSignatureBand(ImDrawList* draw, ImVec2 origin, float width, EditorBeatClock clock,
+        EditorTimeSignatures signatures, float mouseX, bool hovered, bool tooltip, bool pick)
+    {
+        const float inset = 4f;
+        float top = origin.y + TimeSignatureBandOffset;
+        float bottom = top + TimeSignatureHeight;
+        float right = origin.x + width;
+        float textY = top + (TimeSignatureHeight - ImGui.GetTextLineHeight()) * .5f;
+        uint accent = WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_SliderGrabActive);
+        uint divider = WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_Separator);
+        ImDrawList.AddRectFilled(draw, WidgetDraw.V2(origin.x, top), WidgetDraw.V2(right, bottom),
+            WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_FrameBg, .62f));
+        ImDrawList.AddLine(draw, WidgetDraw.V2(origin.x, bottom), WidgetDraw.V2(right, bottom), divider, 1);
+
+        double viewEnd = ViewStart + ViewLength;
+        var changes = signatures.Changes;
+        int first = signatures.IndexAt(clock.BeatAt(ViewStart));
+        for (int index = first; index < changes.Count; index++)
+        {
+            var change = changes[index];
+            double time = clock.TimeAt(change.Beat);
+            if (index != first && time >= viewEnd) break;
+
+            float x = index == first ? origin.x : XAt(time, origin.x, width);
+            float end = index + 1 < changes.Count
+                ? XAt(Math.Min(viewEnd, clock.TimeAt(changes[index + 1].Beat)), origin.x, width) : right;
+            if (end <= x) continue;
+
+            if (index != first)
+                ImDrawList.AddLine(draw, WidgetDraw.V2(x, top), WidgetDraw.V2(x, bottom), accent, 1);
+
+            string signature = change.Signature.ToString();
+            string fullLabel = change.TimelineBpm is double bpm ? $"{signature} · {bpm:G8} BPM" : signature;
+            float available = end - x - 2f * inset;
+            float labelWidth = ImGui.CalcTextSize(fullLabel).x;
+            string label = fullLabel;
+            if (labelWidth > available && change.TimelineBpm.HasValue)
+            {
+                label = signature;
+                labelWidth = ImGui.CalcTextSize(label).x;
+            }
+            bool textFits = labelWidth <= available;
+            if (textFits)
+                ImDrawList.AddText(draw, WidgetDraw.V2(x + inset, textY), accent, label);
+
+            if (!hovered || mouseX < x || mouseX >= end) continue;
+            if (tooltip)
+                WidgetDraw.ItemTooltip($"{fullLabel} · {FormatPosition(Math.Max(0, time))}");
+            if (pick && mouseX < x + (textFits ? labelWidth + 2f * inset : 2f * inset))
+                PickedTimeSignatureBeat = change.Beat;
+        }
+    }
+
     private void DrawBeatGrid(ImDrawList* draw, ImVec2 origin, ImVec2 size,
         EditorBeatClock clock, EditorTimeSignatures signatures)
     {
@@ -400,7 +463,6 @@ public sealed unsafe partial class Timeline
         float bottom = origin.y + RulerHeight;
         uint bars = WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_Text, .54f);
         uint beats = WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_Text, .23f);
-        uint markers = WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_SliderGrabActive);
         var changes = signatures.Changes;
         double minimumSpacing = Math.Max(0, endBeat - startBeat) * 25 / size.x;
         float nextLabel = origin.x;
@@ -415,15 +477,8 @@ public sealed unsafe partial class Timeline
             double lead = Math.Ceiling((begin - change.Beat) / measureLength - 1e-7);
             double stride = Math.Max(1, Math.Ceiling(minimumSpacing / measureLength));
             double first = Math.Max(0, Math.Ceiling(lead / stride) * stride);
-            if (change.Beat >= startBeat - 1e-7)
-                Mark(change.Beat, markers, top, change.TimelineBpm is double bpm
-                    ? $"{change.Signature} · {bpm:G8} BPM" : change.Signature.ToString());
             for (double measure = first; change.Beat + measure * measureLength <= end; measure += stride)
-            {
-                if (measure == 0 && change.Beat >= startBeat - 1e-7)
-                    continue;
                 Mark(change.Beat + measure * measureLength, bars, top, (change.Measure + measure).ToString("0"));
-            }
             double beatLength = change.Signature.BeatLength;
             if (beatLength * 2.5 < minimumSpacing)
                 continue;

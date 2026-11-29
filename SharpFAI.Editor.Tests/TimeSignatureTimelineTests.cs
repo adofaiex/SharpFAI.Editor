@@ -109,6 +109,49 @@ public sealed class TimeSignatureTimelineTests
     }
 
     [Test]
+    public void MeterAndTempoChangesStartAtAnOffbeatTileEntry()
+    {
+        double[] floors = [-.25, .04, .717, 1.206];
+        var document = new EditorDocument();
+        document.SetTimeSignature(1, TimeSignature.Common, 180);
+        var before = new EditorBeatClock(floors, 120, document.TimeSignatures);
+        double beat = TimelineNavigation.TimeSignatureBeatAtFloor(floors, 2, before, document.TimeSignatures)!.Value;
+        Assert.That(beat, Is.Not.EqualTo(document.TimeSignatures.Snap(beat)));
+
+        document.SetTimeSignature(beat, new TimeSignature(7, 8), 240);
+        var saved = EditorTimeSignatures.Read(document.TimeSignatures.Write());
+        var after = new EditorBeatClock(floors, 120, saved);
+        Assert.Multiple(() =>
+        {
+            Assert.That(after.TimeAt(1), Is.EqualTo(before.TimeAt(1)).Within(1e-12));
+            Assert.That(after.TimeAt(saved.Changes[^1].Beat), Is.EqualTo(floors[2]).Within(1e-12));
+            Assert.That(after.TimeAt(beat + .5), Is.EqualTo(floors[2] + .125).Within(1e-12));
+            Assert.That(saved.PositionAt(after.BeatAt(floors[2])).Beat, Is.EqualTo(1));
+            Assert.That(TimelineNavigation.TimeSignatureBeatAtFloor(floors, 2, after, saved), Is.EqualTo(beat));
+        });
+    }
+
+    [Test]
+    public void TileEntryReusesAnExistingMeterChangeOnlyAtTheSameTime()
+    {
+        const double existingBeat = 1.23456789;
+        var meters = EditorTimeSignatures.Read(null).WithChange(existingBeat, new TimeSignature(3, 4));
+        var clock = new EditorBeatClock([-.25, .04], 120, meters);
+        double changeTime = clock.TimeAt(existingBeat);
+        double[] floors = [-.25, .04, changeTime + 5e-10, changeTime + 2e-8, double.NaN];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(TimelineNavigation.TimeSignatureBeatAtFloor(floors, 0, clock, meters), Is.Null);
+            Assert.That(TimelineNavigation.TimeSignatureBeatAtFloor(floors, 1, clock, meters), Is.Zero);
+            Assert.That(TimelineNavigation.TimeSignatureBeatAtFloor(floors, 2, clock, meters), Is.EqualTo(existingBeat));
+            Assert.That(TimelineNavigation.TimeSignatureBeatAtFloor(floors, 3, clock, meters), Is.EqualTo(clock.BeatAt(floors[3])));
+            Assert.That(TimelineNavigation.TimeSignatureBeatAtFloor(floors, 4, clock, meters), Is.Null);
+            Assert.That(TimelineNavigation.TimeSignatureBeatAtFloor(floors, -1, clock, meters), Is.Null);
+        });
+    }
+
+    [Test]
     public void InvalidOrMissingTempoOverridesLeaveLegacyMeterChangesUsable()
     {
         var meters = EditorTimeSignatures.Read(JArray.Parse("""

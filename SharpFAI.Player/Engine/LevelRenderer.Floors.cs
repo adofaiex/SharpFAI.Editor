@@ -525,6 +525,36 @@ public sealed unsafe partial class LevelRenderer
         }
     }
 
+    internal void VisitResidentFloorsBackToFront(Action<int> visit)
+    {
+        if (_activeFloorChunks is { } chunks)
+        {
+            for (int i = chunks.Length - 1; i >= 0; i--)
+                Visit(chunks[i].Renderer, chunks[i].Floors);
+        }
+        else if (_officialRenderer is { HasGeometry: true } renderer)
+            Visit(renderer, _residentFloors);
+
+        void Visit(OfficialFloorRenderer renderer, int[]? indices)
+        {
+            int[]? selection = renderer.LevelSelection;
+            for (int i = (selection?.Length ?? renderer.FloorCount) - 1; i >= 0; i--)
+            {
+                int local = selection?[i] ?? i;
+                visit(indices?[local] ?? local);
+            }
+        }
+    }
+
+    internal bool TryGetFloorEventIconCenter(int floor, out Vector2 center)
+    {
+        var state = _trackStates[floor];
+        if (!state.HideIcon && (state.Icon ?? _floors[floor].icon) is FloorIcon.None or FloorIcon.Vfx)
+            return TryGetFloorCenter(floor, out center);
+        center = default;
+        return false;
+    }
+
     public delegate void FloorOutlineVisitor(int floor, ReadOnlySpan<Vector2> screenOutline);
 
     /// <summary>Visit the projected outlines of resident floors in an inclusive range.</summary>

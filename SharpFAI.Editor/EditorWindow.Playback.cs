@@ -141,7 +141,8 @@ internal sealed unsafe partial class EditorWindow
         }
         if (_startPlayback && startFloor is int floor)
             _playbackFloor = floor;
-        else if (_startPlayback && rate == PlaybackRate.Configured && (!_hasFloorSelection || _inspectDecoration))
+        else if (_startPlayback && previous == PlaybackView.Edit &&
+                 rate == PlaybackRate.Configured && (!_hasFloorSelection || _inspectDecoration))
             _playbackFloor = 0;
         else if (previous == PlaybackView.Edit || view == PlaybackView.Preview)
             _playbackFloor = _floor;
@@ -156,6 +157,21 @@ internal sealed unsafe partial class EditorWindow
             _playback?.Pause();
             _playback?.SetManualPlay(false);
         }
+    }
+
+    private void TogglePlaybackTransport(PlaybackRate rate, int? startFloor = null)
+    {
+        if (PlaybackCanPause)
+        {
+            if (_playbackView == PlaybackView.Manual && !_startPlayback && (!_hasFloorSelection || _inspectDecoration))
+                _playback?.Pause();
+            else
+                PauseToPreview();
+        }
+        else if (_playbackView == PlaybackView.Manual && startFloor is null && HasCurrentPlayback)
+            _playback!.Play();
+        else
+            SwitchPlaybackView(SelectedPlaybackMode, rate, startFloor);
     }
 
     private void PauseToPreview()

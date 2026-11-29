@@ -452,14 +452,9 @@ internal sealed unsafe partial class EditorWindow
 
     private void StartFromShortcut(PlaybackRate rate = PlaybackRate.Normal)
     {
-        if (PlaybackCanPause)
-            PauseToPreview();
-        else
-        {
-            bool fromStart = _rangeAnchor.HasValue || (_inspectDecoration
-                ? rate == PlaybackRate.Configured : !_hasFloorSelection);
-            SwitchPlaybackView(SelectedPlaybackMode, rate, fromStart ? 0 : null);
-        }
+        bool fromStart = _rangeAnchor.HasValue || _playbackView == PlaybackView.Edit &&
+            (_inspectDecoration ? rate == PlaybackRate.Configured : !_hasFloorSelection);
+        TogglePlaybackTransport(rate, fromStart ? 0 : null);
     }
 
     private void SetManualPlayMode(bool enabled)

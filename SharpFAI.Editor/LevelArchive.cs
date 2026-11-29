@@ -79,7 +79,8 @@ internal sealed record LevelArchive(string DirectoryPath, IReadOnlyList<string> 
             files.Add((entry, relativePath));
             string fileName = parts[^1];
             if (Path.GetExtension(fileName).Equals(".adofai", StringComparison.OrdinalIgnoreCase) &&
-                !fileName.Equals("backup.adofai", StringComparison.OrdinalIgnoreCase))
+                !fileName.Equals("backup.adofai", StringComparison.OrdinalIgnoreCase) &&
+                !fileName.Equals(EditorAutoBackup.FileName, StringComparison.OrdinalIgnoreCase))
                 levels.Add(relativePath);
         }
 
