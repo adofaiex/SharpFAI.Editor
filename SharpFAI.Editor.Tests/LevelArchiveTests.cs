@@ -30,6 +30,8 @@ public sealed class LevelArchiveTests
         File.WriteAllText(existing, "existing");
 
         LevelArchive first = LevelArchive.Extract(source);
+        string firstLevel = Path.Combine(first.DirectoryPath, "a", "deep", "main.ADOFAI");
+        File.WriteAllText(firstLevel, "edited");
         LevelArchive second = LevelArchive.Extract(source);
 
         Assert.Multiple(() =>
@@ -40,11 +42,63 @@ public sealed class LevelArchiveTests
             Assert.That(File.ReadAllText(Path.Combine(first.DirectoryPath, "a", "deep", "BackUP.AdOfAi")), Is.EqualTo("backup"));
             Assert.That(File.ReadAllText(Path.Combine(first.DirectoryPath, "a", "deep", "BackUP2.AdOfAi")), Is.EqualTo("editor backup"));
             Assert.That(Directory.Exists(Path.Combine(first.DirectoryPath, "empty")), Is.True);
-            Assert.That(first.DirectoryPath, Is.Not.EqualTo(second.DirectoryPath));
-            Assert.That(Path.GetDirectoryName(first.DirectoryPath), Is.EqualTo(_directory));
+            Assert.That(first.DirectoryPath, Is.EqualTo(Path.Combine(_directory, "levels")));
+            Assert.That(second.DirectoryPath, Is.EqualTo(Path.Combine(_directory, "levels (1)")));
+            Assert.That(File.ReadAllText(firstLevel), Is.EqualTo("edited"));
+            Assert.That(File.ReadAllText(Path.Combine(second.DirectoryPath, "a", "deep", "main.ADOFAI")), Is.EqualTo("main"));
             Assert.That(File.ReadAllBytes(source), Is.EqualTo(original));
             Assert.That(File.ReadAllText(existing), Is.EqualTo("existing"));
         });
+    }
+
+    [TestCase("song.zip", "song")]
+    [TestCase("song.v2.ZIP", "song.v2")]
+    [TestCase("谱面 包.zip", "谱面 包")]
+    public void ExtractsIntoTheArchiveFilenameWithoutItsExtension(string filename, string folderName)
+    {
+        string source = CreateZip(("level.adofai", "chart"));
+        string renamed = Path.Combine(_directory, filename);
+        File.Move(source, renamed);
+
+        LevelArchive result = LevelArchive.Extract(renamed);
+
+        Assert.That(result.DirectoryPath, Is.EqualTo(Path.Combine(_directory, folderName)));
+        Assert.That(File.ReadAllText(Path.Combine(result.DirectoryPath, "level.adofai")), Is.EqualTo("chart"));
+    }
+
+    [Test]
+    public void SkipsExistingFilesAndDirectoriesWhenChoosingTheExtractionFolder()
+    {
+        string source = CreateZip(("level.adofai", "chart"));
+        string existingDirectory = Directory.CreateDirectory(Path.Combine(_directory, "levels")).FullName;
+        string existingAsset = Path.Combine(existingDirectory, "keep.txt");
+        string existingFile = Path.Combine(_directory, "levels (1)");
+        File.WriteAllText(existingAsset, "existing asset");
+        File.WriteAllText(existingFile, "existing file");
+
+        LevelArchive result = LevelArchive.Extract(source);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.DirectoryPath, Is.EqualTo(Path.Combine(_directory, "levels (2)")));
+            Assert.That(File.ReadAllText(Path.Combine(result.DirectoryPath, "level.adofai")), Is.EqualTo("chart"));
+            Assert.That(File.ReadAllText(existingAsset), Is.EqualTo("existing asset"));
+            Assert.That(File.ReadAllText(existingFile), Is.EqualTo("existing file"));
+        });
+    }
+
+    [TestCase(".zip")]
+    [TestCase("..zip")]
+    [TestCase("...zip")]
+    public void RejectsArchiveFilenamesWithoutAUsableFolderName(string filename)
+    {
+        string source = CreateZip(("level.adofai", "chart"));
+        string renamed = Path.Combine(_directory, filename);
+        File.Move(source, renamed);
+
+        Assert.That(() => LevelArchive.Extract(renamed), Throws.TypeOf<InvalidDataException>());
+        Assert.That(File.Exists(renamed), Is.True);
+        AssertNoOutput();
     }
 
     [Test]

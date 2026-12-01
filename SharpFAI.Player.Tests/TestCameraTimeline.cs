@@ -11,6 +11,23 @@ namespace SharpFAI.Player.Tests;
 public class TestCameraTimeline
 {
     [Test]
+    public void SetFrameRateUsesScheduledTimeAndStopsHoldingWhenDisabled()
+    {
+        PlaybackEvent[] actions =
+        [
+            new SceneEffectEvent { EventType = EventType.SetFrameRate, Floor = 1, AngleOffset = 180, FrameRate = 24 },
+            new SceneEffectEvent { EventType = EventType.SetFrameRate, Floor = 2, FrameRate = 40, EffectEnabled = false },
+        ];
+        Floor[] floors = [new(0, 180, default), new(0, 180, default), new(0, 180, default)];
+        using var timeline = SceneEffectTimeline.Build(actions, floors, [0, 1, 2], [120, 120, 120])!;
+
+        Assert.That(timeline.FrameRateAt(1.49).Rate, Is.Zero);
+        Assert.That(timeline.FrameRateAt(1.5), Is.EqualTo((1.5, 24f)));
+        Assert.That(timeline.FrameRateAt(2).Rate, Is.Zero);
+        Assert.That(timeline.FrameRateAt(1.9), Is.EqualTo((1.5, 24f)));
+    }
+
+    [Test]
     public void ShakeScreenUsesAngleOffsetAndCanBeSampledAfterSeek()
     {
         var actions = new PlaybackEvent[]

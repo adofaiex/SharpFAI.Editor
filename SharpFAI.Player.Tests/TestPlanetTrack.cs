@@ -11,6 +11,20 @@ namespace SharpFAI.Player.Tests;
 public class TestPlanetTrack
 {
     [Test]
+    public void PlaybackStartsWithTheOriginalRedPivotAndBlueOrbit()
+    {
+        Level level = Chart();
+        LevelRenderer.PlaybackTimeline timeline = LevelRenderer.BuildTimeline(level, level.CreateFloors());
+
+        // PlanetarySystem.Init fills planetList as {planetRed, planetBlue} and ScrubToFloorNumber starts
+        // from planetList[0], so the planet resting on the first tile is red.
+        Assert.That(timeline.PlanetTrack[0].Pivot, Is.EqualTo(1), "The original planet list starts with red.");
+        Assert.That(timeline.PlanetTrack[0].Orbit, Is.EqualTo(0));
+        Assert.That(timeline.PlanetTrack[1].Pivot, Is.EqualTo(0));
+        Assert.That(timeline.PlanetTrack[1].Orbit, Is.EqualTo(1));
+    }
+
+    [Test]
     public void DistantFloorCentersKeepExactSpacingAndPlacementOffsets()
     {
         const float origin = 134217728f;

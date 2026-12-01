@@ -242,10 +242,15 @@ public sealed unsafe class ApplicationSettingsWindow
                             _draft.HidePlanetsInTilesOnly, out bool hidePlanets))
                         Change(_draft with { HidePlanetsInTilesOnly = hidePlanets });
                     Section(Tr("装饰纹理", "Decoration textures"));
-                    if (Choice("decoration-textures", Tr("纹理尺寸", "Texture size"), TextureScales, _draft.DecorationTexturePercent,
-                            value => value == 100 ? Tr("100% 原图", "100% Original") : $"{value}%", out int textureScale))
+                    if (Choice("decoration-textures", Tr("纹理缩放", "Texture scale"), TextureScales, _draft.DecorationTexturePercent,
+                            value => $"{value}%", out int textureScale))
                         Change(_draft with { DecorationTexturePercent = textureScale });
-                    Note(Tr("下次加载关卡时生效", "Applies the next time a level loads"));
+                    Row(Tr("压缩阈值（最长边，像素）", "Compression limit (longest side, px)"));
+                    int textureMaxSize = _draft.DecorationTextureMaxSize;
+                    if (ImGui.InputInt("##decoration-texture-max-size", ref textureMaxSize, 0, 0) != 0 && textureMaxSize >= 0)
+                        Change(_draft with { DecorationTextureMaxSize = textureMaxSize });
+                    Note(Tr("超出阈值的纹理等比缩小。0 表示不限制。下次加载关卡时生效。",
+                        "Textures exceeding the limit are scaled proportionally. Enter 0 for no limit. Applies on the next level load."));
                     break;
                 case Page.Effects:
                     Section(Tr("场景特效", "Scene effects"));

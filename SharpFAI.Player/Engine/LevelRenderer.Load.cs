@@ -81,10 +81,10 @@ public sealed unsafe partial class LevelRenderer
 
         int textureCapacity = _floorTextureCapacity;
         bool skipAudio = SkipAudio;
-        int decorationTexturePercent = _visualSettings.DecorationTexturePercent;
+        var decorationTextureSizing = (Percent: _visualSettings.DecorationTexturePercent, MaxSize: _visualSettings.DecorationTextureMaxSize);
         CancellationToken token = cts.Token;
         _loadTask = Task.Run(() => BuildLevel(path, textureCapacity, token, readLevel, editorSnapshot, skipAudio,
-            decorationTexturePercent), token);
+            decorationTextureSizing), token);
         return true;
     }
 
@@ -157,7 +157,7 @@ public sealed unsafe partial class LevelRenderer
     /// the audio. All of it is CPU-only and never touches OpenGL.
     /// </summary>
     private LevelLoadResult BuildLevel(string path, int textureCapacity, CancellationToken token, Func<Level> readLevel,
-        bool editorSnapshot, bool skipAudio, int decorationTexturePercent)
+        bool editorSnapshot, bool skipAudio, (int Percent, int MaxSize) decorationTextureSizing)
     {
         List<(string Phase, double Milliseconds)> timings = [];
         System.Diagnostics.Stopwatch phaseClock = System.Diagnostics.Stopwatch.StartNew();
@@ -197,7 +197,7 @@ public sealed unsafe partial class LevelRenderer
         PlaybackTimeline timeline = BuildTimeline(level, floors, events, coreEvents, editor: editorSnapshot);
         var preparedData = RunChartProcessors(SharpFAI.ModApi.ChartPreparationStage.PrepareBoundData, level, timeline.EntryTimes, token);
         var modEffects = CompileModEffects(level, timeline.EntryTimes, timeline.FloorBpms, preparedData, token);
-        var (floorPositionRemainders, trackStates, runtimeStates) = PlacePlaybackFloors(level, settings, events, floors, timeline, token);
+        var (floorPositionRemainders, trackStates, runtimeStates) = PlacePlaybackFloors(level, settings, events, floors, timeline, coreEvents, token);
         CameraTimeline? cameraTimeline = BuildCameraTimeline(events, floors, timeline, settings,
             Floor.length * 2f * settings.TileLength, runtimeStates);
         var filters = Filters.FilterTimeline.Build(events, floors, timeline.EntryTimes, timeline.FloorBpms,
@@ -221,7 +221,8 @@ public sealed unsafe partial class LevelRenderer
         bool prepareAssets = Mods?.Entries<SharpFAI.Player.ModSupport.AssetProcessor>(ModTarget).Count > 0;
         var decorationsTask = Task.Run(() => ImageDecorationTimeline.Build(events, floors, timeline.EntryTimes,
             timeline.FloorBpms, directory, warnings, token, legacyMasks, Floor.length * 2f * settings.TileLength,
-            editable: editorSnapshot, texturePercent: decorationTexturePercent, prepareImage: prepareAssets
+            editable: editorSnapshot, texturePercent: decorationTextureSizing.Percent, textureMaxSize: decorationTextureSizing.MaxSize,
+            prepareImage: prepareAssets
                 ? file => PrepareModAsset(file, SharpFAI.ModApi.AssetKind.Image, token) : null), token);
         (string? musicPath, DecodedAudio? music, DecodedAudio? hitsound) = BuildAudio(level, path, floors, timeline,
             settings, (phase, milliseconds) => timings.Add((phase, milliseconds)), prepareMusic: prepareAssets
@@ -281,7 +282,7 @@ public sealed unsafe partial class LevelRenderer
             BackgroundFilterTimeline = backgroundFilters,
             SceneEffects = sceneEffects,
             Decorations = decorations,
-            DecorationTexturePercent = decorationTexturePercent,
+            DecorationTextureSizing = decorationTextureSizing,
             ManualTrack = new ManualTrack(floors, timeline, events),
             MusicPath = musicPath,
             Music = music,
@@ -304,7 +305,7 @@ public sealed unsafe partial class LevelRenderer
     }
 
     private static (Vector2[]? Remainders, FloorTrackStateTable States, FloorTrackStateTable RuntimeStates) PlacePlaybackFloors(
-        Level level, LevelPlaybackSettings settings, PlaybackEvent[] events, List<Floor> floors, PlaybackTimeline timeline,
+        Level level, LevelPlaybackSettings settings, PlaybackEvent[] events, List<Floor> floors, PlaybackTimeline timeline, FloorCoreEvents coreEvents,
         CancellationToken token)
     {
         float spacing = Floor.length * 2f * settings.TileLength;
@@ -313,6 +314,8 @@ public sealed unsafe partial class LevelRenderer
             remainders = BuildPreciseFloorPositions(floors, timeline.PlanetTrack, spacing, token);
         else
             PlanetTrackFloor.ApplySpacing(floors, timeline.PlanetTrack, spacing);
+        LevelUtils.ApplyPlaybackFloorIcons(floors, coreEvents, timeline.FloorBpms,
+            Array.ConvertAll(timeline.PlanetTrack, static floor => floor.Count), ReadSetting(level, "bpm", 120.0));
         var states = FloorTrackStateResolver.ResolveForPlayback(level, floors, events, includeEditorOnly: true, timeline.FloorBpms);
         bool hasEditorOffsets = events.Any(item => item is PositionTrack position && position.IsActive &&
             position.Enabled("editorOnly", position.EditorOnly) == true);
@@ -426,7 +429,7 @@ public sealed unsafe partial class LevelRenderer
             _hasBounds = true;
         }
         _settings = result.Settings;
-        _loadedDecorationTexturePercent = result.DecorationTexturePercent;
+        _loadedDecorationTextureSizing = result.DecorationTextureSizing;
         _warnings.AddRange(result.Warnings);
         SetBackdrop(result.Backdrop);
         FloorCount = result.Floors.Count;
@@ -851,6 +854,8 @@ public sealed unsafe partial class LevelRenderer
         _uploadedBackdrop = null;
         _colorHistory?.Dispose();
         _colorHistory = null;
+        _heldCameraFrame?.Dispose();
+        _heldCameraFrame = null;
         _settings = new LevelPlaybackSettings();
         _pitch = 1.0;
 

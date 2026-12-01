@@ -215,6 +215,8 @@ internal sealed class OpenGlFilterBackend : IFilterBackend, IDisposable
     private readonly CameraFilterOutputHistory<Target> _cameraHistory = new();
     private readonly CameraFilterOutputHistory<Target> _backgroundHistory = new();
     private readonly int[] _cameraViewport = new int[4];
+    private const int LegacyScanlineHeight = 1080;
+    private int _maxTextureSize;
     public float DeltaTime { get; private set; }
     public int ScreenWidth { get; private set; }
     public int ScreenHeight { get; private set; }
@@ -988,7 +990,16 @@ internal sealed class OpenGlFilterBackend : IFilterBackend, IDisposable
             {
                 Target output = ReferenceEquals(input, first)
                     ? second ??= (Target)RentTarget(screen.Width, screen.Height, 0) : first;
-                succeeded &= RenderEntry(entries[index], input, output, history);
+                if (LegacyScanlineEnd(entries, index, screen.Height) is int end &&
+                    LegacyScanlineWidth(screen.Width, screen.Height) is int width)
+                {
+                    succeeded &= RenderLegacyScanlines(entries, index, end, width, input, output, history);
+                    index = end;
+                }
+                else
+                {
+                    succeeded &= RenderEntry(entries[index], input, output, history);
+                }
                 input = output;
             }
             if (entries.Count > 0 && succeeded)
@@ -1011,6 +1022,55 @@ internal sealed class OpenGlFilterBackend : IFilterBackend, IDisposable
             _cameraScreenParams = previousScreenParams;
             ReleaseSince(rentedBefore);
         }
+    }
+
+    // TV_80 generates pixel-spaced scanlines. At smaller resolutions Edge_Neon
+    // amplifies those lines as scene edges, and subsequent Bloom lights the background.
+    // Keep the original pass order and resolve this span once before the remaining effects.
+    private static int? LegacyScanlineEnd(IReadOnlyList<FilterTimeline.Entry> entries, int start, int height)
+    {
+        if (height >= LegacyScanlineHeight || entries[start].Name != "CameraFilterPackLegacy_TV_80")
+            return null;
+
+        for (int index = start + 1; index < entries.Count; index++)
+        {
+            switch (entries[index].Name)
+            {
+                case "CameraFilterPackLegacy_Edge_Neon":
+                    return index;
+                case "CameraMotionBlur":
+                    // Motion blur requires history at the native camera size.
+                    return null;
+            }
+        }
+        return null;
+    }
+
+    private int? LegacyScanlineWidth(int width, int height)
+    {
+        if (_maxTextureSize == 0)
+            _maxTextureSize = GL.GetInteger(GetPName.MaxTextureSize);
+        double expandedWidth = Math.Round(width * ((double)LegacyScanlineHeight / height));
+        return expandedWidth <= _maxTextureSize && LegacyScanlineHeight <= _maxTextureSize
+            ? (int)expandedWidth : null;
+    }
+
+    private bool RenderLegacyScanlines(IReadOnlyList<FilterTimeline.Entry> entries, int start, int end, int width,
+        Target input, Target output, CameraFilterOutputHistory<Target> history)
+    {
+        var expanded = (Target)RentTarget(width, LegacyScanlineHeight, 0);
+        var alternate = (Target)RentTarget(width, LegacyScanlineHeight, 0);
+        Blit(input, expanded);
+        bool succeeded = true;
+        for (int index = start; index <= end; index++)
+        {
+            succeeded &= RenderEntry(entries[index], expanded, alternate, history);
+            (expanded, alternate) = (alternate, expanded);
+        }
+        Blit(expanded, output);
+        ReleaseTarget(expanded);
+        ReleaseTarget(alternate);
+        return succeeded;
     }
 
     private bool RenderEntry(FilterTimeline.Entry entry, Target input, Target output, CameraFilterOutputHistory<Target>? history = null)

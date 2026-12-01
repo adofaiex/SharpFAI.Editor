@@ -1,0 +1,9 @@
+{
+  "Id": "AdofaiGpuCapture",
+  "DisplayName": "ADOFAI GPU Capture",
+  "Author": "SharpFAI contributors",
+  "Version": "0.1.0",
+  "ManagerVersion": "0.30.0",
+  "AssemblyName": "AdofaiGpuCapture.dll",
+  "EntryMethod": "AdofaiGpuCapture.Main.Load"
+}

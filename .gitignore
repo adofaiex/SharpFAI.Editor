@@ -23,6 +23,7 @@ TestResults/
 
 # Local game data and tools
 /docs/*
+!/docs/user-guide.md
 !/docs/build.md
 !/docs/mod-api.md
 !/docs/modding.md
@@ -31,7 +32,8 @@ TestResults/
 /GameFiles/*
 !/GameFiles/README.md
 /testlevels/
-/tools/
+/tools/*
+!/tools/AdofaiGpuCapture/
 /tmp-compare/
 /snapshot.ps1
 /release-atl.ps1

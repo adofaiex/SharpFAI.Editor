@@ -34,7 +34,7 @@ internal readonly record struct PlanetTrackFloor(
             .ToLookup(item => item.Floor);
         PlanetTrackFloor[] result = new PlanetTrackFloor[firstFloor + timing.Count];
         float radius = 1f;
-        int pivot = 0, orbit = 1, third = 2;
+        int pivot = 1, orbit = 0, third = 2;
         if (firstFloor > 0)
         {
             Array.Copy(previous!, result, firstFloor);

@@ -41,10 +41,11 @@ internal static class TrackEase
             EventEnums.Ease.InBounce => 1f - Bounce(1f - t),
             EventEnums.Ease.OutBounce => Bounce(t),
             EventEnums.Ease.InOutBounce => InOut(t, BounceIn),
-            EventEnums.Ease.Flash => Flash(t),
-            EventEnums.Ease.InFlash => Flash(t * t),
-            EventEnums.Ease.OutFlash => Flash(1f - (1f - t) * (1f - t)),
-            EventEnums.Ease.InOutFlash => Flash(PowerInOut(t, 2)),
+            // DOTween truncates the default Flash amplitude of 1.70158 to one step.
+            EventEnums.Ease.Flash => t,
+            EventEnums.Ease.InFlash => t * t,
+            EventEnums.Ease.OutFlash => t * (2f - t),
+            EventEnums.Ease.InOutFlash => PowerInOut(t, 2),
             EventEnums.Ease.INTERNAL_Zero => 0f,
             _ => t,
         };
@@ -62,7 +63,6 @@ internal static class TrackEase
     private static float Back(float t) => t * t * (2.70158f * t - 1.70158f);
     private static float Elastic(float t) =>
         -Expo(t) * MathF.Sin((10f * t - 10.75f) * (2f * MathF.PI / 3f));
-    private static float Flash(float t) => 1f - MathF.Abs(1f - t * 3f % 2f);
     private static float BounceIn(float t) => 1f - Bounce(1f - t);
 
     private static float Bounce(float t)

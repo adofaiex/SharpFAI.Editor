@@ -38,26 +38,29 @@ internal readonly record struct DecorationImage(int Width, int Height, byte[] Pi
 
     static DecorationImage() => ResizeDecoder.Configuration.MaxDegreeOfParallelism = 1;
 
-    public static DecorationImage IdentifyFile(string path, int texturePercent)
+    public static DecorationImage IdentifyFile(string path, int texturePercent, int textureMaxSize)
     {
         ImageInfo source = Image.Identify(ResizeDecoder, path);
-        return new DecorationImage(ScaledSize(source.Width, texturePercent), ScaledSize(source.Height, texturePercent), [])
+        double scale = texturePercent / 100d;
+        if (textureMaxSize > 0)
+            scale = Math.Min(scale, textureMaxSize / (double)Math.Max(source.Width, source.Height));
+        return new DecorationImage(ScaledSize(source.Width, scale), ScaledSize(source.Height, scale), [])
         {
             SourceWidth = source.Width,
             SourceHeight = source.Height,
         };
     }
 
-    private static int ScaledSize(int source, int percent) => Math.Max(1, (int)Math.Round(source * (percent / 100d)));
+    private static int ScaledSize(int source, double scale) => Math.Max(1, (int)Math.Round(source * scale));
 
-    public static DecorationImage ReadFile(string path, int texturePercent)
+    public static DecorationImage ReadFile(string path, DecorationImage layout)
     {
         // Parallelism is across source files. Avoid nested per-image workers competing with the render thread.
         using var image = Image.Load<Rgba32>(ResizeDecoder, path);
-        int sourceWidth = image.Width, sourceHeight = image.Height;
-        int width = ScaledSize(sourceWidth, texturePercent);
-        int height = ScaledSize(sourceHeight, texturePercent);
-        if (width != sourceWidth || height != sourceHeight)
+        if (image.Width != layout.LayoutWidth || image.Height != layout.LayoutHeight)
+            throw new InvalidDataException("图片尺寸在关卡加载后发生变化。");
+        int width = layout.Width, height = layout.Height;
+        if (width != image.Width || height != image.Height)
         {
             image.Mutate(operation => operation.Resize(new ResizeOptions
             {
@@ -72,8 +75,8 @@ internal readonly record struct DecorationImage(int Width, int Height, byte[] Pi
         ImageDecoder.FlipVertically(pixels, width, height);
         return Pack(new ImageDecoder.RgbaImage(width, height, pixels)) with
         {
-            SourceWidth = sourceWidth,
-            SourceHeight = sourceHeight,
+            SourceWidth = layout.LayoutWidth,
+            SourceHeight = layout.LayoutHeight,
         };
     }
 

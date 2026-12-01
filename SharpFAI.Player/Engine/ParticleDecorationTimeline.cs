@@ -118,9 +118,25 @@ internal sealed class ParticleDecorationTimeline(AddParticleDecoration source, i
             // Circle emits radially at the prefab's 5 Unity units/s; Rectangle emits along Z.
             if (!settings.Rectangle && tileSize > 0)
                 velocity += new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * (500f / tileSize);
-            float drag = Math.Max(0, Mix(settings.Drag.X, settings.Drag.Y, progress * .5f)) * .01f;
-            Vector2 travel = velocity * (drag > .0001f ? (1f - MathF.Exp(-drag * elapsed)) / drag : elapsed);
-            float size = Range(settings.Size, ref state) * Mix(settings.SizeOverLife.X, settings.SizeOverLife.Y, progress) * .01f;
+            float drag = Mix(settings.Drag.X, settings.Drag.Y, progress * .5f) * .01f;
+            float startSize = Range(settings.Size, ref state);
+            Vector2 travel;
+            if (drag < -.0001f)
+            {
+                // Unity's prefab multiplies drag by particle size and speed. Negative drag
+                // accelerates the particle; stop drawing trajectories that diverge.
+                float averageSize = startSize * Mix(settings.SizeOverLife.X, settings.SizeOverLife.Y, progress * .5f) * .0001f;
+                float acceleration = -drag * averageSize * velocity.Length * (tileSize / 100f);
+                float growth = acceleration * elapsed;
+                if (growth >= 1f)
+                    return;
+                travel = velocity * (growth > .0001f ? -MathF.Log(1f - growth) / acceleration : elapsed);
+            }
+            else
+            {
+                travel = velocity * (drag > .0001f ? (1f - MathF.Exp(-drag * elapsed)) / drag : elapsed);
+            }
+            float size = startSize * Mix(settings.SizeOverLife.X, settings.SizeOverLife.Y, progress) * .01f;
             float rotation = Range(settings.StartRotation, ref state) +
                 MathHelper.RadiansToDegrees(Range(settings.Spin, ref state) * elapsed);
             Vector4 tint = settings.Color.At(0, Next(ref state)) * settings.ColorOverLife.At(progress, Next(ref state));

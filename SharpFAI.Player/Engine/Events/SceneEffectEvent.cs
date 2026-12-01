@@ -12,6 +12,7 @@ internal sealed class SceneEffectEvent : TimedEvent
     [JsonProperty("easeParts")] public int? EaseParts { get; set; }
     [JsonProperty("easePartBehavior")] public string? EasePartBehavior { get; set; }
     [JsonProperty("enabled")] public bool? EffectEnabled { get; set; }
+    [JsonProperty("frameRate")] public float? FrameRate { get; set; }
     [JsonProperty("threshold")] public float? Threshold { get; set; }
     [JsonProperty("intensity")] public float? Intensity { get; set; }
     [JsonProperty("strength")] public float? Strength { get; set; }

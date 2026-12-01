@@ -29,6 +29,7 @@ public sealed record ApplicationSettings
 {
     public const string DefaultFireColor = "#FF0000";
     public const string DefaultIceColor = "#0000FF";
+    internal const int DefaultDecorationTextureMaxSize = 700;
     internal const int MaxAudioMonitorPeakCount = 10;
 
     public bool VSync { get; init; }
@@ -41,6 +42,7 @@ public sealed record ApplicationSettings
     public string IcePlanetColor { get; init; } = DefaultIceColor;
     public DecorationKinds VisibleDecorations { get; init; } = DecorationKinds.All;
     public int DecorationTexturePercent { get; init; } = 100;
+    public int DecorationTextureMaxSize { get; init; } = DefaultDecorationTextureMaxSize;
     public int PlanetTrailPercent { get; init; } = 100;
     public bool UseOriginalPlanetTrail { get; init; } = true;
     public bool CameraFilters { get; init; } = true;
@@ -72,6 +74,7 @@ public sealed record ApplicationSettings
         IcePlanetColor = TryParsePlanetColor(IcePlanetColor, out int ice) ? FormatPlanetColor(ice) : DefaultIceColor,
         VisibleDecorations = VisibleDecorations & DecorationKinds.All,
         DecorationTexturePercent = DecorationTexturePercent is 25 or 50 or 75 or 100 ? DecorationTexturePercent : 100,
+        DecorationTextureMaxSize = DecorationTextureMaxSize >= 0 ? DecorationTextureMaxSize : DefaultDecorationTextureMaxSize,
         PlanetTrailPercent = Math.Clamp(PlanetTrailPercent, 0, 200),
         MasterVolume = Math.Clamp(MasterVolume, 0, 100),
         MusicVolume = Math.Clamp(MusicVolume, 0, 100),

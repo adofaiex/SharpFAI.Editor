@@ -187,6 +187,7 @@ public sealed unsafe partial class LevelRenderer
         ResetDecorationTriggers();
         _lastFilterTime = double.NaN;
         _colorHistory?.Reset();
+        _heldCameraFrame?.Reset();
         InvalidateModHistory();
         _audioNeedsResync = true;
         StopModAudio();
@@ -229,6 +230,7 @@ public sealed unsafe partial class LevelRenderer
 
         _startFromSelectedFloor = false;
         _colorHistory?.Reset();
+        _heldCameraFrame?.Reset();
         InvalidateModHistory();
         _lastFilterTime = double.NaN;
         double target = Math.Clamp(seconds, 0.0, _duration);
@@ -708,6 +710,7 @@ public sealed unsafe partial class LevelRenderer
         {
             InvalidateModHistory();
             _colorHistory?.Reset();
+            _heldCameraFrame?.Reset();
             _filterBackend?.ResetCameraHistory();
             _lastFilterTime = double.NaN;
             _runtimeTrackBeforeOffline = _runtimeTrackActive;

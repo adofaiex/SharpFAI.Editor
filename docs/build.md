@@ -64,6 +64,18 @@ dotnet run --project .\SharpFAI.Editor -c Release --no-build -- --player --open 
 
 Windows 发布包可在可执行文件名后加 `--player` 启动播放器。`--player --help` 会列出截图、视频导出和参数覆盖选项。
 
+普通播放器可用 `--time` 定位到歌曲文件的秒数并暂停，使用 `--original-trail` 仅为本次启动启用原版拖尾。此命令不执行截图或离线渲染。
+
+```powershell
+dotnet run --project .\SharpFAI.Editor -c Release --no-build -- --player --open "D:\Charts\example.adofai" --time 30 --original-trail
+```
+
+批量截图使用 `--shots` 输出目录和 `--times` 逗号分隔的歌曲秒数。每个位置先通过普通播放器预滚（默认 2 秒，可用 `--preroll` 修改），截取不含界面的当前帧，写入实际时间和砖块信息的 `manifest.json` 后自动退出；不调用视频导出或离线时间定位。`--size` 指定截图分辨率。
+
+```powershell
+dotnet run --project .\SharpFAI.Editor -c Release --no-build -- --player --open "D:\Charts\example.adofai" --shots ".\comparison" --times 30,60,90 --original-trail --size 1920x1080
+```
+
 ## 4. 测试和打包
 
 ```powershell
@@ -93,6 +105,19 @@ pwsh -NoProfile -File .\publish.ps1
 ```powershell
 pwsh -NoProfile -File .\publish.ps1 -Runtime linux-x64,osx-arm64
 ```
+
+脚本先做一次覆盖全部目标运行时的还原，各平台随后的发布因此可以带 `--no-restore`，不再每个平台各还原一次；Mod 也在同一次流程里省掉重复还原。
+
+常用开关：
+
+| 开关 | 作用 |
+| --- | --- |
+| `-SkipZip` | 跳过 MultiPlatforms ZIP，只产出可执行文件。适合本地反复调试 |
+| `-FastZip` | ZIP 使用最快压缩级别，构建更快，下载包大约大 10% |
+| `-Parallel` | 多个平台同时发布。更快，但共享 NuGet 资产状态；仓库里有其他构建在跑时不要用 |
+| `-NoSingleFileCompression` | 关闭单文件压缩。单平台串行时更快，但体积增大约 50%，并行时实测反而更慢 |
+
+本机 8 核实测：四个平台 + ZIP 约 **100 秒**（改动前约 4–5 分钟）；`-Runtime win-x64 -SkipZip` 热缓存约 **27 秒**。
 
 维护者可使用本地 `release.ps1` 发布。先提交并推送对应版本的源码。脚本从 Git 凭据助手读取 GitHub 登录凭据，从本地脚本配置读取 ATL 登录信息。它调用一次 `publish.ps1`，将各平台可执行文件和两个 Mod 包上传到 GitHub Releases，将 MultiPlatforms ZIP 上传到 ATL。需要预览操作时加 `-WhatIf`。
 

@@ -89,6 +89,9 @@ internal sealed record LevelArchive(string DirectoryPath, IReadOnlyList<string> 
         levels.Sort(StringComparer.Ordinal);
 
         string parent = Path.GetDirectoryName(path)!;
+        string folderName = Path.GetFileNameWithoutExtension(path);
+        if (IsInvalidName(folderName))
+            throw new InvalidDataException($"The ZIP filename cannot be used as an import directory: {Path.GetFileName(path)}");
         string root = Path.Combine(parent, $"SharpFAI-import-{Guid.NewGuid():N}");
         if (Path.Exists(root))
             throw new IOException($"The ZIP import directory already exists: {root}");
@@ -97,6 +100,7 @@ internal sealed record LevelArchive(string DirectoryPath, IReadOnlyList<string> 
             throw new IOException($"The ZIP import directory is a link: {root}");
 
         string rootPrefix = root + Path.DirectorySeparatorChar;
+        string directoryPath = Path.Combine(parent, folderName);
         try
         {
             foreach (var item in paths.Values)
@@ -126,6 +130,19 @@ internal sealed record LevelArchive(string DirectoryPath, IReadOnlyList<string> 
                 if (checksum.GetCurrentHashAsUInt32() != entry.Crc32)
                     throw new InvalidDataException($"The ZIP entry failed its CRC-32 check: {relativePath}");
             }
+
+            for (int suffix = 1; ; suffix++)
+            {
+                try
+                {
+                    Directory.Move(root, directoryPath);
+                    break;
+                }
+                catch (IOException) when (Path.Exists(directoryPath))
+                {
+                    directoryPath = Path.Combine(parent, $"{folderName} ({suffix})");
+                }
+            }
         }
         catch
         {
@@ -135,7 +152,7 @@ internal sealed record LevelArchive(string DirectoryPath, IReadOnlyList<string> 
             throw;
         }
 
-        return new(root, levels.AsReadOnly());
+        return new(directoryPath, levels.AsReadOnly());
 
         string Destination(string relativePath)
         {

@@ -42,6 +42,7 @@ internal sealed class RuntimeTrackTimeline
     private readonly double[]? _floorBpms;
     private readonly double _pitch;
     private readonly Scheduled[] _events;
+    private readonly double[] _firstOpacityMove;
     internal TriggeredEventSchedule<TrackRangeEvent> Triggers { get; }
     private readonly Dictionary<int, Motion> _motion = [];
     private readonly Dictionary<int, ColorTransition> _colors = [];
@@ -65,6 +66,17 @@ internal sealed class RuntimeTrackTimeline
         }
 
         _events = TimedEventSchedule.Build<TrackRangeEvent>(events, floors, entries, floorBpms);
+        _firstOpacityMove = new double[floors.Count];
+        Array.Fill(_firstOpacityMove, double.PositiveInfinity);
+        foreach (var entry in _events)
+        {
+            if (entry.Event is not MoveTrack move || move.Enabled("opacity", move.Opacity) is not float opacity ||
+                !float.IsFinite(opacity))
+                continue;
+            var (start, end, step) = ResolveRange(entry);
+            for (long floor = start; floor <= end; floor += step)
+                _firstOpacityMove[floor] = Math.Min(_firstOpacityMove[floor], entry.Timing.Start);
+        }
         Triggers = new(_events);
         Triggers.Changed += (first, _) =>
         {
@@ -93,7 +105,9 @@ internal sealed class RuntimeTrackTimeline
             return FloorTimeRange.All;
         }
         ref readonly TrackAnimationWindow window = ref _animation[floor];
-        return new FloorTimeRange(window.Appear == TrackAnimation.Fade ? window.AppearStart : double.NegativeInfinity,
+        double start = window.Appear == TrackAnimation.Fade
+            ? Math.Min(window.AppearStart, _firstOpacityMove[floor]) : double.NegativeInfinity;
+        return new FloorTimeRange(start,
             window.Disappear == TrackAnimation.None || window.Scatters
                 ? double.PositiveInfinity : window.DisappearStart + window.Duration);
     }
@@ -267,6 +281,7 @@ internal sealed class RuntimeTrackTimeline
         FloorRenderTransform transform = basis.Transform;
         float opacity = basis.Opacity;
         double opacityStart = double.NegativeInfinity;
+        float opacityTarget = 0f;
         ref readonly Motion motion = ref CollectionsMarshal.GetValueRefOrNullRef(_motion, floor);
         bool hasMotion = !Unsafe.IsNullRef(in motion);
         if (hasMotion)
@@ -279,6 +294,7 @@ internal sealed class RuntimeTrackTimeline
             {
                 opacity = tween.At(time);
                 opacityStart = tween.Timing.Start;
+                opacityTarget = tween.To;
             }
         }
         ref readonly TrackAnimationWindow animation = ref _animation[floor];
@@ -289,7 +305,7 @@ internal sealed class RuntimeTrackTimeline
             var (offset, rotation) = ScatterPose(scatterMotion, basis.Transform, animation, time);
             transform = transform with { Offset = offset, Rotation = rotation };
         }
-        animation.Apply(time, hidePassed, opacityStart, ref transform, ref opacity);
+        animation.Apply(time, hidePassed, opacityStart, opacityTarget, ref transform, ref opacity);
         return (transform, basis.Hidden ? 0f : opacity);
     }
 
@@ -394,7 +410,8 @@ internal sealed class RuntimeTrackTimeline
             bool followsFade = timing.Start >= animation.AppearStart &&
                 animation.FadeReplacesOpacity(motion.Opacity?.Timing.Start ?? double.NegativeInfinity);
             // An opacity event completes the previous tween, including a fade-in, before replacing it.
-            float from = followsFade ? 1f : motion.Opacity?.To ?? basis.Opacity;
+            float initial = animation.Appear == TrackAnimation.Fade && timing.Start < animation.AppearStart ? 0f : basis.Opacity;
+            float from = followsFade ? 1f : motion.Opacity?.To ?? initial;
             motion.Opacity = new Tween(from, alpha, timing);
         }
     }
@@ -453,7 +470,7 @@ internal sealed class RuntimeTrackTimeline
     private (int Start, int End, long Step) ResolveRange(in Scheduled item)
     {
         TrackRangeEvent track = item.Event;
-        int last = States.Count - 1;
+        int last = _baseline.Count - 1;
         int start = track.Enabled("startTile", track.StartTile)?.Resolve(item.Anchor, last) ?? item.Anchor;
         int end = track.Enabled("endTile", track.EndTile)?.Resolve(item.Anchor, last) ?? item.Anchor;
         if (end < start)

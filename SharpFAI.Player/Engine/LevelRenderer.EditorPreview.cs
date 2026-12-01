@@ -53,7 +53,7 @@ public sealed unsafe partial class LevelRenderer
     internal static bool SupportsEditorEffect(string type) => type is
         "AddDecoration" or "AddText" or "AddObject" or "AddParticle" or "MoveDecorations" or "SetText" or "SetObject" or
         "SetParticle" or "EmitParticle" or
-        "MoveCamera" or "SetFilter" or "SetFilterAdvanced" or "Flash" or "HallOfMirrors" or "CustomBackground" or
+        "MoveCamera" or "SetFilter" or "SetFilterAdvanced" or "Flash" or "HallOfMirrors" or "CustomBackground" or "SetFrameRate" or
         "Bloom" or "ShakeScreen" or "ScreenTile" or "ScreenScroll" or "ScalePlanets" or "SetPlanetRotation";
 
     internal bool BeginEditorEffectUpdate(EditorEffectPatch[] patches)
@@ -71,7 +71,7 @@ public sealed unsafe partial class LevelRenderer
         var settings = _settings;
         var rawSettings = level.root["settings"] as JObject;
         var oldDecorations = _imageDecorations;
-        int texturePercent = _loadedDecorationTexturePercent;
+        var (texturePercent, textureMaxSize) = _loadedDecorationTextureSizing;
         var oldBackdrop = _backdrop;
         var oldCamera = _cameraTimeline;
         var oldFilter = _filterTimeline;
@@ -184,7 +184,7 @@ public sealed unsafe partial class LevelRenderer
             if (layers.HasFlag(EffectLayer.Decoration))
                 update.Decorations = ImageDecorationTimeline.Build(next, floors, timeline.EntryTimes, timeline.FloorBpms,
                     directory, update.Warnings, token, legacyMasks, tileSize, editable: true,
-                    cachedImages: oldDecorations?.Images, texturePercent: texturePercent);
+                    cachedImages: oldDecorations?.Images, texturePercent: texturePercent, textureMaxSize: textureMaxSize);
             return update;
         }
     }
@@ -257,6 +257,7 @@ public sealed unsafe partial class LevelRenderer
         SetEditorEvents(update.Events);
         _warnings.AddRange(update.Warnings.Where(warning => !_warnings.Contains(warning)));
         _colorHistory?.Reset();
+        _heldCameraFrame?.Reset();
         _lastFilterTime = double.NaN;
         ApplyTimeline(previewCameraEvents: !_cameraFree, automaticConditions: _isPlaying || _playTime > 0);
         return EditorEffectStatus.Applied;

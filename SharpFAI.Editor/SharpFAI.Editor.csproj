@@ -6,6 +6,8 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>false</IsPackable>
+    <!-- Older Windows 10 builds can fail during .NET startup with a CET-marked executable. -->
+    <CETCompat>false</CETCompat>
     <ApplicationIcon>../SharpFAI.Player/Resources/SharpFAI.ico</ApplicationIcon>
   </PropertyGroup>
 

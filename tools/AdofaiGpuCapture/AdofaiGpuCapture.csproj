@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <GameManagedDir>$(AdofaiDir)/A Dance of Fire and Ice_Data/Managed</GameManagedDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <GameReference Include="Assembly-CSharp;Assembly-CSharp-firstpass;Newtonsoft.Json;RDTools;UnityEngine.CoreModule;UnityEngine.AudioModule;UnityEngine.InputLegacyModule;UnityEngine.IMGUIModule;UnityEngine.ImageConversionModule;UnityEngine.JSONSerializeModule;UnityEngine.ScreenCaptureModule" />
+    <Reference Include="@(GameReference)">
+      <HintPath>$(GameManagedDir)/%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <UmmReference Include="UnityModManager;0Harmony" />
+    <Reference Include="@(UmmReference)">
+      <HintPath>$(GameManagedDir)/UnityModManager/%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <None Update="Info.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CheckAdofaiReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(GameManagedDir)/Assembly-CSharp.dll')" Text="Set -p:AdofaiDir to the A Dance of Fire and Ice installation directory." />
+    <Error Condition="!Exists('$(GameManagedDir)/UnityModManager/UnityModManager.dll')" Text="Install Unity Mod Manager for A Dance of Fire and Ice first." />
+  </Target>
+</Project>

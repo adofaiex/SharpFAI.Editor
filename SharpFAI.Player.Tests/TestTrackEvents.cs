@@ -59,6 +59,61 @@ public class TestTrackEvents
     }
 
     [Test]
+    public void FloorIconsUseAuthoredOrderForPackedAndUnpackedTwirls()
+    {
+        Level chart = Chart(
+            """{"floor":1,"eventType":"SetSpeed","speedType":"Multiplier","bpmMultiplier":2}""",
+            """{"floor":1,"eventType":"Twirl"}""",
+            """{"floor":2,"eventType":"Twirl"}""",
+            """{"floor":2,"eventType":"SetSpeed","speedType":"Multiplier","bpmMultiplier":0.5}""",
+            """{"floor":3,"eventType":"SetSpeed","speedType":"Multiplier","bpmMultiplier":1.03}""",
+            """{"floor":3,"eventType":"Twirl"}""",
+            """{"floor":4,"eventType":"Twirl","active":false}""",
+            """{"floor":4,"eventType":"Checkpoint"}""");
+
+        FloorIcon[] expected = [FloorIcon.None, FloorIcon.Rabbit, FloorIcon.Swirl, FloorIcon.Swirl, FloorIcon.Checkpoint];
+        Assert.That(chart.CreateFloors(default, false, false).Select(floor => floor.icon), Is.EqualTo(expected));
+        for (int i = 0; i < chart.actions.Count; i++)
+            if (TwirlEventToken.Pack(chart.actions[i]) is { } packed)
+                chart.actions[i] = packed;
+        Assert.That(chart.CreatePlaybackFloors(FloorCoreEvents.Read(chart)).Select(floor => floor.icon), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void EffectiveSpeedCanWinOnTheTileAfterAMidTileChange()
+    {
+        Level chart = Chart(
+            """{"floor":1,"eventType":"SetSpeed","speedType":"Multiplier","bpmMultiplier":2,"angleOffset":90}""",
+            """{"floor":2,"eventType":"Hold","duration":1}""",
+            """{"floor":3,"eventType":"MultiPlanet","planets":"ThreePlanets"}""",
+            """{"floor":3,"eventType":"Checkpoint"}""",
+            """{"floor":4,"eventType":"Checkpoint"}""",
+            """{"floor":4,"eventType":"MultiPlanet","planets":"ThreePlanets"}""");
+        var core = FloorCoreEvents.Read(chart);
+        var floors = chart.CreatePlaybackFloors(core);
+        var timing = LevelRenderer.BuildTimeline(chart, floors, coreEvents: core);
+        LevelUtils.ApplyPlaybackFloorIcons(floors, core, timing.FloorBpms,
+            Array.ConvertAll(timing.PlanetTrack, static floor => floor.Count), 120);
+
+        Assert.That(floors.Select(floor => floor.icon), Is.EqualTo(new[]
+        {
+            FloorIcon.None, FloorIcon.Rabbit, FloorIcon.Rabbit, FloorIcon.Checkpoint, FloorIcon.MultiPlanetThreeLess,
+        }));
+    }
+
+    [Test]
+    public void FirstCustomFloorIconOverridesAutomaticSelectionIncludingNone()
+    {
+        Level chart = Chart(
+            """{"floor":1,"eventType":"Twirl"}""",
+            """{"floor":1,"eventType":"SetFloorIcon","icon":"None"}""",
+            """{"floor":1,"eventType":"SetFloorIcon","icon":"Rabbit"}""");
+        var floors = chart.CreatePlaybackFloors(FloorCoreEvents.Read(chart));
+        Assert.That(floors[1].icon, Is.EqualTo(FloorIcon.Swirl));
+        Assert.That(FloorTrackStateResolver.Resolve(chart, floors)[1].Icon, Is.EqualTo(FloorIcon.None));
+    }
+
+    [Test]
     public void EditorPhasesAlsoApplyToCameraAndDecorationEvents()
     {
         Level level = Chart(
@@ -244,6 +299,29 @@ public class TestTrackEvents
         Assert.That(OpacityAt(1.75), Is.EqualTo(.5f));
         Assert.That(OpacityAt(2), Is.Zero);
         Assert.That(OpacityAt(1.125), Is.EqualTo(.5f), "Seeking backwards restores the fade.");
+    }
+
+    [Test]
+    public void MoveTrackOpacityCanRevealAFloorBeforeItsFadeIn()
+    {
+        Level level = Chart(
+            """{"floor":2,"eventType":"AnimateTrack","trackAnimation":"Fade","beatsAhead":0,"justThisTile":true}""",
+            """{"floor":2,"eventType":"MoveTrack","opacity":80,"duration":2,"angleOffset":-180}""");
+        RuntimeTrackTimeline timeline = Runtime(level, 5);
+
+        float OpacityAt(double time)
+        {
+            timeline.Advance(time);
+            return timeline.TransformAt(2, time, false).Opacity;
+        }
+
+        Assert.That(OpacityAt(.25), Is.Zero);
+        Assert.That(OpacityAt(.75), Is.EqualTo(.2f).Within(1e-6f));
+        Assert.That(timeline.VisibilityAt(2).Intersects(new(.75, .75)), Is.True);
+        Assert.That(OpacityAt(1), Is.EqualTo(.8f).Within(1e-6f));
+        Assert.That(OpacityAt(1.125), Is.EqualTo(.9f).Within(1e-6f));
+        Assert.That(OpacityAt(1.25), Is.EqualTo(1f));
+        Assert.That(OpacityAt(.75), Is.EqualTo(.2f).Within(1e-6f));
     }
 
     [Test]

@@ -7,11 +7,10 @@ internal enum DecorationPixelStatus { Ready, Waiting, Unavailable }
 /// <summary>Background decoding and a byte-bounded LRU of file-backed decoration pixels.</summary>
 internal sealed class DecorationPixelCache(long capacity = 256L * 1024 * 1024)
 {
-    private sealed class Entry(string name, string path, int percent, DecorationImage layout)
+    private sealed class Entry(string name, string path, DecorationImage layout)
     {
         public readonly string Name = name;
         public readonly string Path = path;
-        public readonly int Percent = percent;
         public readonly DecorationImage Layout = layout;
         public DecorationImage? Pixels;
         public Box2? AlphaBounds;
@@ -31,8 +30,8 @@ internal sealed class DecorationPixelCache(long capacity = 256L * 1024 * 1024)
     public long CachedBytes { get { lock (_gate) return _bytes; } }
 
     // Sources are registered during chart construction, before the timeline is published.
-    public void Add(string name, string path, int percent, DecorationImage layout) =>
-        _sources.Add(name, new Entry(name, path, percent, layout));
+    public void Add(string name, string path, DecorationImage layout) =>
+        _sources.Add(name, new Entry(name, path, layout));
 
     public DecorationPixelStatus Prefetch(string name, out DecorationImage pixels, bool currentFrame = false) =>
         Read(name, false, currentFrame, out pixels);
@@ -98,10 +97,7 @@ internal sealed class DecorationPixelCache(long capacity = 256L * 1024 * 1024)
         string? failure = null;
         try
         {
-            var image = DecorationImage.ReadFile(entry.Path, entry.Percent);
-            if (image.LayoutWidth != entry.Layout.LayoutWidth || image.LayoutHeight != entry.Layout.LayoutHeight)
-                throw new InvalidDataException("图片尺寸在关卡加载后发生变化。");
-            decoded = image;
+            decoded = DecorationImage.ReadFile(entry.Path, entry.Layout);
         }
         catch (Exception error) when (IsReadError(error))
         {

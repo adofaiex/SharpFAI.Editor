@@ -104,12 +104,12 @@ internal static class TrackPreview
     }
 
     private static FloorTrackState ApplyIcon(SetFloorIcon item, FloorTrackState state) =>
-        (item.Enabled("floorIcon", item.FloorIcon) ?? item.Enabled("icon", item.Icon)) switch
+        state.Icon.HasValue ? state : (item.Enabled("floorIcon", item.FloorIcon) ?? item.Enabled("icon", item.Icon)) switch
         {
             "HoldReleaseShort" => state with { Icon = FloorIcon.HoldArrowShort, ReverseIcon = true },
             "HoldReleaseLong" => state with { Icon = FloorIcon.HoldArrowLong, ReverseIcon = true },
             { } text when Enum.TryParse(text, true, out FloorIcon icon) => state with { Icon = icon, ReverseIcon = false },
-            _ => state,
+            _ => state with { Icon = FloorIcon.None },
         };
 }
 

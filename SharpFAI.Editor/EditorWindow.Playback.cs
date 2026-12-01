@@ -217,6 +217,8 @@ internal sealed unsafe partial class EditorWindow
         bool hadEditScene = editing && previousLevel is not null && _displayedRevision?.Document == _document;
         if (hadEditScene && renderer.IsLoading)
             _savedEditCamera = (renderer.Camera.Position, renderer.Camera.Zoom);
+        // A paused chart preview still uses the authored camera and animated track.
+        renderer.SetRuntimeTrackMode(!editing);
         renderer.Tick(now);
         if (editing && renderer.Level is not null && !ReferenceEquals(previousLevel, renderer.Level) &&
             _requestedRevision?.Document == _document)

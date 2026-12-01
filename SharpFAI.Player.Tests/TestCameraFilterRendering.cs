@@ -166,7 +166,73 @@ public sealed class TestCameraFilterRendering
         }
     }
 
-    public enum CameraCase { Background, ZeroZoom, BothFilters, Feedback, TileAnchor, EffectsDisabled }
+    [Test, Explicit("Requires desktop OpenGL.")]
+    public void LegacyNeonSamplesTvScanlinesBeforeDownsampling()
+    {
+        bool checkMainThread = GLFWProvider.CheckForMainThread;
+        GLFWProvider.CheckForMainThread = false;
+        try
+        {
+            using var window = new NativeWindow(new NativeWindowSettings
+            {
+                ClientSize = new(128, 96), StartVisible = false, StartFocused = false,
+                APIVersion = new Version(4, 1), Profile = ContextProfile.Core,
+            });
+            window.MakeCurrent();
+            GL.Viewport(0, 0, 128, 96);
+            using var backend = new OpenGlFilterBackend();
+            using var tv = new RecordingFilter(backend);
+            using var drawing = new RecordingFilter(backend);
+            using var neon = new RecordingFilter(backend);
+            using var following = new RecordingFilter(backend);
+            FilterTimeline.Entry[] effects =
+            [
+                new("CameraFilterPackLegacy_TV_80", tv, 0),
+                new("Drawing", drawing, 1),
+                new("CameraFilterPackLegacy_Edge_Neon", neon, 2),
+                new("Bloom", following, 3),
+            ];
+
+            backend.Draw(0, 0, 0, effects, () => Clear(1, 0, 0));
+            Assert.Multiple(() =>
+            {
+                Assert.That(tv.Size, Is.EqualTo((1440, 1080)));
+                Assert.That(drawing.Size, Is.EqualTo(tv.Size));
+                Assert.That(neon.Size, Is.EqualTo(tv.Size));
+                Assert.That(following.Size, Is.EqualTo((128, 96)));
+                Assert.That(ReadPixels()[..3], Is.EqualTo(new byte[] { 255, 0, 0 }));
+            });
+
+            backend.Draw(1, 1, 0, [effects[0], effects[3]], () => Clear(0, 1, 0));
+            Assert.That(tv.Size, Is.EqualTo((128, 96)), "TV on its own uses the native viewport.");
+            Assert.That(ReadPixels()[..3], Is.EqualTo(new byte[] { 0, 255, 0 }));
+            Assert.That(GL.GetError(), Is.EqualTo(ErrorCode.NoError));
+        }
+        finally
+        {
+            GLFWProvider.CheckForMainThread = checkMainThread;
+        }
+    }
+
+    private sealed class RecordingFilter(IFilterBackend backend) : IGeneratedFilter
+    {
+        public (int Width, int Height) Size { get; private set; }
+        public IReadOnlyList<string> Parameters => [];
+        public FilterParameterKind ParameterKind(string field) => FilterParameterKind.Float;
+        public System.Numerics.Vector4? GetParameter(string field) => null;
+        public void SetParameter(string field, System.Numerics.Vector4 value) { }
+        public void Enable() { }
+        public void Dispose() { }
+
+        public void Render(IFilterTarget source, IFilterTarget destination)
+        {
+            Size = (source.Width, source.Height);
+            Assert.That((destination.Width, destination.Height), Is.EqualTo(Size));
+            backend.Blit(source, destination);
+        }
+    }
+
+    public enum CameraCase { Background, ZeroZoom, BothFilters, Feedback, TileAnchor, EffectsDisabled, FrameRate }
 
     [TestCase(CameraCase.Background, TestName = "BackgroundFilterDoesNotAffectPositiveDepthDecorations", Explicit = true)]
     [TestCase(CameraCase.ZeroZoom, TestName = "ZeroZoomKeepsFilteredBackgroundButHidesDecorations", Explicit = true)]
@@ -174,6 +240,7 @@ public sealed class TestCameraFilterRendering
     [TestCase(CameraCase.Feedback, TestName = "HallOfMirrorsPreservesTheFrameBeforeActivation", Explicit = true)]
     [TestCase(CameraCase.TileAnchor, TestName = "TileRelativeDecorationIgnoresEditorOnlyOffsetDuringPlayback", Explicit = true)]
     [TestCase(CameraCase.EffectsDisabled, TestName = "DisabledCameraEffectsDoNotAlterOfflineFrames", Explicit = true)]
+    [TestCase(CameraCase.FrameRate, TestName = "AuthoredFrameRateHoldsAndRefreshesCameraOutput", Explicit = true)]
     public void RenderCameraPlanes(CameraCase mode)
     {
         bool disableMainCamera = mode == CameraCase.ZeroZoom;
@@ -234,6 +301,13 @@ public sealed class TestCameraFilterRendering
                 actions.Add(JObject.Parse("""{"floor":0,"eventType":"PositionTrack","positionOffset":[0,1],"editorOnly":true}"""));
                 root["decorations"]![0]!["relativeTo"] = "Tile";
             }
+            if (mode == CameraCase.FrameRate)
+            {
+                var actions = (JArray)root["actions"]!;
+                actions.Clear();
+                actions.Add(JObject.Parse("""{"floor":0,"eventType":"SetFrameRate","enabled":true,"frameRate":24,"angleOffset":-720}"""));
+                actions.Add(JObject.Parse("""{"floor":0,"eventType":"SetFrameRate","enabled":false,"angleOffset":1440}"""));
+            }
             var level = new Level(root.Properties().ToDictionary(p => p.Name, p => (object)p.Value));
             renderer.Resize(128, 96);
             Assert.That(renderer.Load(level, Path.Combine(fixture.FullName, "level.adofai")), Is.True);
@@ -276,8 +350,26 @@ public sealed class TestCameraFilterRendering
 
             renderer.SeekForOfflineRender(.01);
             GL.Viewport(0, 0, 128, 96);
-            Clear(0, 0, 0);
+            Clear(mode == CameraCase.FrameRate ? 1 : 0, 0, 0);
             renderer.Render();
+            if (mode == CameraCase.FrameRate)
+            {
+                Assert.That(ReadPixels()[..3], Is.EqualTo(new byte[] { 255, 0, 0 }));
+                renderer.SeekForOfflineRender(.025);
+                Clear(0, 1, 0);
+                renderer.Render();
+                Assert.That(ReadPixels()[..3], Is.EqualTo(new byte[] { 255, 0, 0 }));
+                renderer.SeekForOfflineRender(.06);
+                Clear(0, 1, 0);
+                renderer.Render();
+                Assert.That(ReadPixels()[..3], Is.EqualTo(new byte[] { 0, 255, 0 }));
+                renderer.SeekForOfflineRender(5);
+                Clear(0, 0, 1);
+                renderer.Render();
+                Assert.That(ReadPixels()[..3], Is.EqualTo(new byte[] { 0, 0, 255 }));
+                Assert.That(GL.GetError(), Is.EqualTo(ErrorCode.NoError));
+                return;
+            }
             if (mode == CameraCase.TileAnchor)
             {
                 float playbackY = renderer.DecorationFloor(0, dynamic: false).Center.Y;

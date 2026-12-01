@@ -26,6 +26,7 @@ internal sealed class SceneEffectTimeline(TriggeredEventSchedule<SceneEffectEven
     private readonly List<ScrollSample> _scroll = [];
     private readonly List<Sample>[] _scales = [[], [], []];
     private readonly List<BloomSample> _bloom = [];
+    private readonly List<(double Start, float Rate)> _frameRates = [];
     private readonly List<CameraShake> _shakes = [];
     private SceneEffectEvent[] _rotations = [];
     private ScreenPass? _tilePass;
@@ -57,6 +58,7 @@ internal sealed class SceneEffectTimeline(TriggeredEventSchedule<SceneEffectEven
         foreach (var channel in _scales)
             channel.Clear();
         _bloom.Clear();
+        _frameRates.Clear();
         _shakes.Clear();
         foreach (var entry in Triggers.Active)
         {
@@ -108,6 +110,11 @@ internal sealed class SceneEffectTimeline(TriggeredEventSchedule<SceneEffectEven
                     _bloom.Add(new BloomSample(new Sample(timing, previous, amount),
                         new FilterTimeline.ParameterTween(previousTint, tint, timing), item.Enabled("enabled", item.EffectEnabled) ?? true));
                     break;
+                case EventType.SetFrameRate:
+                    float rate = item.Enabled("frameRate", item.FrameRate) ?? 60f;
+                    _frameRates.Add((timing.Start, item.Enabled("enabled", item.EffectEnabled) != false &&
+                        float.IsFinite(rate) && rate > 0f ? rate : 0f));
+                    break;
             }
         }
         _compiledRevision = Triggers.Revision;
@@ -117,6 +124,13 @@ internal sealed class SceneEffectTimeline(TriggeredEventSchedule<SceneEffectEven
     {
         Compile();
         return Read(_scales[planet], time, Vector2.One).X;
+    }
+
+    internal (double Start, float Rate) FrameRateAt(double time)
+    {
+        Compile();
+        int index = IndexAt(_frameRates, time, item => item.Start);
+        return index < 0 ? default : _frameRates[index];
     }
 
     public OpenTK.Mathematics.Vector2 ShakeAt(double time)

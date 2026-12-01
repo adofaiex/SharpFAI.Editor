@@ -167,10 +167,10 @@ internal sealed class ImageDecorationRenderer : IDisposable
         {
             vec4 c = SampleSprite();
             float coverage = EdgeCoverage();
-            // Keep the legacy SpriteMask alpha test independent of decoration opacity.
+            // The VisualDecoration SpriteMask uses a 0.2 alpha cutoff, independent of decoration opacity.
             if (_MaskMode == 3)
             {
-                if (c.a <= 0.5)
+                if (c.a < 0.2)
                     discard;
                 fragColor = vec4(coverage);
                 return;
@@ -239,6 +239,7 @@ internal sealed class ImageDecorationRenderer : IDisposable
     private readonly TextureBinding[] _batchTextures = new TextureBinding[BatchTextureCount];
     private readonly int[] _samplers = new int[8];
     private int _grabTexture;
+    private int _grabFramebuffer;
     private int _grabWidth;
     private int _grabHeight;
     private readonly List<int> _maskTargets = [];
@@ -272,8 +273,6 @@ internal sealed class ImageDecorationRenderer : IDisposable
     private readonly List<PainterOrder> _painterOrder = [];
     private readonly List<VisibleDecoration> _synced = [];
     private bool _hasVisibleMask;
-    private bool _hasBackgroundBlend;
-    private bool _hasForegroundBlend;
     private readonly DecorationFrameState _frameState = new();
     private readonly Dictionary<int, Matrix4> _editorQuads = [];
 
@@ -464,7 +463,6 @@ internal sealed class ImageDecorationRenderer : IDisposable
         _painterOrder.Clear();
         _synced.Clear();
         _hasVisibleMask = false;
-        _hasBackgroundBlend = _hasForegroundBlend = false;
         _editorQuads.Clear();
         _animationTextures.BeginFrame(time);
         _staticTextures.BeginFrame(time);
@@ -497,6 +495,12 @@ internal sealed class ImageDecorationRenderer : IDisposable
             var pixels = drawable.Pixels;
             var pose = item.StickToFloor && floorOpacity is not null
                 ? authoredPose with { Opacity = authoredPose.Opacity * floorOpacity(item.Floor) } : authoredPose;
+            if (pose.Opacity > 1f && !item.IsObject && !item.IsText && item.Particles is null &&
+                pose.Masking != DecorationMasking.Mask)
+            {
+                float alpha = Math.Clamp(pose.Tint.W * pose.Opacity, 0f, 1f);
+                pose = pose with { Tint = pose.Tint with { W = alpha }, Opacity = 1f };
+            }
             if (item.IsPlayerBubble && !collectEditorQuads)
                 continue;
             bool isPlanet = pose.Image == ObjectDecorationArt.PlanetKey;
@@ -546,6 +550,8 @@ internal sealed class ImageDecorationRenderer : IDisposable
                 particles.Collect(time, _particleSamples);
                 Matrix4 axes = ModelFor(Vector2.One, item, pose with { Scale = Vector2.One }, camera,
                     tileSize, authoredZoom, floor, planet);
+                float billboardScale = WorldSize(Vector2.One, pose with { Scale = Vector2.One },
+                    item, authoredZoom, camera.Zoom).X;
                 for (int i = 0; i < _particleSamples.Count; i++)
                 {
                     var particle = _particleSamples[i];
@@ -559,8 +565,8 @@ internal sealed class ImageDecorationRenderer : IDisposable
                     Vector2 offset = particle.ShapeOffset * anchor.Scale + particle.Travel * tileSize;
                     Vector4 center = origin.Row3 + basis.Row0 * offset.X + basis.Row1 * offset.Y;
                     basis.Row3 = center;
-                    // Authored size in percent of one Unity unit already equals the diameter in player units.
-                    Matrix4 particleModel = Matrix4.CreateScale(particle.Size) *
+                    float size = ParticleBillboardSize(particle.Size, camera.WorldViewWidth, billboardScale);
+                    Matrix4 particleModel = Matrix4.CreateScale(size) *
                         Matrix4.CreateRotationZ(MathHelper.DegreesToRadians(particle.Rotation)) * basis;
                     Matrix4 particleClip = Project(particleModel, anchor, anchorScreen);
                     if (!Outside(particleClip, anchorScreen))
@@ -706,14 +712,6 @@ internal sealed class ImageDecorationRenderer : IDisposable
         _painterOrder.Add(new PainterOrder(DepthKey(pose), order, decoration.ParticleOrder, _visible.Count));
         _visible.Add(decoration);
         _hasVisibleMask |= pose.Masking == DecorationMasking.Mask;
-        if (pose.Blend == DecorationBlendMode.None || pose.SyncFloorDepth ||
-            pose.Masking == DecorationMasking.Mask || IsTransparent(pose))
-            return;
-
-        if (pose.Depth >= 0)
-            _hasBackgroundBlend = true;
-        else
-            _hasForegroundBlend = true;
     }
 
     internal bool PrefetchTextures(ImageDecorationTimeline timeline, double time, double requiredLead = 0)
@@ -908,10 +906,6 @@ internal sealed class ImageDecorationRenderer : IDisposable
 
         bool synced = syncedStart >= 0;
         GL.ActiveTexture(TextureUnit.Texture0);
-        // Unity submits the decoration GrabPass copies before drawing the sorted sprites in this layer.
-        // The subsequent blend sprites read the same snapshot, including when other sprites overlap them.
-        Vector4 layerGrab = !synced && (background ? _hasBackgroundBlend : _hasForegroundBlend)
-            ? CopyFramebuffer() : Vector4.Zero;
         GL.BindVertexArray(_vao);
         GL.Enable(EnableCap.Blend);
         GL.BlendFunc(BlendingFactor.One, BlendingFactor.OneMinusSrcAlpha);
@@ -1095,7 +1089,8 @@ internal sealed class ImageDecorationRenderer : IDisposable
             }
             else
             {
-                var grabViewport = synced ? CopyFramebuffer() : layerGrab;
+                // Sample the scene at this decoration's depth, including any sprites already drawn in the layer.
+                var grabViewport = CopyFramebuffer();
                 if (grabViewport.Z <= 0 || grabViewport.W <= 0)
                     continue;
                 GL.UseProgram(_blendProgram);
@@ -1105,11 +1100,14 @@ internal sealed class ImageDecorationRenderer : IDisposable
                 BindMask(_blendSprite, pose.Masking, mask);
                 GL.ActiveTexture(TextureUnit.Texture1);
                 GL.BindTexture(TextureTarget.Texture2D, _grabTexture);
+                int previousGrabSampler = GL.GetInteger(GetPName.SamplerBinding);
+                GL.BindSampler(1, SamplerFor(smoothing: true, repeatX: false, repeatY: false));
                 GL.ActiveTexture(TextureUnit.Texture0);
                 texture.Bind(0);
                 DrawSprite(scissor);
                 GL.ActiveTexture(TextureUnit.Texture1);
                 GL.BindTexture(TextureTarget.Texture2D, 0);
+                GL.BindSampler(1, previousGrabSampler);
                 GL.ActiveTexture(TextureUnit.Texture0);
             }
             draws++;
@@ -1568,10 +1566,6 @@ internal sealed class ImageDecorationRenderer : IDisposable
         {
             GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, width, height, 0,
                 PixelFormat.Rgba, PixelType.UnsignedByte, IntPtr.Zero);
-            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Nearest);
-            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Nearest);
-            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (int)TextureWrapMode.ClampToEdge);
-            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (int)TextureWrapMode.ClampToEdge);
             _grabWidth = width;
             _grabHeight = height;
         }
@@ -1580,7 +1574,28 @@ internal sealed class ImageDecorationRenderer : IDisposable
         int draw = GL.GetInteger(GetPName.DrawFramebufferBinding);
         if (previousRead != draw)
             GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, draw);
-        GL.CopyTexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, viewport[0], viewport[1], width, height);
+        // A multisampled draw target must be resolved before it can be sampled by GrabPass.
+        if (draw != 0 && GL.GetInteger(GetPName.SampleBuffers) != 0)
+        {
+            if (_grabFramebuffer == 0)
+            {
+                _grabFramebuffer = GL.GenFramebuffer();
+                GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _grabFramebuffer);
+                GL.FramebufferTexture2D(FramebufferTarget.DrawFramebuffer, FramebufferAttachment.ColorAttachment0,
+                    TextureTarget.Texture2D, _grabTexture, 0);
+            }
+            else
+                GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, _grabFramebuffer);
+
+            bool scissor = GL.IsEnabled(EnableCap.ScissorTest);
+            if (scissor) GL.Disable(EnableCap.ScissorTest);
+            GL.BlitFramebuffer(viewport[0], viewport[1], viewport[0] + width, viewport[1] + height,
+                0, 0, width, height, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+            if (scissor) GL.Enable(EnableCap.ScissorTest);
+            GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, draw);
+        }
+        else
+            GL.CopyTexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, viewport[0], viewport[1], width, height);
         if (previousRead != draw)
             GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, previousRead);
         GL.BindTexture(TextureTarget.Texture2D, previous);
@@ -1597,6 +1612,10 @@ internal sealed class ImageDecorationRenderer : IDisposable
         return pixels * pose.TextureScale * pose.Scale * multiplier;
     }
 
+    // ParticleDecoration's renderer sets maxParticleSize to .5 of the viewport width.
+    internal static float ParticleBillboardSize(float size, float viewWidth, float scale) =>
+        Math.Min(size, viewWidth * .5f / Math.Max(float.Epsilon, MathF.Abs(scale)));
+
     public void Dispose()
     {
         foreach (int sampler in _samplers)
@@ -1612,6 +1631,8 @@ internal sealed class ImageDecorationRenderer : IDisposable
             GL.DeleteTexture(texture);
         if (_grabTexture != 0)
             GL.DeleteTexture(_grabTexture);
+        if (_grabFramebuffer != 0)
+            GL.DeleteFramebuffer(_grabFramebuffer);
         foreach (int texture in _maskTargets)
             GL.DeleteTexture(texture);
         if (_maskFramebuffer != 0)

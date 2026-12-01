@@ -58,6 +58,10 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
     /// </summary>
     public double CaptureTime { get; set; } = -1;
 
+    internal double StartupTime { get; set; } = -1;
+    internal bool OriginalTrailFromCommandLine { get; init; }
+    internal bool NoFiltersFromCommandLine { get; init; }
+
     public bool SkipAudioFromCommandLine { get; set; }
     public string? FireColorFromCommandLine { get; set; }
     public string? IceColorFromCommandLine { get; set; }
@@ -314,6 +318,8 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
 
         if (!string.IsNullOrWhiteSpace(PendingLevelPath))
         {
+            if (CaptureDirectory is not null)
+                Console.Out.WriteLine($"capture loading: {PendingLevelPath}");
             OpenLevel(PendingLevelPath);
             PendingLevelPath = null;
         }
@@ -332,7 +338,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
 
         ImGui.StyleColorsDark();
         ApplicationFont.LoadInterfaceFont(ImGui.GetIO(), 16f);
-        if (CapturePath is null)
+        if (!IsCommandLineCapture)
             _playbackPerformance.IsOpen = _imguiLayout.Load()?.Contains(SavedPerformanceWindow, StringComparison.Ordinal) == true;
         BuildKeyMap();
         TextInput += e => ImGuiIO.AddInputCharacter(ImGui.GetIO(), (uint)e.Unicode);
@@ -344,7 +350,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
 
     protected override void OnUnload()
     {
-        if (_context != null && CapturePath is null)
+        if (_context != null && !IsCommandLineCapture)
             _imguiLayout.Save(_playbackPerformance.IsOpen ? SavedPerformanceWindow : null);
         _applicationUpdate?.Dispose();
         _displayFrameLimit.Dispose();
@@ -427,7 +433,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
         base.OnRenderFrame(e);
 
         using var performance = _playbackPerformance.BeginFrame(_renderer.Level,
-            ExportRequest is null && CapturePath is null && _renderer.IsPlaying && !_renderer.IsLoading);
+            ExportRequest is null && !IsCommandLineCapture && _renderer.IsPlaying && !_renderer.IsLoading);
 
         ApplyPendingApplicationSettings();
         TickMods();
@@ -445,7 +451,17 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
             return;
         }
 
-        _renderer.Tick(_clock.Elapsed.TotalSeconds);
+        if (CaptureDirectory is not null)
+            TickBatchCapture(e.Time);
+        else
+            _renderer.Tick(_clock.Elapsed.TotalSeconds);
+        if (StartupTime >= 0 && CapturePath is null && ExportRequest is null &&
+            !_renderer.IsLoading && _renderer.Level is not null && _renderer.LoadError is null)
+        {
+            _renderer.Seek(StartupTime);
+            _renderer.Pause();
+            StartupTime = -1;
+        }
         bool rendering = ExportRequest is not null;
         if (rendering)
         {
@@ -462,13 +478,19 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
         GL.ClearColor(background.X, background.Y, background.Z, background.W);
         GL.Clear(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit);
 
+        bool captureReady = false;
         if (!rendering)
         {
             GL.Disable(EnableCap.CullFace);
             GL.Disable(EnableCap.DepthTest);
-            _renderer.RenderAfterClear(background);
+            if (CaptureDirectory is not null && _batchCaptureAtTarget)
+                captureReady = _renderer.TryRenderEditorPreview(background);
+            else
+                _renderer.RenderAfterClear(background);
         }
 
+        if (captureReady)
+            SaveBatchCapture();
         ImGui_ImplOpenGL3.RenderDrawData(drawData);
         UpdateCapture();
         SwapBuffers();

@@ -270,18 +270,35 @@ public sealed unsafe partial class LevelRenderer
                 GL.ClearColor(color.X, color.Y, color.Z, color.W);
                 GL.Clear(ClearBufferMask.ColorBufferBit);
             }
+            double lastRenderedFilterTime = _lastFilterTime;
             UpdateFilterClock();
             BeginModFrame();
+            // Render processors still need their regular pipeline callbacks and depth every frame.
+            var (frameRateStart, frameRate) = _visualSettings.ScreenEffects && _sceneRenderView is null && !_cameraFree &&
+                Mods?.Entries<ModSupport.RenderProcessor>(ModTarget).Count is not > 0
+                ? _sceneEffects?.FrameRateAt(_playTime) ?? default : default;
+            if (frameRate > 0f)
+            {
+                var held = _heldCameraFrame ??= new SceneColorHistory();
+                // A new event renders immediately. Between updates, composite the same camera frame.
+                double earliestCapture = Math.Max(frameRateStart, _playTime - _pitch / frameRate + 1e-9);
+                if (held.Restore(_playTime, earliestCapture))
+                {
+                    if (_offlineSubSample)
+                        _lastFilterTime = lastRenderedFilterTime;
+                    ApplyModStage(SharpFAI.ModApi.RenderStage.SceneAfterNative);
+                    return true;
+                }
+            }
+            else
+                _heldCameraFrame?.Reset();
             SceneColorHistory? history = null;
             if (_visualSettings.ScreenEffects && _backdrop?.UsesHistory == true)
                 history = _colorHistory ??= new SceneColorHistory();
             else
                 _colorHistory?.Reset();
-            if (_backdrop?.HistoryAt(_playTime) == true)
-            {
-                history?.Restore(_playTime);
+            if (_backdrop?.HistoryAt(_playTime) == true && history?.Restore(_playTime) == true)
                 clearedBackground = null;
-            }
 
             DrawCalls = 0;
             DrawnTriangles = 0;
@@ -352,6 +369,8 @@ public sealed unsafe partial class LevelRenderer
                 }
             }
             history?.Capture(_playTime);
+            if (frameRate > 0f)
+                _heldCameraFrame!.Capture(_playTime);
             ApplyModStage(SharpFAI.ModApi.RenderStage.SceneAfterNative);
             return true;
         }
@@ -399,6 +418,7 @@ public sealed unsafe partial class LevelRenderer
     {
         _lastFrameRenderedScene = false;
         _colorHistory?.Reset();
+        _heldCameraFrame?.Reset();
         _lastFilterTime = double.NaN;
         DrawCalls = 0;
         DrawnTriangles = 0;
@@ -863,6 +883,7 @@ public sealed unsafe partial class LevelRenderer
         }
 
         _offlineSubSample = false;
+        _heldCameraFrame?.Reset();
         ResetTrail();
     }
 

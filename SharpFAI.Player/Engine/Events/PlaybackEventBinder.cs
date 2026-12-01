@@ -301,7 +301,7 @@ internal static class PlaybackEventBinder
         EventType.MoveCamera => typeof(MoveCameraEvent),
         EventType.SetFilter or EventType.SetFilterAdvanced => typeof(CameraFilterEvent),
         EventType.ScreenTile or EventType.ScreenScroll or EventType.ScalePlanets or EventType.SetPlanetRotation
-            or EventType.Bloom or EventType.ShakeScreen => typeof(SceneEffectEvent),
+            or EventType.Bloom or EventType.ShakeScreen or EventType.SetFrameRate => typeof(SceneEffectEvent),
         EventType.AddDecoration => typeof(AddImageDecoration),
         EventType.AddText => typeof(AddTextDecoration),
         EventType.AddObject => typeof(AddObjectDecoration),

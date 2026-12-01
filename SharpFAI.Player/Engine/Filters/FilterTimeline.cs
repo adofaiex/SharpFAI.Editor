@@ -277,11 +277,14 @@ internal sealed class FilterTimeline(ScheduledEvent<CameraFilterEvent>[] schedul
         }
     }
 
+    private bool IsPreinstalledOnCamera(string name) => !background &&
+        (CameraPassOrder.Contains(name) || LegacyCameraFilters.Components.Contains(name));
+
     private bool TryCreate(string name, out Func<IFilterBackend, IGeneratedFilter> create)
     {
         if (GeneratedFilterRegistry.Factories.TryGetValue(name, out create!))
         {
-            if (!background && LegacyCameraFilters.Components.Contains(name) &&
+            if (IsPreinstalledOnCamera(name) &&
                 GeneratedFilterRegistry.CameraFactories.TryGetValue(name, out var cameraFactory))
                 create = cameraFactory;
             return true;
@@ -415,7 +418,7 @@ internal sealed class FilterTimeline(ScheduledEvent<CameraFilterEvent>[] schedul
 
         if (!_entries.TryGetValue(name, out Entry? entry))
         {
-            bool preinstalled = !background && LegacyCameraFilters.Components.Contains(name);
+            bool preinstalled = IsPreinstalledOnCamera(name);
             int order = preinstalled ? CameraPassOrder.Legacy(name, binding.Order) :
                 _authoredOrder?.TryGetValue(name, out int authored) == true ? int.MaxValue / 2 + authored : int.MaxValue;
             if (preinstalled && GeneratedFilterRegistry.CameraFactories.TryGetValue(name, out var cameraFactory))
@@ -466,7 +469,7 @@ internal sealed class FilterTimeline(ScheduledEvent<CameraFilterEvent>[] schedul
 
         if (enabled)
         {
-            if (!background && LegacyCameraFilters.Components.Contains(name))
+            if (IsPreinstalledOnCamera(name))
                 entry.OriginalValues ??= entry.Filter.Parameters
                     .Where(field => entry.Filter.GetParameter(field).HasValue)
                     .ToDictionary(field => field, field => entry.Filter.GetParameter(field)!.Value, StringComparer.Ordinal);

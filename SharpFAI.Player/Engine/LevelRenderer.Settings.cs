@@ -7,7 +7,7 @@ namespace SharpFAI.Player.Engine;
 public sealed unsafe partial class LevelRenderer
 {
     private ApplicationSettings _visualSettings = ApplicationSettings.PlayerDefaults;
-    private int _loadedDecorationTexturePercent = 100;
+    private (int Percent, int MaxSize) _loadedDecorationTextureSizing = (100, ApplicationSettings.DefaultDecorationTextureMaxSize);
     private Vector4 _firePlanetTint = new(1f, 0f, 0f, 1f);
     private Vector4 _icePlanetTint = new(0f, 0f, 1f, 1f);
 
@@ -36,6 +36,7 @@ public sealed unsafe partial class LevelRenderer
         {
             _filterBackend?.ResetCameraHistory();
             _colorHistory?.Reset();
+            _heldCameraFrame?.Reset();
         }
         if (filterPassesChanged && _level is not null)
             BeginShaderPrewarm();

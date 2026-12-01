@@ -477,6 +477,10 @@ public sealed class AdofaiFilterGenerator : IIncrementalGenerator
             return method.Name + ": method body missing.";
         foreach (var instruction in instructions)
         {
+            if (instruction.Operand is IFieldDescriptor field &&
+                field.DeclaringType?.FullName is { } fieldOwner &&
+                SupportedValueFields.Contains(fieldOwner + "::" + field.Name))
+                continue;
             if (instruction.Operand is not IMethodDescriptor call ||
                 call.DeclaringType?.FullName is not { } owner ||
                 !owner.StartsWith("UnityEngine.", StringComparison.Ordinal))
@@ -488,6 +492,15 @@ public sealed class AdofaiFilterGenerator : IIncrementalGenerator
         }
         return null;
     }
+
+    // AsmResolver member references implement both descriptors; distinguish the
+    // Unity value-type fields from method calls before checking call signatures.
+    private static readonly HashSet<string> SupportedValueFields = new(StringComparer.Ordinal)
+    {
+        "UnityEngine.Vector2::x", "UnityEngine.Vector2::y",
+        "UnityEngine.Vector4::x", "UnityEngine.Vector4::y", "UnityEngine.Vector4::z", "UnityEngine.Vector4::w",
+        "UnityEngine.Color::r", "UnityEngine.Color::g", "UnityEngine.Color::b", "UnityEngine.Color::a",
+    };
 
     private static readonly HashSet<string> SupportedCalls = new(StringComparer.Ordinal)
     {
@@ -509,19 +522,9 @@ public sealed class AdofaiFilterGenerator : IIncrementalGenerator
         "UnityEngine.Vector2::.ctor(System.Single, System.Single)",
         "UnityEngine.Vector2::get_zero()",
         "UnityEngine.Vector2::get_one()",
-        "UnityEngine.Vector2::x",
-        "UnityEngine.Vector2::y",
-        "UnityEngine.Vector4::x",
-        "UnityEngine.Vector4::y",
-        "UnityEngine.Vector4::z",
-        "UnityEngine.Vector4::w",
         "UnityEngine.Vector4::op_Implicit(UnityEngine.Vector2)",
         "UnityEngine.Color::.ctor(System.Single, System.Single, System.Single)",
         "UnityEngine.Color::.ctor(System.Single, System.Single, System.Single, System.Single)",
-        "UnityEngine.Color::r",
-        "UnityEngine.Color::g",
-        "UnityEngine.Color::b",
-        "UnityEngine.Color::a",
         "UnityEngine.Color::get_white()",
         "UnityEngine.Color::get_black()",
         "UnityEngine.Color::get_clear()",

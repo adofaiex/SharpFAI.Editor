@@ -229,7 +229,7 @@ internal sealed class ImageDecorationTimeline
                 Rotation = move.Rotation is { } rotation ? Initial.Rotation + rotation : current.Rotation,
                 Scale = scale is { } percent ? percent / 100f : current.Scale,
                 Tint = tint ?? current.Tint,
-                Opacity = opacity is { } percentOpacity ? Math.Clamp(percentOpacity / 100f, 0f, 1f) : current.Opacity,
+                Opacity = opacity is { } percentOpacity ? ReadOpacity(percentOpacity, source) : current.Opacity,
                 Depth = move.Depth ?? current.Depth,
                 Masking = !IsText && move.MaskingType is { } masking ? ParseMasking(masking) : current.Masking,
                 MaskingTarget = !IsText && move.MaskingTarget is { } maskTag ? MaskTag(maskTag) : current.MaskingTarget,
@@ -675,6 +675,8 @@ internal sealed class ImageDecorationTimeline
         Vector2 pivot = Read(item.Pivot, Vector2.Zero) ?? Vector2.Zero;
         if (item.RelativeTo is "Camera" or "CameraAspect")
             pivot *= 100f / tileSize;
+        // Text canvases and particle renderers use their own sorting depth in Unity.
+        bool syncFloorDepth = item.SyncFloorDepth == true && item is not (AddTextDecoration or AddParticleDecoration);
         return new Pose(image, Read(item.Position, Vector2.Zero) ?? Vector2.Zero, pivot,
             (Read(item.Scale, new Vector2(100f)) ?? new Vector2(100f)) / 100f,
             // Text raster pixels already use Player world units.
@@ -683,12 +685,18 @@ internal sealed class ImageDecorationTimeline
             parallax,
             parallax == Vector2.Zero ? Vector2.Zero : Read(item.ParallaxOffset, Vector2.Zero) ?? Vector2.Zero,
             FloorTrackStateResolver.ParseColor(item.Color) ?? Vector4.One, item.Rotation ?? 0f,
-            Math.Clamp((item.Opacity ?? 100f) / 100f, 0f, 1f), item.Depth ?? -1, item.Visible ?? true,
+            ReadOpacity(item.Opacity ?? 100f, item), item.Depth ?? -1, item.Visible ?? true,
             item.Smoothing ?? true, item.RelativeTo ?? "Global", ParseBlendMode(item.BlendMode),
-            item.SyncFloorDepth == true, ParseMasking(item.MaskingType), MaskTag(item.MaskingTarget),
+            syncFloorDepth, ParseMasking(item.MaskingType), MaskTag(item.MaskingTarget),
             default(DecorationMaskRange).WithChanges(item.UseMaskingDepth, item.MaskingFrontDepth, item.MaskingBackDepth),
             item is AddTextDecoration ? Vector2.Zero : Read(item.CropPivotOffset, Vector2.Zero) ?? Vector2.Zero);
     }
+
+    // SpriteRenderer clamps its vertex color, not the authored opacity. Texture alpha
+    // and tint need the original opacity throughout the tween until that clamp.
+    private static float ReadOpacity(float percent, AddImageDecoration source) => source is
+        AddObjectDecoration or AddParticleDecoration or AddTextDecoration
+        ? Math.Clamp(percent / 100f, 0f, 1f) : percent / 100f;
 
     internal Item? EditableDecoration(int sourceIndex, bool decoration) => Items.FirstOrDefault(item =>
         item.SourceIndex == sourceIndex && (item.DecorationIndex >= 0) == decoration);
@@ -942,6 +950,7 @@ internal sealed class ImageDecorationTimeline
         double[] times, double[]? bpms, string? directory, List<string> warnings, CancellationToken token,
         bool legacyMasks = false, float tileSize = 150f, bool editable = false,
         IReadOnlyDictionary<string, DecorationImage>? cachedImages = null, int texturePercent = 100,
+        int textureMaxSize = ApplicationSettings.DefaultDecorationTextureMaxSize,
         Func<string, string>? prepareImage = null)
     {
         if (!events.Any(item => item is AddImageDecoration or ConditionalDecorationEvent))
@@ -973,7 +982,7 @@ internal sealed class ImageDecorationTimeline
             if (item.Enabled("decorationImage", item.Image) is { Length: > 0 } image)
                 QueueImage(image);
         }
-        timeline.IdentifyImages(pendingImages, directory, warnings, token, texturePercent, prepareImage);
+        timeline.IdentifyImages(pendingImages, directory, warnings, token, texturePercent, textureMaxSize, prepareImage);
         RasterizePendingTexts(pendingTexts, timeline.Images, cachedImages, warnings, token);
 
         foreach (var item in events.OfType<AddImageDecoration>())
@@ -1228,7 +1237,7 @@ internal sealed class ImageDecorationTimeline
     }
 
     private void IdentifyImages(List<string> pending, string? directory, List<string> warnings,
-        CancellationToken token, int texturePercent, Func<string, string>? prepareImage)
+        CancellationToken token, int texturePercent, int textureMaxSize, Func<string, string>? prepareImage)
     {
         if (pending.Count == 0 || string.IsNullOrEmpty(directory))
             return;
@@ -1257,7 +1266,7 @@ internal sealed class ImageDecorationTimeline
             if (path is not null)
             {
                 Images.Add(name, image);
-                PixelCache.Add(name, path, texturePercent, image);
+                PixelCache.Add(name, path, image);
             }
             else if (error is not null)
                 warnings.Add($"无法读取装饰贴图 {name}：{error}");
@@ -1273,7 +1282,7 @@ internal sealed class ImageDecorationTimeline
                     relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                     return;
                 string path = prepareImage?.Invoke(fullPath) ?? fullPath;
-                layouts[index] = (path, DecorationImage.IdentifyFile(path, texturePercent), null);
+                layouts[index] = (path, DecorationImage.IdentifyFile(path, texturePercent, textureMaxSize), null);
             }
             catch (Exception error) when (DecorationPixelCache.IsReadError(error))
             {

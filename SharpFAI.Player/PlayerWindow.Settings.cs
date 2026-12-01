@@ -13,7 +13,7 @@ internal sealed unsafe partial class PlayerWindow
 
     private void LoadApplicationSettings()
     {
-        if (ExportRequest is not null || CapturePath is not null)
+        if (ExportRequest is not null || IsCommandLineCapture)
         {
             _renderer.EnableAudioOutput = false;
             _renderer.SkipAudio = SkipAudioFromCommandLine;
@@ -49,10 +49,10 @@ internal sealed unsafe partial class PlayerWindow
         if (mode is { } current)
         {
             _applicationSettings = _applicationSettings with { WindowMode = current };
-            if (ExportRequest is null && CapturePath is null)
+            if (ExportRequest is null && !IsCommandLineCapture)
                 _settingsStore.TrySave(_applicationSettings);
         }
-        if (ExportRequest is null && CapturePath is null)
+        if (ExportRequest is null && !IsCommandLineCapture)
             _displayFrameLimit.Update(this, _applicationSettings, settingsChanged || mode.HasValue);
     }
 
@@ -60,6 +60,9 @@ internal sealed unsafe partial class PlayerWindow
     {
         FirePlanetColor = FireColorFromCommandLine ?? settings.FirePlanetColor,
         IcePlanetColor = IceColorFromCommandLine ?? settings.IcePlanetColor,
+        UseOriginalPlanetTrail = OriginalTrailFromCommandLine || settings.UseOriginalPlanetTrail,
+        CameraFilters = NoFiltersFromCommandLine ? false : settings.CameraFilters,
+        ScreenEffects = NoFiltersFromCommandLine ? false : settings.ScreenEffects,
     };
 
     private void DrawSettingsMenuItem(bool rendering)

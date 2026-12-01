@@ -48,39 +48,48 @@ public sealed class TestImageDecorationSize
         Assert.That(frame.Update(timeline, 0, true, DecorationKinds.All), Has.Count.EqualTo(sources.Length));
     }
 
-    [Test]
-    public void ReducedTextureKeepsOriginalDecorationGeometry()
+    [TestCase(240, 160, 50, 700, 120, 80)]
+    [TestCase(700, 400, 100, 700, 700, 400)]
+    [TestCase(1400, 800, 100, 700, 700, 400)]
+    [TestCase(900, 1200, 100, 700, 525, 700)]
+    [TestCase(1400, 800, 75, 700, 700, 400)]
+    [TestCase(1400, 800, 25, 700, 350, 200)]
+    [TestCase(1400, 800, 100, 0, 1400, 800)]
+    [TestCase(1400, 1, 100, 500, 500, 1)]
+    public void ReducedTextureKeepsOriginalDecorationGeometry(int width, int height,
+        int texturePercent, int textureMaxSize, int expectedWidth, int expectedHeight)
     {
         var directory = Directory.CreateTempSubdirectory("sharpfai-decoration-scale-");
         try
         {
-            using var source = new Image<Rgba32>(240, 160, new Rgba32(245, 35, 65, 180));
+            using var source = new Image<Rgba32>(width, height, new Rgba32(245, 35, 65, 180));
             source.SaveAsPng(Path.Combine(directory.FullName, "sprite.png"));
             const string decoration = """
                 {"floor":0,"eventType":"AddDecoration","decorationImage":"sprite.png","scale":[85,125],
                  "originalSize":[180,100],"opacity":100,"relativeTo":"Tile"}
                 """;
-            var original = BuildTimeline(decoration, directory: directory.FullName)!;
-            var reduced = BuildTimeline(decoration, directory: directory.FullName, texturePercent: 50)!;
+            var original = BuildTimeline(decoration, directory: directory.FullName, textureMaxSize: 0)!;
+            var reduced = BuildTimeline(decoration, directory: directory.FullName,
+                texturePercent: texturePercent, textureMaxSize: textureMaxSize)!;
             var texture = reduced.Images["sprite.png"];
             var originalFrame = new DecorationFrameState().Update(original, 0, collectEditorQuads: true).Single();
             var reducedFrame = new DecorationFrameState().Update(reduced, 0, collectEditorQuads: true).Single();
 
             Assert.Multiple(() =>
             {
-                Assert.That(original.Images["sprite.png"].Pixels, Is.Empty);
-                Assert.That(original.PixelCache.CachedBytes, Is.Zero);
-                Assert.That((texture.Width, texture.Height), Is.EqualTo((120, 80)));
-                Assert.That(texture.TextureBytes, Is.EqualTo(original.Images["sprite.png"].TextureBytes / 4));
+                Assert.That(texture.Pixels, Is.Empty);
+                Assert.That(reduced.PixelCache.CachedBytes, Is.Zero);
+                Assert.That((texture.Width, texture.Height), Is.EqualTo((expectedWidth, expectedHeight)));
                 Assert.That(reducedFrame.Pixels, Is.EqualTo(originalFrame.Pixels));
                 Assert.That(reducedFrame.Pose.TextureScale, Is.EqualTo(originalFrame.Pose.TextureScale));
             });
 
-            string file = Path.Combine(directory.FullName, "sprite.png");
-            Assert.That(original.PrefetchPixels("sprite.png", out _), Is.EqualTo(DecorationPixelStatus.Waiting));
-            Assert.That(original.ReadPixels("sprite.png", out var decoded), Is.True);
-            Assert.That(decoded.Pixels, Is.EqualTo(DecorationImage.ReadFile(file, 100).Pixels));
-            Assert.That(original.PixelCache.CachedBytes, Is.EqualTo(decoded.Pixels.LongLength));
+            Assert.That(reduced.PrefetchPixels("sprite.png", out _), Is.EqualTo(DecorationPixelStatus.Waiting));
+            Assert.That(reduced.ReadPixels("sprite.png", out var decoded), Is.True);
+            Assert.That((decoded.Width, decoded.Height), Is.EqualTo((expectedWidth, expectedHeight)));
+            Assert.That((decoded.LayoutWidth, decoded.LayoutHeight), Is.EqualTo((width, height)));
+            Assert.That(decoded.Pixels[3], Is.EqualTo(180));
+            Assert.That(reduced.PixelCache.CachedBytes, Is.EqualTo(decoded.Pixels.LongLength));
         }
         finally
         {
@@ -102,7 +111,7 @@ public sealed class TestImageDecorationSize
                 using var source = new Image<Rgba32>(8, 8);
                 source[3, 2] = new Rgba32(51, 99, 30, 128);
                 source.SaveAsPng(path);
-                cache.Add(name, path, 100, DecorationImage.IdentifyFile(path, 100));
+                cache.Add(name, path, DecorationImage.IdentifyFile(path, 100, 0));
             }
 
             Assert.That(cache.ReadRequired("first", out var first), Is.True);
@@ -164,6 +173,14 @@ public sealed class TestImageDecorationSize
         Assert.That(item.At(3.5).Image, Is.EqualTo("second"));
         Assert.That(item.At(3.5).Opacity, Is.GreaterThan(0f));
         Assert.That(uses["second"], Is.EqualTo(3));
+    }
+
+    [TestCase(100, 800, 1, 100)]
+    [TestCase(6666, 800, 1, 400)]
+    [TestCase(6666, 800, 2, 200)]
+    public void ParticleBillboardsCoverAtMostHalfTheViewportWidth(float size, float viewWidth, float scale, float expected)
+    {
+        Assert.That(ImageDecorationRenderer.ParticleBillboardSize(size, viewWidth, scale), Is.EqualTo(expected));
     }
 
     [Test]
@@ -268,6 +285,19 @@ public sealed class TestImageDecorationSize
         Assert.That(frame.Update(timeline, 6, false).Single().Pose.Opacity, Is.EqualTo(1));
         Assert.That(frame.Update(timeline, 8, false), Is.Empty);
         Assert.That(frame.Update(timeline, 4, false).Single().Pose.Position.X, Is.EqualTo(4));
+    }
+
+    [Test]
+    public void ImageOpacityTweenPreservesAuthoredValuesUntilCompositing()
+    {
+        var item = new ImageDecorationTimeline.Item(new AddImageDecoration(), CreatePose(), Vector2.One, 0);
+        var images = new Dictionary<string, DecorationImage>();
+        item.Add(new MoveImageDecoration { Opacity = -1000 }, new TrackTiming(0, 0, EventEnums.Ease.Linear), images);
+        item.Add(new MoveImageDecoration { Opacity = 200 }, new TrackTiming(1, 4, EventEnums.Ease.Linear), images);
+
+        Assert.That(item.At(1).Opacity, Is.EqualTo(-10f));
+        Assert.That(item.At(3).Opacity, Is.EqualTo(-4f));
+        Assert.That(item.At(5).Opacity, Is.EqualTo(2f));
     }
 
     [Test]
@@ -621,6 +651,18 @@ public sealed class TestImageDecorationSize
             {"floor":0,"eventType":"AddDecoration","decorationImage":"tile.png","relativeTo":"Tile","syncFloorDepth":true}
             """);
         Assert.That(timeline!.Items.Single().At(0).SyncFloorDepth, Is.True);
+    }
+
+    [TestCase("AddText")]
+    [TestCase("AddParticle")]
+    public void TextAndParticleDecorationsUseTheirOwnDepth(string type)
+    {
+        var timeline = BuildTimeline($$"""
+            {"floor":0,"eventType":"{{type}}","decText":"title","depth":-8,"syncFloorDepth":true}
+            """);
+        var pose = timeline!.Items.Single().At(0);
+        Assert.That(pose.SyncFloorDepth, Is.False);
+        Assert.That(pose.Depth, Is.EqualTo(-8));
     }
 
     [Test]
@@ -1003,6 +1045,26 @@ public sealed class TestImageDecorationSize
     }
 
     [Test]
+    public void NegativeParticleDragAcceleratesParticlesAndOmitsDivergedTrajectories()
+    {
+        var timeline = BuildTimeline("""
+            {"floor":0,"eventType":"AddParticle","tag":"stars","autoPlay":false,"shapeType":"Circle",
+             "particleLifetime":[2,2],"particleSize":[100,100],"velocityLimitOverLifetime":[-100,-100]}
+            """, move: """
+            {"floor":0,"eventType":"EmitParticle","tag":"stars","count":1}
+            """, version: 19)!;
+        var particles = timeline.Items.Single().Particles!;
+        List<ParticleDecorationTimeline.Sample> samples = [];
+
+        particles.Collect(.1, samples);
+        Assert.That(samples.Single().Travel.Length * 150f, Is.GreaterThan(50f));
+        particles.Collect(.5, samples);
+        Assert.That(samples, Is.Empty);
+        particles.Collect(.1, samples);
+        Assert.That(samples.Single().Travel.Length * 150f, Is.GreaterThan(50f));
+    }
+
+    [Test]
     public void RectangleParticleEmissionDoesNotScaleWithTileLength()
     {
         var source = new AddParticleDecoration
@@ -1088,7 +1150,8 @@ public sealed class TestImageDecorationSize
 
     private static ImageDecorationTimeline? BuildTimeline(string decoration, List<string>? warnings = null,
         bool legacyMasks = false, string? move = null, JArray? moves = null, int version = 15,
-        bool decorationInActions = false, string? directory = null, int texturePercent = 100, int floorCount = 2)
+        bool decorationInActions = false, string? directory = null, int texturePercent = 100, int floorCount = 2,
+        int textureMaxSize = ApplicationSettings.DefaultDecorationTextureMaxSize)
     {
         var actions = moves ?? (move is null ? new JArray() : new JArray(JObject.Parse(move)));
         var source = JObject.Parse(decoration);
@@ -1109,6 +1172,6 @@ public sealed class TestImageDecorationSize
         var events = PlaybackEventBinder.BindForPlayback(level);
         return ImageDecorationTimeline.Build(events, floors, Enumerable.Range(0, floorCount).Select(i => i * .5).ToArray(),
             Enumerable.Repeat(120d, floorCount).ToArray(), directory,
-            warnings ?? [], CancellationToken.None, legacyMasks, texturePercent: texturePercent);
+            warnings ?? [], CancellationToken.None, legacyMasks, texturePercent: texturePercent, textureMaxSize: textureMaxSize);
     }
 }

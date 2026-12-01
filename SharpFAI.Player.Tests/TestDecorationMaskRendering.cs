@@ -437,8 +437,8 @@ public sealed class TestDecorationMaskRendering
         }
     }
 
-    [Test, Explicit("Requires desktop OpenGL.")]
-    public void DecorationsShareTheLayerGrabAndDrawTextAboveSpritesAtEqualDepth()
+    [TestCase(false), TestCase(true), Explicit("Requires desktop OpenGL.")]
+    public void ScreenBlendPreservesEarlierSpritesAndTextDrawsAboveSpritesAtEqualDepth(bool multisampled)
     {
         bool checkMainThread = GLFWProvider.CheckForMainThread;
         GLFWProvider.CheckForMainThread = false;
@@ -452,6 +452,7 @@ public sealed class TestDecorationMaskRendering
             window.MakeCurrent();
             GL.Viewport(0, 0, 64, 64);
             GL.Disable(EnableCap.Dither);
+            using var target = multisampled ? new MultisampledColorTarget() : null;
             var camera = new Camera2D { ViewportWidth = 64, ViewportHeight = 64, Zoom = 1 };
             using var renderer = new ImageDecorationRenderer();
             var timeline = new ImageDecorationTimeline();
@@ -474,18 +475,42 @@ public sealed class TestDecorationMaskRendering
 
             foreach (int background in new[] { 32, 64 })
             {
+                if (target is not null)
+                    GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, target.Framebuffer);
                 GL.ClearColor(background / 255f, 0, 0, 1);
                 GL.Clear(ClearBufferMask.ColorBufferBit);
                 renderer.Prepare(timeline, 0, camera, 100, 1, static (_, _) => default, static _ => default);
-                Assert.That(renderer.Draw(timeline, background: false, camera), Is.EqualTo(4));
+                int callerSampler = GL.GenSampler();
+                GL.BindSampler(1, callerSampler);
+                try
+                {
+                    Assert.That(renderer.Draw(timeline, background: false, camera), Is.EqualTo(4));
+                    GL.ActiveTexture(TextureUnit.Texture1);
+                    Assert.That(GL.GetInteger(GetPName.SamplerBinding), Is.EqualTo(callerSampler));
+                }
+                finally
+                {
+                    GL.BindSampler(1, 0);
+                    GL.ActiveTexture(TextureUnit.Texture0);
+                    GL.DeleteSampler(callerSampler);
+                }
+                if (target is not null)
+                {
+                    Assert.That(GL.GetInteger(GetPName.DrawFramebufferBinding), Is.EqualTo(target.Framebuffer));
+                    Assert.That(GL.GetInteger(GetPName.ReadFramebufferBinding), Is.Zero);
+                    GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
+                    GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, target.Framebuffer);
+                    GL.BlitFramebuffer(0, 0, 64, 64, 0, 0, 64, 64, ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+                    GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, 0);
+                }
                 Assert.Multiple(() =>
                 {
                     Assert.That(Pixel(5, 32), Is.EqualTo(220));
-                    Assert.That(Pixel(16, 32), Is.EqualTo(background));
+                    Assert.That(Pixel(16, 32), Is.EqualTo(220), "Opaque black Screen leaves the earlier sprite visible.");
                     Assert.That(Pixel(24, 32), Is.EqualTo(155), "The earlier text is in front.");
                     Assert.That(Pixel(19, 32), Is.EqualTo(245), "The later text shows around the edge.");
-                    Assert.That(Pixel(32, 32), Is.EqualTo(background));
-                    Assert.That(Pixel(48, 32), Is.EqualTo((background + 220) / 2).Within(1));
+                    Assert.That(Pixel(32, 32), Is.EqualTo(220));
+                    Assert.That(Pixel(48, 32), Is.EqualTo(220), "Partially transparent black Screen also leaves the earlier sprite visible.");
                     Assert.That(GL.GetError(), Is.EqualTo(ErrorCode.NoError));
                 });
             }
@@ -496,6 +521,29 @@ public sealed class TestDecorationMaskRendering
         finally
         {
             GLFWProvider.CheckForMainThread = checkMainThread;
+        }
+    }
+
+    private sealed class MultisampledColorTarget : IDisposable
+    {
+        public int Framebuffer { get; } = GL.GenFramebuffer();
+        private readonly int _color = GL.GenRenderbuffer();
+
+        public MultisampledColorTarget()
+        {
+            GL.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _color);
+            GL.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, 4, RenderbufferStorage.Rgba8, 64, 64);
+            GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, Framebuffer);
+            GL.FramebufferRenderbuffer(FramebufferTarget.DrawFramebuffer, FramebufferAttachment.ColorAttachment0,
+                RenderbufferTarget.Renderbuffer, _color);
+            Assert.That(GL.CheckFramebufferStatus(FramebufferTarget.DrawFramebuffer), Is.EqualTo(FramebufferErrorCode.FramebufferComplete));
+            GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, 0);
+        }
+
+        public void Dispose()
+        {
+            GL.DeleteFramebuffer(Framebuffer);
+            GL.DeleteRenderbuffer(_color);
         }
     }
 
@@ -520,10 +568,14 @@ public sealed class TestDecorationMaskRendering
             var pixels = new byte[16 * 16 * 4];
             Array.Fill(pixels, byte.MaxValue);
             timeline.Images.Add("solid", new(16, 16, pixels));
+            byte[] translucent = (byte[])pixels.Clone();
+            for (int i = 3; i < translucent.Length; i += 4)
+                translucent[i] = 64;
+            timeline.Images.Add("translucent-mask", new(16, 16, translucent));
             var basis = new ImageDecorationTimeline.Pose("solid", Vector2.Zero, Vector2.Zero,
                 Vector2.One, Vector2.One, Vector2.Zero, Vector2.Zero, Vector4.One,
                 0, 1, -1000, true, false, "Camera");
-            Add(basis with { Position = new(-5, 0), Opacity = 0, Masking = DecorationMasking.Mask,
+            Add(basis with { Image = "translucent-mask", Position = new(-5, 0), Opacity = 0, Masking = DecorationMasking.Mask,
                 MaskRange = new(true, -1000, -1000) });
             Add(basis with { Position = new(5, 0), Masking = DecorationMasking.Mask,
                 MaskingTarget = "receiver", MaskRange = new(true, -1000, -1000) });

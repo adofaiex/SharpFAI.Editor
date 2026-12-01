@@ -13,6 +13,40 @@ public sealed class TestPlaybackAudioSync
     private const int Frames = SampleRate * 8;
     private const BindingFlags PrivateInstance = BindingFlags.NonPublic | BindingFlags.Instance;
 
+    [Test, Explicit("Requires a Windows default audio output and OpenAL Soft.")]
+    public void ReopeningWindowsOutputPreservesTheContextAndAudioSources()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("Windows audio endpoint required.");
+            return;
+        }
+        if (!WindowsAudioEndpoint.TryGetDefault(out string? endpoint) || endpoint is null)
+            Assert.Ignore("No default Windows multimedia endpoint.");
+        try
+        {
+            Assert.That(PlaybackAudio.Initialize(), Is.True);
+            var context = ALC.GetCurrentContext();
+            using var clip = new AudioClip();
+            Assert.That(clip.LoadDecoded(new DecodedAudio
+                { Pcm = new byte[Frames * sizeof(short)], Channels = 1, SampleRate = SampleRate }), Is.True);
+            int source = (int)typeof(AudioClip).GetField("_source", PrivateInstance)!.GetValue(clip)!;
+
+            Assert.That(PlaybackAudio.ReopenDefaultOutput(), Is.True);
+            Assert.That(ALC.GetCurrentContext(), Is.EqualTo(context));
+            Assert.That(AL.IsSource(source), Is.True);
+            clip.PreparePlayback(2);
+            Assert.That(clip.BufferForStart(), Is.True);
+            AudioClip.PlayPrepared(clip, null);
+            Assert.That(clip.IsOutputPlaying, Is.True);
+            Assert.That(clip.Position, Is.GreaterThanOrEqualTo(2));
+        }
+        finally
+        {
+            AudioEngine.Shutdown();
+        }
+    }
+
     [Test]
     [Explicit("Requires an OpenAL output device. ALSOFT_DRIVERS=null works for unattended tests.")]
     public void EditorMetronomeStartsOnTheMixedClockEvenWithoutMusicOrHitsounds()

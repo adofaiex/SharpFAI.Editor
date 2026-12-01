@@ -33,6 +33,22 @@ public sealed class TestGeneratedFilters
     }
 
     [Test]
+    public void SuperComputerGeneratesAndBindsBothCenterCoordinates()
+    {
+        if (GeneratedFilterRegistry.Coverage.Length == 0)
+            Assert.Ignore("Build with ADOFAI assemblies to exercise generated filters.");
+        const string component = "CameraFilterPack_AAA_SuperComputer";
+        var backend = new RecordingBackend();
+        using var filter = GeneratedFilterRegistry.Factories[component](backend);
+        filter.SetParameter("center", new(.25f, -.5f, 0, 0));
+        filter.Render(new Target(128, 96), new Target(128, 96));
+
+        Assert.That(backend.Resources, Is.EqualTo(new[] { "CameraFilterPack/AAA_Super_Computer" }));
+        Assert.That(backend.Floats["_PositionX"], Is.EqualTo(.25f));
+        Assert.That(backend.Floats["_PositionY"], Is.EqualTo(-.5f));
+    }
+
+    [Test]
     public void HsvBindsItsShaderAndPassesTheColorControlsToIt()
     {
         if (GeneratedFilterRegistry.Coverage.Length == 0)
@@ -602,6 +618,24 @@ public sealed class TestGeneratedFilters
         Assert.That(filters.Evaluate(backend, 2.5).Select(entry => entry.Name), Is.EqualTo(new[] { second }));
         Assert.That(filters.Evaluate(backend, 3.5).Select(entry => entry.Name), Is.EqualTo(new[] { first, second }));
         Assert.That(filters.Evaluate(backend, .5).Select(entry => entry.Name), Is.EqualTo(new[] { first }));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void AdvancedSigmoidUsesTheExistingMainCameraSlot(bool background)
+    {
+        const string dynamic = "CameraFilterPack_Blur_Movie";
+        const string sigmoid = "CameraFilterPack_Edge_Sigmoid";
+        const string edge = "CameraFilterPackLegacy_Edge_BlackLine";
+        if (!GeneratedFilterRegistry.Factories.ContainsKey(sigmoid))
+            Assert.Ignore("Requires generated Edge_Sigmoid filter.");
+
+        ScheduledEvent<CameraFilterEvent> Enable(string name) => new(
+            new CameraFilterEvent { EventType = EventType.SetFilterAdvanced, Filter = name, FilterEnabled = true },
+            0, new TrackTiming(0, 0, EventEnums.Ease.Linear));
+        using var timeline = new FilterTimeline([Enable(dynamic), Enable(edge), Enable(sigmoid)], false, background);
+        var passes = timeline.Evaluate(new RecordingBackend(), 0).Select(entry => entry.Name);
+        Assert.That(passes, Is.EqualTo(background ? new[] { dynamic, edge, sigmoid } : new[] { sigmoid, edge, dynamic }));
     }
 
     [Test]

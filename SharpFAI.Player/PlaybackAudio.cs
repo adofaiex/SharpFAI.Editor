@@ -12,9 +12,21 @@ internal static class PlaybackAudio
     internal const string ProbeArgument = "--probe-audio";
     private const string DriversVariable = "ALSOFT_DRIVERS";
     private const int ProbeTimeoutMs = 3000;
+    private const int EndpointCheckIntervalMs = 1000;
+    private const AlcGetInteger ConnectedAttribute = (AlcGetInteger)0x313; // ALC_CONNECTED
     private static Assembly? _entryPoint;
     private static bool? _deviceAvailable;
     private static bool _disabled;
+    private static string? _openedEndpoint;
+    private static bool _endpointKnown;
+    private static long _nextEndpointCheck;
+    private static bool _outputConnected = true;
+    private static ALDevice _device;
+    private static ReopenDevice? _reopen;
+    private static bool _canCheckConnection;
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate byte ReopenDevice(IntPtr device, IntPtr name, IntPtr attributes);
 
     internal static void Configure(Assembly entryPoint, bool disabled = false)
     {
@@ -27,9 +39,82 @@ internal static class PlaybackAudio
         if (_disabled) return false;
         if (AudioEngine.IsInitialized) return true;
 
-        if (_entryPoint is { } entryPoint && OperatingSystem.IsWindows() && _deviceAvailable is null)
-            _deviceAvailable = SelectWindowsBackend(entryPoint);
-        return _deviceAvailable != false && AudioEngine.Initialize();
+        if (OperatingSystem.IsWindows())
+        {
+            // Sample before opening so a change during startup is picked up on the next poll.
+            _endpointKnown = WindowsAudioEndpoint.TryGetDefault(out _openedEndpoint);
+            if (_endpointKnown && _openedEndpoint is null && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(DriversVariable)))
+                return false;
+            if (_entryPoint is { } entryPoint && _deviceAvailable is null)
+                _deviceAvailable = SelectWindowsBackend(entryPoint);
+        }
+        if (_deviceAvailable == false || !AudioEngine.Initialize()) return false;
+
+        if (OperatingSystem.IsWindows())
+        {
+            _device = ALC.GetContextsDevice(ALC.GetCurrentContext());
+            IntPtr reopen = ALC.GetProcAddress(_device, "alcReopenDeviceSOFT");
+            _reopen = reopen == IntPtr.Zero ? null : Marshal.GetDelegateForFunctionPointer<ReopenDevice>(reopen);
+            _canCheckConnection = ALC.IsExtensionPresent(_device, "ALC_EXT_disconnect");
+            _nextEndpointCheck = 0;
+            _outputConnected = true;
+        }
+        return true;
+    }
+
+    // Called from the OpenAL owner thread. Reopening keeps the context, sources and buffers alive.
+    internal static (bool Connected, bool Reopened) UpdateOutput()
+    {
+        if (_disabled || !OperatingSystem.IsWindows() || _reopen is null || !AudioEngine.IsInitialized)
+            return (true, false);
+        long now = Environment.TickCount64;
+        if (now < _nextEndpointCheck) return (_outputConnected, false);
+        _nextEndpointCheck = now + EndpointCheckIntervalMs;
+        _outputConnected = IsOutputConnected();
+        bool known = WindowsAudioEndpoint.TryGetDefault(out string? endpoint);
+        if (known && endpoint is null)
+        {
+            _outputConnected = false;
+            _endpointKnown = false;
+            return (false, false);
+        }
+        bool changed = known && (!_endpointKnown || endpoint != _openedEndpoint);
+        if (_outputConnected && !changed) return (true, false);
+
+        bool reopened = ReopenDefaultOutput();
+        if (reopened && known)
+        {
+            _openedEndpoint = endpoint;
+            _endpointKnown = true;
+        }
+        return (_outputConnected, reopened);
+    }
+
+    internal static bool ReopenDefaultOutput()
+    {
+        if (_reopen is null || !AudioEngine.IsInitialized) return false;
+        bool reopened = _reopen(_device.Handle, IntPtr.Zero, IntPtr.Zero) != 0;
+        if (!reopened) ALC.GetError(_device);
+        _outputConnected = IsOutputConnected();
+        return reopened && _outputConnected;
+    }
+
+    private static bool IsOutputConnected() => !_canCheckConnection ||
+        ALC.GetInteger(_device, ConnectedAttribute) != 0;
+
+    internal static bool DefaultOutputReturned()
+    {
+        if (_disabled || !OperatingSystem.IsWindows() || AudioEngine.IsInitialized)
+            return false;
+        long now = Environment.TickCount64;
+        if (now < _nextEndpointCheck) return false;
+        _nextEndpointCheck = now + EndpointCheckIntervalMs;
+        if (!WindowsAudioEndpoint.TryGetDefault(out string? endpoint)) return false;
+        bool available = endpoint is not null && (!_endpointKnown || endpoint != _openedEndpoint);
+        _openedEndpoint = endpoint;
+        _endpointKnown = true;
+        if (available) _deviceAvailable = null;
+        return available;
     }
 
     internal static int RunProbe()

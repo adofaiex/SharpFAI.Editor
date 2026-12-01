@@ -42,6 +42,7 @@ public sealed unsafe partial class LevelRenderer : IDisposable
     private BackdropTimeline? _backdrop;
     private BackdropTimeline.ImageState? _uploadedBackdrop;
     private SceneColorHistory? _colorHistory;
+    private SceneColorHistory? _heldCameraFrame;
     public double PlaybackRate => _pitch;
 
     // Frame-time ring buffer; no per-frame allocations
@@ -346,7 +347,7 @@ public sealed unsafe partial class LevelRenderer : IDisposable
         public Filters.FilterTimeline? BackgroundFilterTimeline { get; init; }
         public SceneEffectTimeline? SceneEffects { get; init; }
         public ImageDecorationTimeline? Decorations { get; init; }
-        public required int DecorationTexturePercent { get; init; }
+        public required (int Percent, int MaxSize) DecorationTextureSizing { get; init; }
         public required ManualTrack ManualTrack { get; init; }
         public string? MusicPath { get; init; }
         public DecodedAudio? Music { get; init; }

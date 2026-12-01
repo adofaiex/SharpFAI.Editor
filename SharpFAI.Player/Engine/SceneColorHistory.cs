@@ -11,12 +11,12 @@ internal sealed class SceneColorHistory : IDisposable
     private bool _valid;
     private double _time;
 
-    public void Restore(double time)
+    public bool Restore(double time, double earliestCapture = double.NegativeInfinity)
     {
-        if (!_valid || time < _time)
+        if (!_valid || time < _time || _time < earliestCapture)
         {
             Reset();
-            return;
+            return false;
         }
 
         Span<int> viewport = stackalloc int[4];
@@ -24,9 +24,10 @@ internal sealed class SceneColorHistory : IDisposable
         if (viewport[2] != _width || viewport[3] != _height)
         {
             Reset();
-            return;
+            return false;
         }
         Copy(viewport, restore: true);
+        return true;
     }
 
     public void Capture(double time)

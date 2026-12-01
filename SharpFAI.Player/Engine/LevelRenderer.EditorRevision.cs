@@ -106,11 +106,12 @@ public sealed unsafe partial class LevelRenderer
             "RepeatEvents" or "SetConditionalEvents" => EditorLayers.Track | TimedLayers,
             "MoveCamera" => EditorLayers.Camera,
             "SetFilter" or "SetFilterAdvanced" => EditorLayers.Filter,
-            "ScreenTile" or "ScreenScroll" or "ScalePlanets" or "SetPlanetRotation" or "Bloom" or "ShakeScreen" => EditorLayers.Scene,
+            "ScreenTile" or "ScreenScroll" or "ScalePlanets" or "SetPlanetRotation" or "Bloom" or "ShakeScreen" or "SetFrameRate" => EditorLayers.Scene,
             "Flash" or "HallOfMirrors" or "CustomBackground" => EditorLayers.Backdrop,
             "AddDecoration" or "AddText" or "AddObject" or "AddParticle" or "MoveDecorations" or "SetText" or "SetObject" or
             "SetParticle" or "EmitParticle" => EditorLayers.Decoration,
-            "ScaleMargin" or "AutoPlayTiles" or "Multitap" or "Checkpoint" => EditorLayers.Manual,
+            "Checkpoint" => EditorLayers.Manual | EditorLayers.Track,
+            "ScaleMargin" or "AutoPlayTiles" or "Multitap" => EditorLayers.Manual,
             _ => EditorLayers.None,
         };
     }
@@ -207,7 +208,7 @@ public sealed unsafe partial class LevelRenderer
         var runtime = _trackRuntime!;
         var visibility = _visibleFloorIndex;
         var oldDecorations = _imageDecorations;
-        int texturePercent = _loadedDecorationTexturePercent;
+        var (texturePercent, textureMaxSize) = _loadedDecorationTextureSizing;
         var oldBackdrop = _backdrop;
         string path = LevelPath!;
         string? directory = Path.GetDirectoryName(path);
@@ -338,7 +339,7 @@ public sealed unsafe partial class LevelRenderer
                     update.ModEffects = CompileModEffects(model, timeline.EntryTimes, timeline.FloorBpms, prepared, token);
                 }
                 if (Has(EditorLayers.Track))
-                    update.Track = BuildEditorTrack(model, settings, events, nextFloors, timeline, directory, textureCapacity, token);
+                    update.Track = BuildEditorTrack(model, settings, events, nextFloors, timeline, coreEvents!, directory, textureCapacity, token);
                 else if (Has(EditorLayers.Timing | EditorLayers.Rate))
                 {
                     update.Runtime = new RuntimeTrackTimeline(events, floors, runtime.Baseline,
@@ -363,7 +364,8 @@ public sealed unsafe partial class LevelRenderer
                 if (Has(EditorLayers.Decoration))
                     update.Decoration = ImageDecorationTimeline.Build(events, nextFloors, timeline.EntryTimes, timeline.FloorBpms,
                         directory, update.Warnings, token, UsesLegacyMasks(settingsJson), Floor.length * 2f * settings.TileLength,
-                        editable: true, cachedImages: oldDecorations?.Images, texturePercent: texturePercent);
+                        editable: true, cachedImages: oldDecorations?.Images, texturePercent: texturePercent,
+                        textureMaxSize: textureMaxSize);
                 if (Has(EditorLayers.Backdrop))
                     update.Backdrop = BackdropTimeline.Build(settings, events, nextFloors, timeline.EntryTimes, timeline.FloorBpms,
                         directory, update.Warnings, oldBackdrop?.Images, oldBackdrop?.Video, token);
@@ -396,9 +398,9 @@ public sealed unsafe partial class LevelRenderer
     }
 
     private static EditorTrackUpdate BuildEditorTrack(Level model, LevelPlaybackSettings settings, PlaybackEvent[] events,
-        List<Floor> floors, PlaybackTimeline timeline, string? directory, int textureCapacity, CancellationToken token)
+        List<Floor> floors, PlaybackTimeline timeline, FloorCoreEvents coreEvents, string? directory, int textureCapacity, CancellationToken token)
     {
-        var (remainders, states, runtimeStates) = PlacePlaybackFloors(model, settings, events, floors, timeline, token);
+        var (remainders, states, runtimeStates) = PlacePlaybackFloors(model, settings, events, floors, timeline, coreEvents, token);
         var runtime = new RuntimeTrackTimeline(events, floors, runtimeStates, timeline.EntryTimes, timeline.Pitch, timeline.FloorBpms);
         var (materials, visibility, geometry, guides) = BuildTrackGeometry(floors, states, runtime, timeline, settings, directory, textureCapacity, token);
         return new(floors, remainders, states, runtime, materials, visibility, geometry, guides);
@@ -582,6 +584,7 @@ public sealed unsafe partial class LevelRenderer
         {
             _lastFilterTime = double.NaN;
             _colorHistory?.Reset();
+            _heldCameraFrame?.Reset();
             if (Has(EditorLayers.Timing | EditorLayers.Track | EditorLayers.Camera)) _cameraSnap = true;
             ApplyTimeline(previewCameraEvents: !_cameraFree,
                 automaticConditions: rebindTriggers && (_isPlaying || _playTime > 0));

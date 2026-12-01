@@ -42,14 +42,17 @@ internal static class CameraPassOrder
         "CameraFilterPackLegacy_Blur_Focus",
         "CameraFilterPackLegacy_Sharpen_Sharpen",
         "CameraFilterPackLegacy_Color_Contrast",
+        "CameraFilterPack_Edge_Sigmoid",
         "CameraFilterPackLegacy_Edge_BlackLine",
-        "CameraFilterPackLegacy_Pixel_Pixelisation_OilPaint",
+        "CameraFilterPackLegacy_Pixelisation_OilPaint",
         "CameraFilterPackLegacy_AAA_WaterDrop",
         "CameraFilterPackLegacy_Light_Water2",
         "CameraFilterPackLegacy_FX_superDot",
         "CameraFilterPackLegacy_Blur_GaussianBlur",
         "FallingPetals",
     }.Select((name, index) => (name, index)).ToDictionary(entry => entry.name, entry => entry.index, StringComparer.Ordinal);
+
+    public static bool Contains(string name) => PrefabOrder.ContainsKey(name);
 
     public static int Legacy(string name, int fallback) =>
         PrefabOrder.TryGetValue(name, out int index) ? index : PrefabOrder.Count + fallback;

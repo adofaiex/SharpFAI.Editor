@@ -231,9 +231,12 @@ internal static unsafe class OfficialFloorMeshBaker
                     textures[1] = perlin;
                     string? custom = style.Sprite ? null : ResolveTexture(material.TextureName, levelDirectory, cache.TexturePaths);
                     textures[2] = custom is not null ? new FloorTexture(custom, Wrap: FloorTextureWrap.Repeat, External: true) : tile;
-                    textures[3] = iconTextures?.Icon ?? FloorIconTextures.Resolve(floor, material);
                     FloorIcon? icon = material.HideIcon ? null : material.Icon ?? floor.icon;
-                    textures[4] = iconTextures?.Outline ??
+                    var resolvedIconTextures = iconTextures ?? (material.ReverseIcon &&
+                        icon is FloorIcon.HoldArrowShort or FloorIcon.HoldArrowLong
+                            ? FloorIconTextures.HoldRelease(icon == FloorIcon.HoldArrowLong) : null);
+                    textures[3] = resolvedIconTextures?.Icon ?? FloorIconTextures.Resolve(floor, material);
+                    textures[4] = resolvedIconTextures?.Outline ??
                         FloorIconTextures.ResolveOutline(textures[3], icon, levelDirectory, cache.OutlineTextures);
                     batches.AddFloor(textures, slots, stream?.IndexCount ?? mesh.IndexCount);
                     baked[variant] = new FloorVariant(material, result.Collider, batches.Batches.Count, template.Radius);
@@ -243,8 +246,8 @@ internal static unsafe class OfficialFloorMeshBaker
                     Vector4 styleData = new(style.ShadowTune, style.Sprite ? 1f : 0f, material.IconOutline ? 1f : 0f, marker);
                     float tileScale = custom is null || Math.Abs(material.TextureScale) < 1e-6f
                         ? style.TileScale : material.TextureScale;
-                    float iconAngle = floor.iconAngle + (material.ReverseIcon ? MathF.PI : 0f);
-                    Vector4 iconData = new(iconAngle, variant, floor.iconFlipped ? 1f : 0f, tileScale);
+                    float iconAngle = icon == FloorIcon.Swirl ? floor.iconAngle : 0f;
+                    Vector4 iconData = new(iconAngle, variant, icon == FloorIcon.Swirl && floor.iconFlipped ? 1f : 0f, tileScale);
                     Vector4 offset = new(floor.textureOffsetX, floor.textureOffsetY, floor.textureRotation, slots[4]);
                     Vector4 shadow = material.ShadowColor ?? style.ShadowColor;
 

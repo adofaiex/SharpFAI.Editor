@@ -66,14 +66,19 @@ public sealed unsafe partial class LevelRenderer
         SetAudioData(result.MusicPath, result.Music, result.Hitsound);
         UpdateHitsoundPresetWarning();
 
+        OpenAudioOutput();
+    }
+
+    private void OpenAudioOutput()
+    {
         _audioBackendReady = EnableAudioOutput && !_settings.SkipAudio && PlaybackAudio.Initialize();
         if (_audioBackendReady)
         {
             _music = new AudioClip { Name = "Music", Volume = PlaybackMusicGain };
             _hitsound = new AudioClip { Name = "Hitsound", Volume = _hitsoundVolume * _hitsoundOutputGain };
-            if (result.Music is { } music)
+            if (_audioMusic is { } music)
                 _music.LoadDecoded(music, _pitch);
-            if (result.Hitsound is { } hitsound)
+            if (_audioHitsound is { } hitsound)
                 _hitsound.LoadDecoded(hitsound);
         }
 
@@ -233,6 +238,26 @@ public sealed unsafe partial class LevelRenderer
     private bool SyncAudio()
     {
         if (WaitingForSeekFrame) return false;
+        if (EnableAudioOutput && !_settings.SkipAudio)
+        {
+            if (!_audioBackendReady && _level is not null &&
+                (AudioEngine.IsInitialized || PlaybackAudio.DefaultOutputReturned()))
+                OpenAudioOutput();
+
+            if (_audioBackendReady)
+            {
+                var (connected, reopened) = PlaybackAudio.UpdateOutput();
+                if (reopened)
+                {
+                    _music?.Pause();
+                    _hitsound?.Pause();
+                    StopModAudio();
+                    ClearNativeAudioBuffering();
+                    _audioNeedsResync = true;
+                }
+                if (!connected) return true;
+            }
+        }
         bool? mixedAudioReady = SyncModAudio();
         if (mixedAudioReady.HasValue || !_audioAvailable || _progressScrubbing)
         {

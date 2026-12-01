@@ -57,7 +57,8 @@ internal readonly record struct TrackAnimationWindow(
 
     public float ScatterProgress(double time) => MathF.Sin(Progress(time, DisappearStart, Duration) * MathF.PI * 0.5f);
 
-    public void Apply(double time, bool hidePassed, double opacityStart, ref FloorRenderTransform transform, ref float opacity)
+    public void Apply(double time, bool hidePassed, double opacityStart, float opacityTarget,
+        ref FloorRenderTransform transform, ref float opacity)
     {
         if (hidePassed && time >= NextEntry)
         {
@@ -65,10 +66,12 @@ internal readonly record struct TrackAnimationWindow(
             return;
         }
 
-        if (FadeReplacesOpacity(opacityStart))
+        if (FadeReplacesOpacity(opacityStart) && (time >= AppearStart || double.IsNegativeInfinity(opacityStart)))
         {
-            // FloorSetup sets the opacity to zero, then the appear effect tweens it to one.
-            opacity = Progress(time, AppearStart, AppearDuration);
+            // FloorSetup starts hidden. A preceding MoveTrack opacity tween can reveal the
+            // floor early, and the appear effect completes that tween before taking over.
+            float appearProgress = Progress(time, AppearStart, AppearDuration);
+            opacity = opacityTarget + (1f - opacityTarget) * appearProgress;
         }
         else if (Appear is not (TrackAnimation.None or TrackAnimation.Fade) && time < AppearStart + AppearDuration)
         {
