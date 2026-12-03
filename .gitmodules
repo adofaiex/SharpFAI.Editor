@@ -1,6 +1,6 @@
 [submodule "Thrust"]
-	path = Thrust
+	path = src/Thrust
 	url = https://github.com/StArraySharp/Thrust.git
 [submodule "SharpFAI"]
-	path = SharpFAI
+	path = src/SharpFAI
 	url = https://github.com/adofaiex/SharpFAI.git

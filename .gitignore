@@ -32,8 +32,7 @@ TestResults/
 /GameFiles/*
 !/GameFiles/README.md
 /testlevels/
-/tools/*
-!/tools/AdofaiGpuCapture/
+/tools
 /tmp-compare/
 /snapshot.ps1
 /release-atl.ps1

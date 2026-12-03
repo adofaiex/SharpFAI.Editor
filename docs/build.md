@@ -16,6 +16,14 @@ cd SharpFAI.Editor
 
 如果已经克隆，可在仓库根目录执行 `git submodule update --init --recursive` 补齐子模块。
 
+| 位置 | 内容 |
+| --- | --- |
+| `src/SharpFAI/`、`src/Thrust/` | Git 子模块根目录 |
+| `src/` | `SharpFAI.Editor`、`SharpFAI.Player`、`SharpFAI.SourceGenerator` 和 `SharpFAI.ModApi` 项目 |
+| `src/mods/` | `SharpFAI.Mcp`、`SharpFAI.WebMirror` 和 `SharpFAI.RainbowUi` |
+| `tests/` | `SharpFAI.Editor.Tests` 和 `SharpFAI.Player.Tests` |
+| 仓库根目录 | `SharpFAI.Editor.slnx`、独立脚本，以及 `build/`、`examples/`、`GameFiles/` 和 `tools/` |
+
 ## 2. 准备原版滤镜资源
 
 构建基础编辑器和播放器可跳过此步。要启用从 ADOFAI 导入的滤镜和教程背景平铺贴图，在仓库根目录运行下列命令，选择游戏安装目录或它的 `*_Data` 目录。
@@ -53,13 +61,13 @@ dotnet run --project .\build\PrepareGameAssets -c Release -- --import-zip "D:\Ar
 
 ```powershell
 dotnet build .\SharpFAI.Editor.slnx -c Release
-dotnet run --project .\SharpFAI.Editor -c Release --no-build
+dotnet run --project .\src\SharpFAI.Editor -c Release --no-build
 ```
 
 同一个编辑器程序可以用 `--player` 启动播放器模式。
 
 ```powershell
-dotnet run --project .\SharpFAI.Editor -c Release --no-build -- --player --open "D:\Charts\example.adofai"
+dotnet run --project .\src\SharpFAI.Editor -c Release --no-build -- --player --open "D:\Charts\example.adofai"
 ```
 
 Windows 发布包可在可执行文件名后加 `--player` 启动播放器。`--player --help` 会列出截图、视频导出和参数覆盖选项。
@@ -67,13 +75,13 @@ Windows 发布包可在可执行文件名后加 `--player` 启动播放器。`--
 普通播放器可用 `--time` 定位到歌曲文件的秒数并暂停，使用 `--original-trail` 仅为本次启动启用原版拖尾。此命令不执行截图或离线渲染。
 
 ```powershell
-dotnet run --project .\SharpFAI.Editor -c Release --no-build -- --player --open "D:\Charts\example.adofai" --time 30 --original-trail
+dotnet run --project .\src\SharpFAI.Editor -c Release --no-build -- --player --open "D:\Charts\example.adofai" --time 30 --original-trail
 ```
 
 批量截图使用 `--shots` 输出目录和 `--times` 逗号分隔的歌曲秒数。每个位置先通过普通播放器预滚（默认 2 秒，可用 `--preroll` 修改），截取不含界面的当前帧，写入实际时间和砖块信息的 `manifest.json` 后自动退出；不调用视频导出或离线时间定位。`--size` 指定截图分辨率。
 
 ```powershell
-dotnet run --project .\SharpFAI.Editor -c Release --no-build -- --player --open "D:\Charts\example.adofai" --shots ".\comparison" --times 30,60,90 --original-trail --size 1920x1080
+dotnet run --project .\src\SharpFAI.Editor -c Release --no-build -- --player --open "D:\Charts\example.adofai" --shots ".\comparison" --times 30,60,90 --original-trail --size 1920x1080
 ```
 
 ## 4. 测试和打包
@@ -82,9 +90,9 @@ dotnet run --project .\SharpFAI.Editor -c Release --no-build -- --player --open 
 dotnet test .\SharpFAI.Editor.slnx -c Release
 ```
 
-需要桌面 OpenGL 的集成测试可单独选择运行。涉及 MP4 编码的测试还需要 FFmpeg。
+`tests/SharpFAI.Editor.Tests/` 和 `tests/SharpFAI.Player.Tests/` 是主测试项目。Mod 相关测试保留对通用宿主和 API 行为的覆盖，不引用或测试具体 Mod。需要桌面 OpenGL 的集成测试可单独选择运行；涉及 MP4 编码的测试还需要 FFmpeg。
 
-在仓库根目录用 PowerShell 7 生成自包含单文件。默认打包 Windows、Linux 和 macOS。
+在仓库根目录用 PowerShell 7 运行 `publish.ps1`。默认打包 Windows、Linux 和 macOS 的自包含单文件，并构建三个 Mod，在 `publish/Mods/` 为每个 Mod 输出 `.sharpfaimod` 安装包和解压后的运行目录。
 
 | 文件 | 说明 |
 | --- | --- |
@@ -94,7 +102,8 @@ dotnet test .\SharpFAI.Editor.slnx -c Release
 | `publish/SharpFAI.Editor-osx-arm64-<版本>` | macOS arm64 |
 | `publish/Mods/SharpFAI.Mcp/` | MCP Mod 运行目录 |
 | `publish/Mods/SharpFAI.WebMirror/` | Web 镜像 Mod 运行目录 |
-| `publish/SharpFAI.Editor-MultiPlatforms-<版本>.zip` | 所选平台的可执行文件、字体许可证和 `Mods/` 下的两个 Mod |
+| `publish/Mods/SharpFAI.RainbowUi/` | 彩虹 UI Mod 运行目录 |
+| `publish/SharpFAI.Editor-MultiPlatforms-<版本>.zip` | 所选平台的可执行文件、字体许可证和 `Mods/` 下的三个解压版 Mod |
 
 ```powershell
 pwsh -NoProfile -File .\publish.ps1
@@ -112,14 +121,14 @@ pwsh -NoProfile -File .\publish.ps1 -Runtime linux-x64,osx-arm64
 
 | 开关 | 作用 |
 | --- | --- |
-| `-SkipZip` | 跳过 MultiPlatforms ZIP，只产出可执行文件。适合本地反复调试 |
+| `-SkipZip` | 跳过 MultiPlatforms ZIP，仍输出可执行文件和 Mod。适合本地反复调试 |
 | `-FastZip` | ZIP 使用最快压缩级别，构建更快，下载包大约大 10% |
 | `-Parallel` | 多个平台同时发布。更快，但共享 NuGet 资产状态；仓库里有其他构建在跑时不要用 |
 | `-NoSingleFileCompression` | 关闭单文件压缩。单平台串行时更快，但体积增大约 50%，并行时实测反而更慢 |
 
 本机 8 核实测：四个平台 + ZIP 约 **100 秒**（改动前约 4–5 分钟）；`-Runtime win-x64 -SkipZip` 热缓存约 **27 秒**。
 
-维护者可使用本地 `release.ps1` 发布。先提交并推送对应版本的源码。脚本从 Git 凭据助手读取 GitHub 登录凭据，从本地脚本配置读取 ATL 登录信息。它调用一次 `publish.ps1`，将各平台可执行文件和两个 Mod 包上传到 GitHub Releases，将 MultiPlatforms ZIP 上传到 ATL。需要预览操作时加 `-WhatIf`。
+维护者可在仓库根目录使用未纳入版本控制的本地 `release.ps1`。先提交并推送对应版本的源码。脚本从 Git 凭据助手读取 GitHub 登录凭据，从本地脚本配置读取 ATL 登录信息。已核对的本地版本调用一次 `publish.ps1`，但 GitHub Releases 的独立附件清单只列了各平台可执行文件、MCP 和 Web 镜像，不包含彩虹 UI。它还用同一清单严格校验 MultiPlatforms ZIP，再上传到 ATL；使用三 Mod 的新 ZIP 前，需核对并调整本地脚本的校验清单。打包产物不等于自动上传的附件。需要预览操作时加 `-WhatIf`。
 
 ```powershell
 pwsh -NoProfile -File .\release.ps1 -Tag stable -Changelog "中文更新说明"

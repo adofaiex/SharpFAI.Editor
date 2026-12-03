@@ -6,7 +6,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../SharpFAI.ModApi/SharpFAI.ModApi.csproj" Private="false" />
+    <ProjectReference Include="../../src/SharpFAI.ModApi/SharpFAI.ModApi.csproj" Private="false" />
     <ProjectReference Include="../SharpFAI.ModExamples.Shared/SharpFAI.ModExamples.Shared.csproj" />
   </ItemGroup>
   <Target Name="BuildModPackages" AfterTargets="Build">

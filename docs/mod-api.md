@@ -115,12 +115,13 @@ if (audio != null)
 | `UiButton` | 按钮，可禁用；动作不带值 |
 | `UiToggle` | 复选框；动作值为 JSON 布尔值 |
 | `UiNumber` | 带范围的滑块；动作值为 JSON 数字 |
+| `UiTextInput` | 单行文本输入，最多 4095 个 UTF-8 字节；编辑时提交 JSON 字符串 |
 | `UiChoice` | 下拉选项；动作值为从 0 开始的索引 |
 | `UiProgress` | `0–1` 进度 |
 | `UiGroup` | 可折叠的子控件组 |
 | `UiTable` | 字符串表格，支持 1–64 列 |
 
-相关签名见 [ModApi.cs](../SharpFAI.ModApi/ModApi.cs)。
+相关签名见 [ModApi.cs](../src/SharpFAI.ModApi/ModApi.cs)。
 
 ## 读取谱面、编辑和播放
 
@@ -198,6 +199,12 @@ vec4 modEffect(vec2 uv, vec4 color) {
 
 `IOverlayRegistry.Register(descriptor, sample)` 返回交互式文字叠加。`OverlayText.NormalizedPosition` 的范围按视图归一化，`(0,0)` 为左上角。文字颜色用 ImGui 的 RGBA 打包格式，默认不透明白色。视频画面效果应使用渲染 Hook；交互式文字叠加由界面绘制。
 
+`IUiShaderRegistry.Register(descriptor, source, parameters)` 为编辑器的文字和 UI 图元着色，不处理谱面或其他图像纹理。GLSL 330 源码应定义 `vec4 modUiEffect(vec2 uv, vec4 color)`，其中 `uv` 是以左上角为原点的归一化窗口坐标，`color` 是该像素原本的 UI 颜色。宿主保持原透明度，并提供 `float _ModTime`（单调时钟秒数）和 `vec4 _ModParams`（每帧采样）。API 1.0.1 起还提供 `vec2 _ModViewSize`（窗口逻辑像素尺寸）与 `bool _ModIsText`（当前片元来自文字字形；纯色图元、抗锯齿线条和控件圆角均属于界面图元）。多个 Mod 注册时使用排序后的第一项，编译失败会记录错误并恢复原样。
+
+`IFloorOverlayRegistry.Register(descriptor, sample)` 接收当前画布内带启用的 `SetSpeed` 或 `Twirl` 的砖块。砖块位置按视口归一化，砖块编号从 0 开始。`HasSetSpeed` 标记变速，`BpmBefore/BpmAfter` 分别为变速前和最后一次变速后的谱面 BPM（不乘播放倍率，不是整格的等效 BPM）；无法计算时为 `null`。`ClockwiseAfterTwirl` 仅在有启用的 `Twirl` 时提供，表示该格转向后的方向。返回的 `FloorAntenna` 可设置 `Floor` 以精确关联砖块（即使多个砖块位置重合）；省略时按锚点的归一化位置匹配。宿主在谱面标签栏中央显示可见启用事件总数，从计数向各目标砖块画引线、描边，并在轮廓上方显示标签。不会写回谱面，也不会进入视频导出。
+
+`IChartAntennaRegistry.GetTypes()` 返回时间事件和装饰类型（`AddDecoration`、`AddText`、`AddObject`、`AddParticle`）及其本地化名称。`Register(descriptor, getFilter)` 让宿主按 `ChartAntennaFilter` 在谱面标签栏绘制计数、引线、描边和标签。`ShowEvents` 与 `ShowDecorations` 独立控制两类目标；类型集合为 `null` 时全选，为空时不选，非空时按类型 ID 精确匹配。请复用未变化的筛选快照；改变设置时返回新的快照，不要原地修改集合。宿主使用按顺序首个成功返回筛选配置的注册项，否则回退到 `IFloorOverlayRegistry`。描边使用已呈现帧的几何，包含限帧保留的画面；装饰标签显示该帧的透明度；图片还显示文件名，文字、物件和粒子使用屏幕空间包围框，粒子按发射器合并。叠加层不修改谱面，也不进入视频导出。
+
 ## 音频处理
 
 | 接口 | 数据 |
@@ -215,7 +222,7 @@ vec4 modEffect(vec2 uv, vec4 color) {
 - `IExportPostprocessorRegistry.Register(descriptor, process)` 用于原生视频导出后的产物处理。该 Hook 的目标应包含 `UiHost.Export`。`ExportArtifact` 提供 `TemporaryPath` 及最终文件名 `OutputFileName`。宿主为每个处理器提供临时副本；回调成功且产物非空时才采用该副本。
 - 编辑器的视频导出使用 `UiHost.Export` 筛选谱面预处理、自定义事件、渲染和音频 Hook。原版兼容谱面副本使用前述 `RegisterCompatibilityConverter`。
 
-完整处理签名见 [Processing.cs](../SharpFAI.ModApi/Processing.cs)，可运行的注册示例见 [ExampleMods.cs](../examples/SharpFAI.ModExamples/ExampleMods.cs)。
+完整处理签名见 [Processing.cs](../src/SharpFAI.ModApi/Processing.cs)，可运行的注册示例见 [ExampleMods.cs](../examples/SharpFAI.ModExamples/ExampleMods.cs)。
 
 ## 实时查询与离屏抓帧
 
@@ -225,11 +232,11 @@ vec4 modEffect(vec2 uv, vec4 color) {
 
 Mod 可以实现 `IModActivationObserver`，在新实例发布且旧实例释放后启动独占资源，例如本地端口。仍在 `ActivateAsync` 内注册菜单、窗口和其他贡献，并在 `DisposeAsync` 中释放资源。
 
-接口见 [EditorInspection.cs](../SharpFAI.ModApi/EditorInspection.cs)，使用示例见 [SharpFAI MCP Mod](mcp-mod.md)。
+接口见 [EditorInspection.cs](../src/SharpFAI.ModApi/EditorInspection.cs)，使用示例见 [SharpFAI MCP Mod](mcp-mod.md)。
 
 ## 窗口画面与输入
 
-`IEditorWindowStream.TryOpen()` 打开一个独占会话，用于读取带界面的编辑器窗口画面和发送输入。按需调用 `CaptureAsync`，每次最多保留一个请求，可选 RGBA8 或 JPEG。鼠标坐标按客户区归一化至 0–1，按键使用物理键名，例如 `KeyA`。客户端失去焦点时可以发送 `Reset`，断开连接时释放会话，编辑器会松开远程按住的按键和鼠标。接口见 [EditorWindowStream.cs](../SharpFAI.ModApi/EditorWindowStream.cs)。
+`IEditorWindowStream.TryOpen()` 打开一个独占会话，用于读取带界面的编辑器窗口画面和发送输入。按需调用 `CaptureAsync`，每次最多保留一个请求，可选 RGBA8 或 JPEG。鼠标坐标按客户区归一化至 0–1，按键使用物理键名，例如 `KeyA`。客户端失去焦点时可以发送 `Reset`，断开连接时释放会话，编辑器会松开远程按住的按键和鼠标。接口见 [EditorWindowStream.cs](../src/SharpFAI.ModApi/EditorWindowStream.cs)。
 
 ## 声明式 Mod 设置
 
@@ -259,4 +266,4 @@ public sealed class ExampleMod : ISharpFaiMod, IModSettings
 - 从界面安装的 Mod 按版本存放在 `Mods/packages/<Mod ID>/` 下，配置用入口 DLL 的基本名命名，与各版本目录同级。
 - 停用、热重载和移除会保留同级文件。再次安装同一个 Mod 可继续使用原来的设置。
 
-接口见 [ModSettings.cs](../SharpFAI.ModApi/ModSettings.cs)，实际用法见 [WebMirrorMod.cs](../mods/SharpFAI.WebMirror/WebMirrorMod.cs)。字段声明参考 [StArray.ModManager Inspector](https://github.com/StArraySharp/StArray.ModManager/tree/main/StArray.ModManager/Inspector)。
+接口见 [ModSettings.cs](../src/SharpFAI.ModApi/ModSettings.cs)，实际用法见 [WebMirrorMod.cs](../src/mods/SharpFAI.WebMirror/WebMirrorMod.cs)。字段声明参考 [StArray.ModManager Inspector](https://github.com/StArraySharp/StArray.ModManager/tree/main/StArray.ModManager/Inspector)。

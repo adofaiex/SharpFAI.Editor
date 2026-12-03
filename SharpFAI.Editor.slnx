@@ -1,12 +1,14 @@
 <Solution>
-  <Project Path="SharpFAI/SharpFAI/SharpFAI.csproj" />
-  <Project Path="Thrust/Thrust.csproj" />
-  <Project Path="SharpFAI.ModApi/SharpFAI.ModApi.csproj" />
-  <Project Path="SharpFAI.Player/SharpFAI.Player.csproj" />
-  <Project Path="SharpFAI.Editor/SharpFAI.Editor.csproj" />
-  <Project Path="SharpFAI.Editor.Tests/SharpFAI.Editor.Tests.csproj" />
-  <Project Path="SharpFAI.SourceGenerator/SharpFAI.SourceGenerator.csproj" />
-  <Project Path="SharpFAI.Player.Tests/SharpFAI.Player.Tests.csproj" />
+  <Project Path="src/SharpFAI/SharpFAI/SharpFAI.csproj" />
+  <Project Path="src/Thrust/Thrust.csproj" />
+  <Project Path="src/SharpFAI.ModApi/SharpFAI.ModApi.csproj" />
+  <Project Path="src/SharpFAI.Player/SharpFAI.Player.csproj" />
+  <Project Path="src/SharpFAI.Editor/SharpFAI.Editor.csproj" />
+  <Project Path="src/SharpFAI.SourceGenerator/SharpFAI.SourceGenerator.csproj" />
+  <Folder Name="/Tests/">
+    <Project Path="tests/SharpFAI.Editor.Tests/SharpFAI.Editor.Tests.csproj" />
+    <Project Path="tests/SharpFAI.Player.Tests/SharpFAI.Player.Tests.csproj" />
+  </Folder>
   <Folder Name="/Build/">
     <Project Path="build/PrepareGameAssets/PrepareGameAssets.csproj" />
   </Folder>
@@ -15,7 +17,8 @@
     <Project Path="examples/SharpFAI.ModExamples.Shared/SharpFAI.ModExamples.Shared.csproj" />
   </Folder>
   <Folder Name="/Mods/">
-    <Project Path="mods/SharpFAI.Mcp/SharpFAI.Mcp.csproj" />
-    <Project Path="mods/SharpFAI.WebMirror/SharpFAI.WebMirror.csproj" />
+    <Project Path="src/mods/SharpFAI.Mcp/SharpFAI.Mcp.csproj" />
+    <Project Path="src/mods/SharpFAI.RainbowUi/SharpFAI.RainbowUi.csproj" />
+    <Project Path="src/mods/SharpFAI.WebMirror/SharpFAI.WebMirror.csproj" />
   </Folder>
 </Solution>

@@ -1,0 +1,38 @@
+{
+  "manifestVersion": 1,
+  "id": "com.sharpfai.rainbow-ui",
+  "name": "SharpFAI Rainbow UI",
+  "version": "1.1.0",
+  "api": "[1.0.1,2.0.0)",
+  "entryType": "SharpFAI.RainbowUi.RainbowUiMod",
+  "translations": {
+    "zh-Hans": {
+      "Rainbow Target": "彩虹着色范围",
+      "Rainbow Target.Both": "界面和文字",
+      "Rainbow Target.UIOnly": "仅界面",
+      "Rainbow Target.TextOnly": "仅文字",
+      "Both colors UI and text. UIOnly excludes text; TextOnly colors only text.": "选择将彩虹渐变应用到界面、文字，或两者。",
+      "Gradient Direction": "渐变方向",
+      "Gradient Direction.Rotating": "旋转",
+      "Gradient Direction.Horizontal": "水平",
+      "Gradient Direction.Vertical": "垂直",
+      "Gradient Direction.Diagonal": "右下斜向",
+      "Rotating turns the gradient over time. Horizontal, Vertical, and Diagonal keep a fixed axis with moving colors.": "旋转模式会随时间改变渐变方向。其他模式方向固定，颜色仍会流动。",
+      "Animation Speed": "动画速度",
+      "0 freezes the gradient; 1 is normal speed; 3 is triple speed.": "0 冻结渐变动画，1 为正常速度，3 为三倍速度。",
+      "Saturation (%)": "饱和度 (%)",
+      "Direct HSV saturation from 0% to 100%; default 82%.": "直接调节 HSV 饱和度（0%–100%，默认 82%）。",
+      "Mod": "模组",
+      "Rainbow UI": "彩虹界面",
+      "Chart Antennas": "谱面天线",
+      "Choose which types appear on chart antennas.": "选择谱面天线显示的类型。",
+      "Search types": "搜索类型",
+      "Timing Events": "时间事件",
+      "Decorations": "装饰物",
+      "Select all types": "全选此组",
+      "Clear group": "清空此组",
+      "No matching types.": "没有匹配的类型。",
+      "Could not save antenna filters. No changes were applied.": "无法保存天线筛选设置，未应用更改。"
+    }
+  }
+}

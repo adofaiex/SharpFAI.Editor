@@ -17,9 +17,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $scriptStarted = [Diagnostics.Stopwatch]::StartNew()
 $publishDirectory = Join-Path $PSScriptRoot 'publish'
-$artifactsDirectory = Join-Path $PSScriptRoot 'SharpFAI.Editor/obj/single-file-publish'
-$editorProject = Join-Path $PSScriptRoot 'SharpFAI.Editor/SharpFAI.Editor.csproj'
-$modNames = @('SharpFAI.Mcp', 'SharpFAI.WebMirror')
+$sourceDirectory = Join-Path $PSScriptRoot 'src'
+$artifactsDirectory = Join-Path $sourceDirectory 'SharpFAI.Editor/obj/single-file-publish'
+$editorProject = Join-Path $sourceDirectory 'SharpFAI.Editor/SharpFAI.Editor.csproj'
+$modNames = @('SharpFAI.Mcp', 'SharpFAI.RainbowUi', 'SharpFAI.WebMirror')
 $projectProperties = @(
     '-p:PublishSingleFile=true',
     '-p:IncludeNativeLibrariesForSelfExtract=true',
@@ -148,7 +149,7 @@ function Restore-ModPackages {
     # must not overwrite the RID-complete assets the parallel publishes rely on.
     $modArtifacts = Join-Path $artifactsDirectory 'mods'
     foreach ($name in $modNames) {
-        $project = Join-Path $PSScriptRoot "mods/$name/$name.csproj"
+        $project = Join-Path $sourceDirectory "mods/$name/$name.csproj"
         $arguments = @('restore', $project, '--artifacts-path', $modArtifacts, '--nologo')
         foreach ($packageSource in $Source) {
             $arguments += @('--source', $packageSource)
@@ -166,7 +167,7 @@ function Publish-ModPackages {
     New-Item -ItemType Directory -Path $modOutput -Force | Out-Null
 
     foreach ($name in $modNames) {
-        $project = Join-Path $PSScriptRoot "mods/$name/$name.csproj"
+        $project = Join-Path $sourceDirectory "mods/$name/$name.csproj"
         $buildArguments = @('--configuration', 'Release', '--artifacts-path', $modArtifacts, '--nologo',
             '--no-restore', '-p:DebugType=none', '-p:DebugSymbols=false')
         & dotnet build $project @buildArguments | Out-Host
@@ -252,7 +253,7 @@ try {
     }
 
     $zipPath = Join-Path $publishDirectory "SharpFAI.Editor-MultiPlatforms-$version.zip"
-    $fontLicense = Join-Path $PSScriptRoot 'SharpFAI.Player/Resources/Fonts/NotoSansCJK-LICENSE.txt'
+    $fontLicense = Join-Path $sourceDirectory 'SharpFAI.Player/Resources/Fonts/NotoSansCJK-LICENSE.txt'
     $zipLevel = if ($FastZip) { [IO.Compression.CompressionLevel]::Fastest } else { [IO.Compression.CompressionLevel]::Optimal }
     Add-Type -AssemblyName System.IO.Compression
     $zipStream = [IO.File]::Open($zipPath, [IO.FileMode]::Create)

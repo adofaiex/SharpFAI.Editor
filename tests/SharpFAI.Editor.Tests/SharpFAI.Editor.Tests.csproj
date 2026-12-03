@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.3.0" />
+    <PackageReference Include="NUnit" Version="4.5.1" />
+    <PackageReference Include="NUnit3TestAdapter" Version="6.1.0" />
+    <Compile Remove="Fixtures\**\*.cs" />
+    <ProjectReference Include="..\..\src\SharpFAI.Editor\SharpFAI.Editor.csproj" />
+    <ProjectReference Include="..\..\examples\SharpFAI.ModExamples\SharpFAI.ModExamples.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="Fixtures\SettingsFixture.csproj" />
+  </ItemGroup>
+  <Target Name="CopyTestModPackages" AfterTargets="Build">
+    <MSBuild Projects="..\..\examples\SharpFAI.ModExamples\SharpFAI.ModExamples.csproj" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" ItemName="ExampleModAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <TestModPackage Include="@(ExampleModAssembly->'%(RootDir)%(Directory)Example.Base.sharpfaimod')" />
+      <TestModPackage Include="@(ExampleModAssembly->'%(RootDir)%(Directory)Example.Tools.sharpfaimod')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(TestModPackage)" DestinationFolder="$(TargetDir)ModFixtures" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

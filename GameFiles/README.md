@@ -15,7 +15,7 @@ dotnet run --project build/PrepareGameAssets -c Release -- --game-dir "E:\SteamL
 准备成功后，资源保存在 `GameFiles/Prepared` 下，`Prepared.current` 指向当前结果。重复执行会复用匹配的结果。普通构建会离线复制纹理和 GLSL 到输出目录，同时将它们嵌入播放器 DLL。游戏程序集只供代码生成使用。源 DXBC、ShaderLab、`.meta` 以及以 `_0` 结尾的资源文件都排除在运行时产物之外。内容相同的 `_0` 纹理使用别名。
 
 ```powershell
-dotnet build .\SharpFAI.Player\SharpFAI.Player.csproj
+dotnet build .\src\SharpFAI.Player\SharpFAI.Player.csproj
 ```
 
 ## 手动提供旧版构建输入
@@ -29,10 +29,10 @@ dotnet build .\SharpFAI.Player\SharpFAI.Player.csproj
 在仓库根目录构建 Player，或执行发布脚本。构建会自动读取这里的 DLL 并生成滤镜控制代码。
 
 ```powershell
-dotnet build .\SharpFAI.Player\SharpFAI.Player.csproj
+dotnet build .\src\SharpFAI.Player\SharpFAI.Player.csproj
 ```
 
-没有 `Prepared.current` 时，如果放入了两份主 DLL 中的任意一份，构建会从这里读取，并要求两份都齐全。两份都未放入时，可通过本地文件 `SharpFAI.Player\Adofai.props.user` 配置 `AdofaiGameDir`。着色器和纹理可通过 `AdofaiFilterAssetsDir`、`AdofaiUnityAssetsDir` 和 `AdofaiFilterTexturesDir` 配置。
+没有 `Prepared.current` 时，如果放入了两份主 DLL 中的任意一份，构建会从这里读取，并要求两份都齐全。两份都未放入时，可通过本地文件 `src\SharpFAI.Player\Adofai.props.user` 配置 `AdofaiGameDir`。着色器和纹理可通过 `AdofaiFilterAssetsDir`、`AdofaiUnityAssetsDir` 和 `AdofaiFilterTexturesDir` 配置。
 
 此目录仅跟踪本说明。请使用有权使用的本地游戏文件。
 
