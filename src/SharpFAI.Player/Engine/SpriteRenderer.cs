@@ -13,6 +13,13 @@ namespace SharpFAI.Player.Engine;
 public sealed unsafe class SpriteRenderer : IDisposable
 {
     internal const int PlanetFrameCount = 11;
+
+    /// <summary>
+    /// Diameter of the planet quad in this renderer's units. The game draws the planet with the
+    /// 1x1 <c>white-planet-pixel</c> sprite, imported at 75/58 pixels per unit (0.7733 world
+    /// units), and scales it by <c>scrPlanet.basePlanetScale</c> (0.9): 58/75 * 0.9 * 100.
+    /// </summary>
+    internal const float PlanetDiameter = 58f / 75f * 0.9f * 100f;
     private const double PlanetFramesPerSecond = 12;
 
     /// <summary>A planet sprite.</summary>
@@ -85,7 +92,7 @@ public sealed unsafe class SpriteRenderer : IDisposable
     private bool _disposed;
 
     /// <summary>
-    /// Create from the embedded textures (planet.png and particle.png).
+    /// Create from the embedded textures (planet-white.png and particle.png).
     /// </summary>
     public SpriteRenderer()
     {
@@ -113,24 +120,53 @@ public sealed unsafe class SpriteRenderer : IDisposable
         BuildParticleProgram();
     }
 
-    internal static ImageDecoder.RgbaImage DecodePlanetAtlas() => EmbeddedAssets.Read("Resources.planet.png") is { } data
+    internal static ImageDecoder.RgbaImage DecodePlanetAtlas() => EmbeddedAssets.Read("Resources.planet-white.png") is { } data
         ? ImageDecoder.Decode(data) : CreateFallbackPlanetAtlas();
+
+    /// <summary>
+    /// Split the planet atlas into its frames. Vertical atlases are stored bottom-up, matching the
+    /// flipped texture upload; horizontal atlases (the game's planet-white.png) read left to right.
+    /// </summary>
+    internal static ImageDecoder.RgbaImage[] SplitPlanetFrames(ImageDecoder.RgbaImage atlas)
+    {
+        ImageDecoder.FlipVertically(atlas.Pixels, atlas.Width, atlas.Height);
+        var frames = new ImageDecoder.RgbaImage[PlanetFrameCount];
+        if (atlas.Height % PlanetFrameCount == 0)
+        {
+            int frameHeight = atlas.Height / PlanetFrameCount;
+            int frameBytes = atlas.Width * frameHeight * 4;
+            for (int i = 0; i < frames.Length; i++)
+                frames[i] = new(atlas.Width, frameHeight, atlas.Pixels.AsSpan(i * frameBytes, frameBytes).ToArray());
+            return frames;
+        }
+
+        int frameWidth = atlas.Width / PlanetFrameCount;
+        for (int i = 0; i < frames.Length; i++)
+        {
+            byte[] pixels = new byte[frameWidth * atlas.Height * 4];
+            for (int y = 0; y < atlas.Height; y++)
+                atlas.Pixels.AsSpan((y * atlas.Width + i * frameWidth) * 4, frameWidth * 4)
+                    .CopyTo(pixels.AsSpan(y * frameWidth * 4));
+            frames[i] = new(frameWidth, atlas.Height, pixels);
+        }
+        return frames;
+    }
 
     internal static ImageDecoder.RgbaImage CreateFallbackPlanetAtlas()
     {
-        const int width = 110, frameHeight = 80, frameBytes = width * frameHeight * 4;
+        const int size = 93, frameBytes = size * size * 4;
         byte[] pixels = new byte[frameBytes * PlanetFrameCount];
-        for (int y = 0; y < frameHeight; y++)
-        for (int x = 0; x < width; x++)
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
         {
-            float dx = x + .5f - width / 2f, dy = y + .5f - frameHeight / 2f;
-            int offset = (y * width + x) * 4;
+            float dx = x + .5f - size / 2f, dy = y + .5f - size / 2f;
+            int offset = (y * size + x) * 4;
             pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 255;
-            pixels[offset + 3] = (byte)(255 * Math.Clamp(34f - MathF.Sqrt(dx * dx + dy * dy), 0, 1));
+            pixels[offset + 3] = (byte)(255 * Math.Clamp(size / 2f - MathF.Sqrt(dx * dx + dy * dy), 0, 1));
         }
         for (int frame = 1; frame < PlanetFrameCount; frame++)
             pixels.AsSpan(0, frameBytes).CopyTo(pixels.AsSpan(frame * frameBytes, frameBytes));
-        return new(width, frameHeight * PlanetFrameCount, pixels);
+        return new(size, size * PlanetFrameCount, pixels);
     }
 
     internal static int UploadPlanetTrailTexture()

@@ -209,6 +209,20 @@ public sealed class TestImageDecorationSize
     }
 
     [Test]
+    public void ObjectPlanetDefaultsToThePlayerPlanetSize()
+    {
+        var pose = CreatePose();
+        var item = new ImageDecorationTimeline.Item(new AddObjectDecoration { ObjectType = "Planet" }, pose, Vector2.One, 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(ImageDecorationRenderer.WorldSize(new Vector2(93, 93), pose, item, 1f, 1f),
+                Is.EqualTo(new Vector2(SpriteRenderer.PlanetDiameter)));
+            Assert.That(ImageDecorationRenderer.WorldSize(new Vector2(93, 93), pose with { Scale = new Vector2(.9f) }, item, 1f, 1f),
+                Is.EqualTo(new Vector2(SpriteRenderer.PlanetDiameter * .9f)));
+        });
+    }
+
+    [Test]
     public void ScaleLockKeepsTheSamePixelSizeWhenZoomChanges()
     {
         var pose = CreatePose();
@@ -1005,6 +1019,27 @@ public sealed class TestImageDecorationSize
         });
     }
 
+    [Test]
+    public void CustomPlanetDecorationUsesPlanetTailColorForTheTrail()
+    {
+        var custom = new AddObjectDecoration
+        {
+            ObjectType = "Planet", PlanetColorType = "Custom", PlanetColor = "ff0000", PlanetTailColor = "00ff00",
+        };
+        var preset = new AddObjectDecoration
+        {
+            ObjectType = "Planet", PlanetColorType = "DefaultRed", PlanetTailColor = "00ff00",
+        };
+        var missing = new AddObjectDecoration { ObjectType = "Planet", PlanetColorType = "Custom", PlanetColor = "ff0000" };
+        Assert.Multiple(() =>
+        {
+            Assert.That(new ImageDecorationTimeline.Item(custom, default, Vector2.One, 0).PlanetTailTint,
+                Is.EqualTo(new Vector4(0f, 1f, 0f, 1f)));
+            Assert.That(new ImageDecorationTimeline.Item(preset, default, Vector2.One, 0).PlanetTailTint, Is.Null);
+            Assert.That(new ImageDecorationTimeline.Item(missing, default, Vector2.One, 0).PlanetTailTint, Is.Null);
+        });
+    }
+
     [TestCase(null, 1f, 0f, 0f)]
     [TestCase("DefaultRed", 1f, 0f, 0f)]
     [TestCase("DefaultBlue", 0f, 0f, 1f)]
@@ -1017,20 +1052,43 @@ public sealed class TestImageDecorationSize
         var timeline = BuildTimeline(decoration.ToString(), version: 19)!;
         string first = ObjectDecorationArt.PlanetImageAt(0);
         string second = ObjectDecorationArt.PlanetImageAt(.1);
-        var atlas = SpriteRenderer.DecodePlanetAtlas();
-        ImageDecoder.FlipVertically(atlas.Pixels, atlas.Width, atlas.Height);
-        int frameHeight = atlas.Height / SpriteRenderer.PlanetFrameCount;
-        int frameBytes = atlas.Width * frameHeight * 4;
+        var frames = SpriteRenderer.SplitPlanetFrames(SpriteRenderer.DecodePlanetAtlas());
         Assert.Multiple(() =>
         {
             Assert.That(timeline.Items.Single().Initial.Tint, Is.EqualTo(new Vector4(red, green, blue, 1f)));
             Assert.That(second, Is.Not.EqualTo(first));
             Assert.That(ObjectDecorationArt.PlanetImageAt(1), Is.EqualTo(second));
-            Assert.That(timeline.Images[first].Height, Is.EqualTo(frameHeight));
-            Assert.That(timeline.Images[second].Height, Is.EqualTo(frameHeight));
-            Assert.That(timeline.Images[first].Pixels, Is.EqualTo(atlas.Pixels[..frameBytes]));
-            Assert.That(timeline.Images[second].Pixels, Is.EqualTo(atlas.Pixels[frameBytes..(2 * frameBytes)]));
+            Assert.That(timeline.Images[first].Width, Is.EqualTo(frames[0].Width));
+            Assert.That(timeline.Images[first].Height, Is.EqualTo(frames[0].Height));
+            Assert.That(timeline.Images[second].Height, Is.EqualTo(frames[0].Height));
+            Assert.That(timeline.Images[first].Pixels, Is.EqualTo(frames[0].Pixels));
+            Assert.That(timeline.Images[second].Pixels, Is.EqualTo(frames[1].Pixels));
         });
+    }
+
+    [Test]
+    public void HorizontalPlanetAtlasesSplitIntoEqualFrames()
+    {
+        const int frameCount = SpriteRenderer.PlanetFrameCount;
+        const int cell = 2;
+        byte[] pixels = new byte[cell * frameCount * cell * 4];
+        for (int frame = 0; frame < frameCount; frame++)
+        for (int y = 0; y < cell; y++)
+        for (int x = 0; x < cell; x++)
+        {
+            int offset = (y * cell * frameCount + frame * cell + x) * 4;
+            pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = (byte)(frame * 20);
+            pixels[offset + 3] = 255;
+        }
+
+        var frames = SpriteRenderer.SplitPlanetFrames(new ImageDecoder.RgbaImage(cell * frameCount, cell, pixels));
+        Assert.That(frames, Has.Length.EqualTo(frameCount));
+        for (int frame = 0; frame < frameCount; frame++)
+        {
+            Assert.That(frames[frame].Width, Is.EqualTo(cell));
+            Assert.That(frames[frame].Height, Is.EqualTo(cell));
+            Assert.That(frames[frame].Pixels[0], Is.EqualTo((byte)(frame * 20)));
+        }
     }
 
     [TestCase(0.5)]

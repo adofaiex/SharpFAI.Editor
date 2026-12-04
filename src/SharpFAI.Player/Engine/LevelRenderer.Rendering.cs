@@ -1,7 +1,6 @@
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using Thrust.Graphics;
-using SharpFAI.Framework;
 
 namespace SharpFAI.Player.Engine;
 
@@ -782,6 +781,10 @@ public sealed unsafe partial class LevelRenderer
         _ => PlanetTint(id),
     };
 
+    // The quad matches the game's planet scale; the shader maps the sphere's rect inside the
+    // frame cell onto it, so the quad size is the sphere's diameter.
+    private const float PlanetDiameter = SpriteRenderer.PlanetDiameter;
+
     private void DrawPlanets(in Matrix4 viewProjection, bool showTrail = true)
     {
         PlanetTrackFloor track = _planetTrack[_currentIndex];
@@ -795,7 +798,7 @@ public sealed unsafe partial class LevelRenderer
 
         if (_spriteRenderer is null)
         {
-            float fallbackRadius = Floor.width;
+            float fallbackRadius = PlanetDiameter * .5f;
             _circleRenderer!.Draw(viewProjection, _secondaryCenter, fallbackRadius * orbitScale, onOrbit);
             _circleRenderer.Draw(viewProjection, _planetCenter, fallbackRadius * pivotScale, primary);
             if (track.Count == 3)
@@ -857,11 +860,9 @@ public sealed unsafe partial class LevelRenderer
         // The planets themselves
         int frame = SpriteRenderer.PlanetFrameAt(_playTime, _pitch);
 
-        // The diameter is the tile's short side (a tile is 2*Floor.length by 2*Floor.width, so the
-        // short side is the height). The planet shader maps the sphere's rect inside the frame cell
-        // onto the whole quad, so the quad size is the sphere's diameter.
-        float diameter = Floor.width * 2f;
-        Vector2 halfSize = new(diameter * 0.5f);
+        // The quad matches the game's planet scale; the shader maps the sphere's rect inside the
+        // frame cell onto it, so the quad size is the sphere's diameter.
+        Vector2 halfSize = new(PlanetDiameter * 0.5f);
 
         Span<SpriteRenderer.Planet> planets = stackalloc SpriteRenderer.Planet[track.Count];
         planets[0] = new SpriteRenderer.Planet

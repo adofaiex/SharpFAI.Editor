@@ -3,6 +3,6 @@
                             '$(MSBuildProjectName)' == 'SharpFAI.Player' Or
                             '$(MSBuildProjectName)' == 'SharpFAI.SourceGenerator' Or
                             '$(MSBuildProjectName)' == 'PrepareGameAssets'">
-    <VersionPrefix>1.0.9</VersionPrefix>
+    <VersionPrefix>1.1.0</VersionPrefix>
   </PropertyGroup>
 </Project>

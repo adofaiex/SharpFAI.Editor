@@ -122,6 +122,7 @@ internal sealed class AddObjectDecoration : AddImageDecoration, IFloorDecoration
     [JsonProperty("trackIconOutlines")] public bool? TrackIconOutlines { get; set; }
     [JsonProperty("planetColorType")] public string? PlanetColorType { get; set; }
     [JsonProperty("planetColor")] public string? PlanetColor { get; set; }
+    [JsonProperty("planetTailColor")] public string? PlanetTailColor { get; set; }
 }
 
 internal sealed class SetObjectDecoration : MoveImageDecoration, IFloorDecorationProperties

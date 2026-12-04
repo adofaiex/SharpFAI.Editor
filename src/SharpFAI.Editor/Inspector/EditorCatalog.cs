@@ -84,7 +84,8 @@ internal sealed class EditorCatalog
         AddDefaults("AddDecoration", """{"decorationImage":"","tag":"","relativeTo":"Global","position":[0,0],"pivotOffset":[0,0],"cropPivotOffset":[0,0],"rotation":0.0,"scale":[100,100],"tile":[1,1],"color":"ffffff","opacity":100.0,"depth":-1,"parallax":[0,0],"blendMode":"None","maskingType":"None"}""");
         AddDefaults("AddText", """{"decText":"","tag":"","font":"Default","relativeTo":"Global","position":[0,0],"rotation":0.0,"scale":[100,100],"color":"ffffff","opacity":100.0,"depth":-1,"parallax":[0,0]}""");
         AddDefaults("AddObject", """
-            {"objectType":"Floor","tag":"","trackType":"Normal","trackAngle":180.0,"trackColorType":"Single",
+            {"objectType":"Floor","tag":"","planetColorType":"DefaultRed","planetColor":"ff0000","planetTailColor":"ff0000",
+             "trackType":"Normal","trackAngle":180.0,"trackColorType":"Single",
              "trackColor":"debb7b","secondaryTrackColor":"ffffff","trackColorAnimDuration":2.0,"trackOpacity":100.0,
              "trackStyle":"Standard","trackIcon":"None","trackIconAngle":0.0,"trackIconFlipped":false,
              "trackRedSwirl":false,"trackGraySetSpeedIcon":false,"trackSetSpeedIconBpm":100.0,
@@ -192,6 +193,12 @@ internal sealed class EditorCatalog
                             "trackColorAnimDuration" => "seconds",
                             _ => metadata.Unit,
                         },
+                    };
+                if (type == "AddObject" && field.Name is "planetColorType" or "planetColor" or "planetTailColor")
+                    metadata = metadata with
+                    {
+                        ShowIf = ["objectType", "Planet"],
+                        EnableIf = field.Name == "planetColorType" ? null : ["planetColorType", "Custom"],
                     };
                 if (type == "PlaySound")
                     metadata = field.Name switch

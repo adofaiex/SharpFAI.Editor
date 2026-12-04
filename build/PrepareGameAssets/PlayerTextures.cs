@@ -8,7 +8,7 @@ internal static class PlayerTextures
     private static readonly (string Target, string Source)[] Files =
     [
         ("DefaultNullDecoration.png", "DefaultNullDecoration.png"),
-        ("planet.png", "planet.png"),
+        ("planet-white.png", "planet-white.png"),
         .. Same("Floor", ["basic_edge", "gem_floorMesh", "minimal_edge", "neonLight_edge", "neon_edge", "perlin", "rs13", "tile_texture_2020_cracks_tiled_2048"]),
         .. Same("PlayerIcons", ["light_white", "outline_diamond", "outline_hold_arrowlong", "outline_hold_arrowshort",
             "outline_hold_release", "outline_multiplanet_three", "outline_multiplanet_two", "outline_samespeed",
@@ -46,8 +46,6 @@ internal static class PlayerTextures
             cancellation.ThrowIfCancellationRequested();
             string? input = target == "PlayerIcons/portal.png" ? FindPortal(textures) : Path.Combine(textures, source);
             string output = Path.Combine(prepared, CachePrefix + target);
-            if (target == "planet.png" && !File.Exists(input) && TryRepackPlanet(textures, output))
-                continue;
             if (!File.Exists(input))
             {
                 missing.Add(target);
@@ -73,29 +71,6 @@ internal static class PlayerTextures
     {
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
         File.Copy(input, output, overwrite: true);
-    }
-
-    private static bool TryRepackPlanet(string textures, string output)
-    {
-        const int frames = 11;
-        string path = Path.Combine(textures, "planet-white.png");
-        if (!File.Exists(path)) return false;
-        using var source = new System.Drawing.Bitmap(path);
-        int size = source.Height;
-        if (source.Width / frames != size) return false;
-
-        using var atlas = new System.Drawing.Bitmap(size, size * frames, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using var graphics = System.Drawing.Graphics.FromImage(atlas);
-        graphics.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
-        for (int frame = 0; frame < frames; frame++)
-        {
-            // The renderer flips the whole vertical atlas before it reads frame zero.
-            var target = new System.Drawing.Rectangle(0, (frames - 1 - frame) * size, size, size);
-            graphics.DrawImage(source, target, frame * size, 0, size, size, System.Drawing.GraphicsUnit.Pixel);
-        }
-        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        atlas.Save(output, System.Drawing.Imaging.ImageFormat.Png);
-        return true;
     }
 
     private static string? FindPortal(string textures)

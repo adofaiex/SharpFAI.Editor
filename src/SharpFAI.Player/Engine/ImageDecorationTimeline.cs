@@ -177,6 +177,10 @@ internal sealed class ImageDecorationTimeline
         public bool IsPlayerBubble => source is AddObjectDecoration { ObjectType: "PlayerBubble" };
         internal bool UsesDefaultPlanetTrailRamp => source is AddObjectDecoration
             { ObjectType: "Planet", PlanetColorType: null or "DefaultRed" or "DefaultBlue" };
+        internal readonly Vector4? PlanetTailTint = source is AddObjectDecoration
+            { ObjectType: "Planet", PlanetColorType: "Custom" } planet
+            ? FloorTrackStateResolver.ParseColor(planet.Enabled("planetTailColor", planet.PlanetTailColor))
+            : null;
         public DecorationKinds Kind => source switch
         {
             AddTextDecoration => DecorationKinds.Text,

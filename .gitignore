@@ -35,6 +35,7 @@ TestResults/
 # Player textures installed by PrepareGameAssets
 /src/SharpFAI.Player/Resources/DefaultNullDecoration.png
 /src/SharpFAI.Player/Resources/planet.png
+/src/SharpFAI.Player/Resources/planet-white.png
 /src/SharpFAI.Player/Resources/Floor/*.png
 /src/SharpFAI.Player/Resources/PlayerIcons/*.png
 

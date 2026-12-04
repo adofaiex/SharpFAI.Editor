@@ -1665,6 +1665,10 @@ internal sealed class ImageDecorationRenderer : IDisposable
         float multiplier = item.ScaleMultiplier;
         if (item.LockScale)
             multiplier *= authoredZoom / currentZoom;
+        // Object planets are authored relative to the player planet size, not to the atlas
+        // resolution: 100% matches the player planet and the chart scale multiplies it.
+        if (item.Kind == DecorationKinds.Planet)
+            return new Vector2(SpriteRenderer.PlanetDiameter) * pose.Scale * multiplier;
         return pixels * pose.TextureScale * pose.Scale * multiplier;
     }
 

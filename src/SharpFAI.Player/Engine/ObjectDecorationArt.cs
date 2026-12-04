@@ -64,19 +64,8 @@ internal static class ObjectDecorationArt
         return (1f, .65f * (1f - Math.Clamp(MathF.Abs(radius - .81f) / .052f, 0f, 1f)));
     });
 
-    private static ImageDecoder.RgbaImage[] LoadPlanet()
-    {
-        var atlas = SpriteRenderer.DecodePlanetAtlas();
-        ImageDecoder.FlipVertically(atlas.Pixels, atlas.Width, atlas.Height);
-        if (atlas.Height % SpriteRenderer.PlanetFrameCount != 0)
-            throw new InvalidDataException("The planet atlas does not contain 11 equal rows.");
-        int frameHeight = atlas.Height / SpriteRenderer.PlanetFrameCount;
-        int frameBytes = atlas.Width * frameHeight * 4;
-        var frames = new ImageDecoder.RgbaImage[SpriteRenderer.PlanetFrameCount];
-        for (int i = 0; i < frames.Length; i++)
-            frames[i] = new(atlas.Width, frameHeight, atlas.Pixels.AsSpan(i * frameBytes, frameBytes).ToArray());
-        return frames;
-    }
+    private static ImageDecoder.RgbaImage[] LoadPlanet() =>
+        SpriteRenderer.SplitPlanetFrames(SpriteRenderer.DecodePlanetAtlas());
 
     private static ImageDecoder.RgbaImage Raster(int size, Func<float, float, (float Value, float Alpha)> pixel)
     {

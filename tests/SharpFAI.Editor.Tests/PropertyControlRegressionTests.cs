@@ -123,6 +123,35 @@ public sealed class PropertyControlRegressionTests
     }
 
     [Test]
+    public void AddObjectPlanetColorFieldsAppearOnlyForCustomPlanets()
+    {
+        var catalog = new EditorCatalog(null);
+        EditorField[] fields = catalog.Find("AddObject")!.Fields;
+        EditorField type = fields.Single(field => field.Key == "planetColorType");
+        EditorField color = fields.Single(field => field.Key == "planetColor");
+        EditorField tail = fields.Single(field => field.Key == "planetTailColor");
+        var item = catalog.Create("AddObject", 0);
+        Assert.That(item.Value<string>("planetColorType"), Is.EqualTo("DefaultRed"));
+        Assert.That(InspectorFields.GetState(item, type, fields, "AddObject").Visible, Is.False);
+
+        item["objectType"] = "Planet";
+        Assert.That(InspectorFields.GetState(item, type, fields, "AddObject").Visible, Is.True);
+        Assert.That(InspectorFields.GetState(item, color, fields, "AddObject").Visible, Is.True);
+        Assert.That(InspectorFields.GetState(item, color, fields, "AddObject").Enabled, Is.False);
+
+        item["planetColorType"] = "Custom";
+        Assert.Multiple(() =>
+        {
+            Assert.That(InspectorFields.GetState(item, color, fields, "AddObject").Enabled, Is.True);
+            Assert.That(InspectorFields.GetState(item, tail, fields, "AddObject").Enabled, Is.True);
+            Assert.That(color.Type, Is.EqualTo("Color"));
+            Assert.That(tail.Type, Is.EqualTo("Color"));
+            Assert.That(color.Default!.Value<string>(), Is.EqualTo("ff0000"));
+            Assert.That(tail.Default!.Value<string>(), Is.EqualTo("ff0000"));
+        });
+    }
+
+    [Test]
     public void AdvancedFilterFieldsAreNotRepeatedOutsideTheFilterEditor()
     {
         var target = JObject.Parse("""

@@ -29,7 +29,7 @@
     <EmbeddedResource Include="Resources\Shaders\**\*.vert" />
     <EmbeddedResource Include="Resources\Shaders\**\*.frag" />
     <EmbeddedResource Include="Resources\kick.wav" />
-    <EmbeddedResource Include="Resources\planet.png" Condition="Exists('Resources\planet.png')" />
+    <EmbeddedResource Include="Resources\planet-white.png" Condition="Exists('Resources\planet-white.png')" />
     <EmbeddedResource Include="Resources\particle.png" />
     <EmbeddedResource Include="Resources\DefaultNullDecoration.png" Condition="Exists('Resources\DefaultNullDecoration.png')" />
     <EmbeddedResource Include="Resources\SharpFAI.png" />

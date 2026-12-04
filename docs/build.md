@@ -48,7 +48,7 @@ dotnet run --project .\build\PrepareGameAssets -c Release -- --download-tools
 
 控制台会显示各阶段的进度。游戏资源准备结束后，`GameFiles/Prepared.current` 指向当前资源包，后续构建会自动使用它。只要工具和游戏文件的内容相同，重复准备会复用已有结果。旧版手动配置仍可参考 [GameFiles 说明](../GameFiles/README.md)。
 
-准备资源或导入新版 ZIP 时，工具会把可用的砖块贴图、玩家图标、默认装饰贴图和星球图集自动复制到 `src/SharpFAI.Player/Resources`。如果游戏只提供横排 `planet-white.png`，准备工具会将它重排为播放器使用的纵向图集。没有图集时使用程序生成的圆形星球。生成的 PNG 不纳入 Git；应用图标、字体和项目自己的着色器仍保留。较旧游戏版本或 ZIP 缺少的贴图不会覆盖本地文件。
+准备资源或导入新版 ZIP 时，工具会把可用的砖块贴图、玩家图标、默认装饰贴图和原版星球图集 `planet-white.png` 自动复制到 `src/SharpFAI.Player/Resources`。没有图集时使用程序生成的圆形星球。生成的 PNG 不纳入 Git；应用图标、字体和项目自己的着色器仍保留。较旧游戏版本或 ZIP 缺少的贴图不会覆盖本地文件。
 
 编辑器的「位置轨道」连接线也使用准备好的原版资源。新版工具会导入 `ADOFAI/ScrollingSprite` 和编辑器使用的 `dotted-line.png`。基础构建使用内置虚线。
 

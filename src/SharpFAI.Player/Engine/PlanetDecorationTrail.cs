@@ -45,8 +45,11 @@ internal sealed class PlanetDecorationTrail
             _relativeTo = pose.RelativeTo;
         }
 
-        Vector3? colorOverride = item.UsesDefaultPlanetTrailRamp && pose.Tint.Xyz == item.Initial.Tint.Xyz
-            ? null : pose.Tint.Xyz;
+        Vector3? colorOverride = item.PlanetTailTint is { } tail
+            ? tail.Xyz
+            : item.UsesDefaultPlanetTrailRamp && pose.Tint.Xyz == item.Initial.Tint.Xyz
+                ? null
+                : pose.Tint.Xyz;
         return _history.Build(particleTime, lifetime, colorOverride, timedEmission, ref samples);
     }
 }
