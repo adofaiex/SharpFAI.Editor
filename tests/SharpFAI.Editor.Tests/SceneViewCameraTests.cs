@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using OpenTK.Mathematics;
+using SharpFAI.Editor.Canvas;
 
 namespace SharpFAI.Editor.Tests;
 

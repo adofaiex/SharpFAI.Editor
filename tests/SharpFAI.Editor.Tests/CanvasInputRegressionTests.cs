@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using SharpFAI.Editor;
+using SharpFAI.Editor.Canvas;
 
 namespace SharpFAI.Editor.Tests;
 
@@ -61,24 +62,26 @@ public sealed class CanvasInputRegressionTests
         Assert.That(EditorCanvasInput.SnapPosition(.8, false, true), Is.EqualTo(.707));
     }
 
-    [TestCase(true, 1)]
-    [TestCase(false, 10)]
-    public void WheelAccumulatesFractionalDeltasAndDoesNotStickAtLimits(bool fine, int step)
+    [TestCase(1)]
+    [TestCase(10)]
+    [TestCase(.01)]
+    public void WheelAccumulatesFractionalDeltasAndDoesNotStickAtLimits(double step)
     {
         double remainder = 0;
-        int percent = 100;
-        for (int i = 0; i < 4; i++) percent = EditorCanvasInput.WheelSpeed(percent, .25f, fine, ref remainder);
-        Assert.That(percent, Is.EqualTo(100 + step));
-        percent = EditorCanvasInput.WheelSpeed(1000, 15, fine, ref remainder);
+        double percent = 100.25;
+        for (int i = 0; i < 4; i++) percent = EditorCanvasInput.WheelSpeed(percent, .25f, step, ref remainder);
+        Assert.That(percent, Is.EqualTo(100.25 + step).Within(1e-9));
+        percent = EditorCanvasInput.WheelSpeed(1000, 15, step, ref remainder);
         Assert.That(percent, Is.EqualTo(1000));
-        Assert.That(EditorCanvasInput.WheelSpeed(percent, -1, fine, ref remainder), Is.EqualTo(1000 - step));
-        Assert.That(EditorCanvasInput.WheelSpeed(1, -100, fine, ref remainder), Is.EqualTo(1));
-        Assert.That(EditorCanvasInput.WheelSpeed(1, .5f, fine, ref remainder), Is.EqualTo(1));
-        Assert.That(EditorCanvasInput.WheelSpeed(1, .5f, fine, ref remainder), Is.EqualTo(1 + step));
+        Assert.That(EditorCanvasInput.WheelSpeed(percent, -1, step, ref remainder), Is.EqualTo(1000 - step));
+        Assert.That(EditorCanvasInput.WheelSpeed(.01, -100, step, ref remainder), Is.EqualTo(.01));
+        Assert.That(EditorCanvasInput.WheelSpeed(.01, .5f, step, ref remainder), Is.EqualTo(.01));
+        Assert.That(EditorCanvasInput.WheelSpeed(.01, .5f, step, ref remainder), Is.EqualTo(.01 + step));
     }
 
     [TestCase(200, 10, true)]
     [TestCase(100, .005, true)]
+    [TestCase(100, .0001, true)]
     [TestCase(0, 1, false)]
     [TestCase(-100, 1, false)]
     [TestCase(double.NaN, 1, false)]
@@ -93,7 +96,9 @@ public sealed class CanvasInputRegressionTests
     [TestCase(150, 1.5, .75)]
     [TestCase(1, .01, .005)]
     [TestCase(1000, 10, 5)]
-    public void EachPlaybackModeUsesItsOwnMultiplier(int percent, double configured, double half)
+    [TestCase(75.01, .7501, .37505)]
+    [TestCase(.01, .0001, .00005)]
+    public void EachPlaybackModeUsesItsOwnMultiplier(double percent, double configured, double half)
     {
         Assert.That(EditorCanvasInput.PlaybackMultiplier(percent, PlaybackRate.Normal), Is.EqualTo(1));
         Assert.That(EditorCanvasInput.PlaybackMultiplier(percent, PlaybackRate.Configured), Is.EqualTo(configured).Within(1e-9));

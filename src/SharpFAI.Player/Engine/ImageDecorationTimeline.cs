@@ -57,8 +57,9 @@ internal sealed class ImageDecorationTimeline
     private const string DefaultImage = "\0default-decoration";
     private static readonly Lazy<ImageDecoder.RgbaImage> DefaultSprite = new(() =>
     {
-        var pixels = ImageDecoder.Decode(EmbeddedAssets.Read("DefaultNullDecoration.png") ??
-            throw new InvalidOperationException("Missing default decoration sprite."));
+        if (EmbeddedAssets.Read("DefaultNullDecoration.png") is not { } sprite)
+            return new ImageDecoder.RgbaImage(1, 1, [0, 0, 0, 0]);
+        var pixels = ImageDecoder.Decode(sprite);
         ImageDecoder.FlipVertically(pixels.Pixels, pixels.Width, pixels.Height);
         return pixels;
     });

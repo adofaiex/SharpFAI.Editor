@@ -1,6 +1,10 @@
 using NUnit.Framework;
 using Newtonsoft.Json.Linq;
 using SharpFAI.Editor;
+using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Inspector;
+using SharpFAI.Editor.Overlays;
+using SharpFAI.Editor.Storage;
 using SharpFAI.Player.Engine;
 using SharpFAI.Player.Engine.Events;
 using SharpFAI.Util;

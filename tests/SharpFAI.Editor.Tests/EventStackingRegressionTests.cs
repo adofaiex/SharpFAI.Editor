@@ -1,6 +1,8 @@
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using SharpFAI.Editor;
+using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Inspector;
 
 namespace SharpFAI.Editor.Tests;
 

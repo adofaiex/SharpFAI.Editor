@@ -24,9 +24,11 @@ cd SharpFAI.Editor
 | `tests/` | `SharpFAI.Editor.Tests` 和 `SharpFAI.Player.Tests` |
 | 仓库根目录 | `SharpFAI.Editor.slnx`、独立脚本，以及 `build/`、`examples/`、`GameFiles/` 和 `tools/` |
 
-## 2. 准备原版滤镜资源
+编辑器的窗口分部类集中在 `Window/`，谱面文档、节拍时间轴、属性检查器和文件存取分别位于 `Chart/`、`Timing/`、`Inspector/` 和 `Storage/`。播放器的启动和窗口代码位于 `Hosting/`，桌面工具、音频输出、捕获导出和更新分别位于 `Desktop/`、`AudioOutput/`、`Capture/` 和 `Updates/`。公开类型、窗口分部类和程序入口保留原有命名空间。
 
-构建基础编辑器和播放器可跳过此步。要启用从 ADOFAI 导入的滤镜和教程背景平铺贴图，在仓库根目录运行下列命令，选择游戏安装目录或它的 `*_Data` 目录。
+## 2. 准备原版游戏资源
+
+基础构建可跳过此步，但会使用占位贴图并缺少部分砖块图标。要使用原版滤镜、砖块贴图和图标，在仓库根目录运行下列命令，选择游戏安装目录或它的 `*_Data` 目录。
 
 ```powershell
 dotnet run --project .\build\PrepareGameAssets -c Release
@@ -45,6 +47,8 @@ dotnet run --project .\build\PrepareGameAssets -c Release -- --download-tools
 ```
 
 控制台会显示各阶段的进度。游戏资源准备结束后，`GameFiles/Prepared.current` 指向当前资源包，后续构建会自动使用它。只要工具和游戏文件的内容相同，重复准备会复用已有结果。旧版手动配置仍可参考 [GameFiles 说明](../GameFiles/README.md)。
+
+准备资源或导入新版 ZIP 时，工具会把可用的砖块贴图、玩家图标、默认装饰贴图和星球图集自动复制到 `src/SharpFAI.Player/Resources`。如果游戏只提供横排 `planet-white.png`，准备工具会将它重排为播放器使用的纵向图集。没有图集时使用程序生成的圆形星球。生成的 PNG 不纳入 Git；应用图标、字体和项目自己的着色器仍保留。较旧游戏版本或 ZIP 缺少的贴图不会覆盖本地文件。
 
 编辑器的「位置轨道」连接线也使用准备好的原版资源。新版工具会导入 `ADOFAI/ScrollingSprite` 和编辑器使用的 `dotted-line.png`。基础构建使用内置虚线。
 

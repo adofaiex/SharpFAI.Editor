@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using ImGui4NET;
+using SharpFAI.Player.Desktop;
 using SharpFAI.Player.Engine;
 
 namespace SharpFAI.Player.Tests;

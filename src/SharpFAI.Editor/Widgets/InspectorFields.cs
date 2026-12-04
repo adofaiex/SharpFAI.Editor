@@ -1,5 +1,6 @@
 using System.Globalization;
 using Newtonsoft.Json.Linq;
+using SharpFAI.Editor.Inspector;
 
 namespace SharpFAI.Editor.Widgets;
 

@@ -1,5 +1,7 @@
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Timing;
 using SharpFAI.Editor.Widgets;
 
 namespace SharpFAI.Editor.Tests;
@@ -39,6 +41,35 @@ public sealed class TimeSignatureTimelineTests
             Assert.That(clock.TimeAt(3), Is.EqualTo(1.25));
             Assert.That(clock.TimeAt(clock.BeatAt(2.75)), Is.EqualTo(2.75));
         });
+    }
+
+    [Test]
+    public void SyncedTempoAnchorsToTileTimeAndDoesNotModifyManualMeters()
+    {
+        var manual = EditorTimeSignatures.Read(null).WithChange(4, new(5, 4), 60);
+        var (clock, meters) = EditorBeatClock.WithSyncedTempos([-1, 0, .75], 120, manual,
+            [new(.75, 240, new(3, 8))]);
+
+        Assert.That(clock.BeatAt(.75), Is.EqualTo(1.5));
+        Assert.That(clock.TimeAt(2), Is.EqualTo(.875));
+        Assert.That(clock.TimeAt(5), Is.EqualTo(2.375));
+        Assert.That(meters.Changes[1], Has.Property(nameof(EditorTimeSignatures.Change.Signature)).EqualTo(new TimeSignature(3, 8)));
+        Assert.That(meters.Changes[1].Synced, Is.True);
+        Assert.That(manual.Changes.Select(change => change.Beat), Is.EqualTo(new[] { 0d, 4d }));
+        Assert.That(manual.Write()!.Count, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void SyncedTempoCanReplaceTheEffectiveMeterAtTheFirstBeat()
+    {
+        var manual = EditorTimeSignatures.Read(null).WithChange(0, new(7, 8), 90);
+        var (clock, meters) = EditorBeatClock.WithSyncedTempos([-1, 0], 120, manual,
+            [new(0, 180, TimeSignature.Common)]);
+
+        Assert.That(clock.TimeAt(3), Is.EqualTo(1));
+        Assert.That(clock.TimeAt(-2), Is.EqualTo(-1));
+        Assert.That(meters.Changes.Single().Signature, Is.EqualTo(TimeSignature.Common));
+        Assert.That(manual.Changes.Single().Signature, Is.EqualTo(new TimeSignature(7, 8)));
     }
 
     [TestCase(1.0, 0.0)]

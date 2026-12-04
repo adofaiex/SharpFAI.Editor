@@ -141,6 +141,7 @@ internal static partial class PreparedAssetArchive
                 Directory.Move(extracted, destination);
             else
                 ReadFiles(destination);
+            PlayerTextures.Install(workspace, destination, cancellation);
             string next = Path.Combine(staging, "Prepared.current");
             File.WriteAllText(next, id);
             File.Move(next, Path.Combine(gameFiles, "Prepared.current"), overwrite: true);
@@ -196,6 +197,7 @@ internal static partial class PreparedAssetArchive
             if (!IsAssetPath(name) || !files.Add(name))
                 throw new InvalidDataException($"Invalid prepared assembly name: {name}");
         }
+        files.UnionWith(PlayerTextures.CachedFiles(directory));
         return files.Order(StringComparer.Ordinal).ToArray();
     }
 
@@ -216,7 +218,7 @@ internal static partial class PreparedAssetArchive
 
     private static bool IsAssetPath(string path)
     {
-        if (path == Manifest) return true;
+        if (path == Manifest || PlayerTextures.IsCachePath(path)) return true;
         if (path.Length > 512 || path.Split('/').Any(part => !SafeName().IsMatch(part) ||
             part[^1] is '.' or ' ' || ReservedName().IsMatch(part)))
             return false;

@@ -642,9 +642,15 @@ internal sealed unsafe class OfficialFloorRenderer(GlMeshUploader uploader, int 
         return prepared;
     }
 
-    private static ImageDecoder.RgbaImage DecodeBuiltInTexture(FloorTexture texture) =>
-        ImageDecoder.Decode(EmbeddedAssets.Read(texture.Resource)
-            ?? throw new FileNotFoundException("Floor texture is missing.", texture.Resource));
+    private static ImageDecoder.RgbaImage DecodeBuiltInTexture(FloorTexture texture)
+    {
+        if (EmbeddedAssets.Read(texture.Resource) is { } data) return ImageDecoder.Decode(data);
+        if (texture.Resource.StartsWith("Resources.PlayerIcons.", StringComparison.Ordinal))
+            return new(1, 1, [0, 0, 0, 0]);
+        if (texture.Resource.StartsWith("Resources.Floor.", StringComparison.Ordinal))
+            return new(1, 1, [255, 255, 255, 255]);
+        throw new FileNotFoundException("Floor texture is missing.", texture.Resource);
+    }
 
     private TextureBinding LoadTexture(FloorTexture texture,
         IReadOnlyDictionary<FloorTexture, ImageDecoder.RgbaImage>? preparedTextures = null)

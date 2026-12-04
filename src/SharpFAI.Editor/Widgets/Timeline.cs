@@ -1,6 +1,8 @@
 using System.Globalization;
 using ImGui4NET;
 using OpenTK.Mathematics;
+using SharpFAI.Editor.Presentation;
+using SharpFAI.Editor.Timing;
 using SharpFAI.Player.Engine;
 
 namespace SharpFAI.Editor.Widgets;
@@ -129,17 +131,17 @@ public sealed unsafe partial class Timeline
     /// <summary>
     /// Draw the timeline. Returns true when the playhead moved this frame.
     /// </summary>
-    public bool Draw(string id) => Draw(id, null, null, null, [], [], -1, null, false, true, false, double.NaN, out _, out _);
+    public bool Draw(string id) => Draw(id, null, null, null, [], [], -1, null, false, true, false, double.NaN, null, out _, out _);
 
     internal bool DrawChart(string id, double duration, EditorBeatClock clock, EditorTimeSignatures signatures,
         ReadOnlySpan<double> floorTimes, ReadOnlySpan<TimelineEventTrack> eventTracks, int selectedFloor, int? rangeAnchor, bool editing, bool canSeek,
-        bool playing, double previousPlayhead, out int floor, out bool extend) =>
+        bool playing, double previousPlayhead, TimelineFloorDragContext? floorDragContext, out int floor, out bool extend) =>
         Draw(id, duration, clock, signatures, floorTimes, eventTracks, selectedFloor, rangeAnchor, editing, canSeek, playing,
-            previousPlayhead, out floor, out extend);
+            previousPlayhead, floorDragContext, out floor, out extend);
 
     private bool Draw(string id, double? duration, EditorBeatClock? clock, EditorTimeSignatures? signatures,
         ReadOnlySpan<double> floorTimes, ReadOnlySpan<TimelineEventTrack> eventTracks, int selectedFloor, int? rangeAnchor, bool editing, bool canSeek,
-        bool playing, double previousPlayhead, out int floor, out bool extend)
+        bool playing, double previousPlayhead, TimelineFloorDragContext? floorDragContext, out int floor, out bool extend)
     {
         floor = -1;
         extend = false;
@@ -175,8 +177,9 @@ public sealed unsafe partial class Timeline
 
         int left = (int)ImGuiMouseButton.ImGuiMouseButton_Left;
         bool clicked = ImGui.IsMouseClicked(left) != 0;
+        bool released = ImGui.IsMouseReleased(left) != 0;
         bool dragging = canSeek && active && ImGui.IsMouseDragging(left, 4f) != 0;
-        bool finishRange = canSeek && _rangeDragStart.HasValue && _rangeDragMoved && ImGui.IsMouseReleased(left) != 0;
+        bool finishRange = canSeek && _rangeDragStart.HasValue && _rangeDragMoved && released;
         ImGuiIO* io = ImGui.GetIO();
         ImVec2 mouse = ImGui.GetMousePos();
         hovered &= mouse.x >= origin.x;
@@ -198,6 +201,8 @@ public sealed unsafe partial class Timeline
         }
         if (!canSeek) _chartGestureStartedInPlot = false;
         else if (clicked && active) _chartGestureStartedInPlot = hovered;
+        UpdateFloorPress(floorDragContext, clicked && active && hovered && onFloors && io->KeyCtrl == 0 &&
+            io->KeyShift == 0 && io->KeyAlt == 0 && io->KeySuper == 0, active, released, mouse.x, origin, size.x, selectedFloor);
         dragging &= _chartGestureStartedInPlot;
         bool playheadMoved = false;
         bool wheel = hovered && AllowZoom && MathF.Abs(io->MouseWheel) > 0.001f;
@@ -221,7 +226,7 @@ public sealed unsafe partial class Timeline
             ViewLength = Math.Clamp(ViewLength, MinimumViewLength, Math.Max(MinimumViewLength, end));
             ViewStart = TimelineNavigation.ClampStart(ViewStart, ViewLength, end);
             double margin = Math.Min(.18, 64 / (double)size.x);
-            if (dragging)
+            if (dragging || active && _floorPointDragging)
             {
                 double pointer = (mouse.x - origin.x) / (double)size.x;
                 ViewStart = TimelineNavigation.DragScroll(ViewStart, ViewLength, end, pointer, margin, io->DeltaTime);
@@ -233,6 +238,8 @@ public sealed unsafe partial class Timeline
             }
         }
 
+        bool floorPressOwned = _floorPress is not null;
+        (int clickedFloor, bool clearRange) = ResolveFloorPress(released, mouse.x, origin, size.x);
         ImDrawList.PushClipRect(draw, origin, max, 1);
         DrawTracks(draw, in origin, in size, hovered ? mouse.y : float.NegativeInfinity);
         DrawWaveform(draw, origin, size.x);
@@ -259,7 +266,7 @@ public sealed unsafe partial class Timeline
         {
             HoveringPlaybackRange = hovered && mouse.x >= XAt(range.Start, origin.x, size.x) - 2 &&
                 mouse.x <= XAt(range.End, origin.x, size.x) + 2;
-            if (canSeek && clicked && active && hovered && PickedTimeSignatureBeat is null &&
+            if (clearRange || !floorPressOwned && canSeek && clicked && active && hovered && PickedTimeSignatureBeat is null &&
                 !SelectingPlaybackRange && !_floorRangeGesture && !HoveringPlaybackRange)
             {
                 RangeClearedBySeek = true;
@@ -273,7 +280,7 @@ public sealed unsafe partial class Timeline
         if (duration is double length && clock is not null && signatures is not null)
         {
             bool snap = io->KeyShift != 0;
-            if (!SelectingPlaybackRange && (hovered && onFloors && !dragging || _floorRangeGesture && dragging))
+            if (!floorPressOwned && !SelectingPlaybackRange && (hovered && onFloors && !dragging || _floorRangeGesture && dragging))
             {
                 double time = TimeAt(Math.Clamp(mouse.x, origin.x, max.x), origin.x, size.x);
                 int nearest = TimelineFloorTimes.Nearest(floorTimes, time,
@@ -290,7 +297,13 @@ public sealed unsafe partial class Timeline
                     }
                 }
             }
-            if (canSeek && active && _chartGestureStartedInPlot && PickedEventGroup is null && !SelectingPlaybackRange && (clicked || dragging) &&
+            if (clickedFloor >= 0)
+            {
+                floor = clickedFloor;
+                Playhead = Math.Clamp(floorTimes[floor], 0, length);
+                playheadMoved = true;
+            }
+            else if (canSeek && active && _chartGestureStartedInPlot && PickedEventGroup is null && !SelectingPlaybackRange && (clicked || dragging) &&
                 (!_floorRangeGesture || floor >= 0))
             {
                 float x = Math.Clamp(mouse.x, origin.x, max.x);
@@ -321,6 +334,7 @@ public sealed unsafe partial class Timeline
         }
 
         DrawPlayhead(draw, in origin, in size);
+        DrawFloorDragPreview(draw, origin, size);
         ImDrawList.PopClipRect(draw);
 
         ImVec2 outerOrigin = WidgetDraw.V2(origin.x - gutter, origin.y);

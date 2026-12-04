@@ -90,7 +90,7 @@ public sealed unsafe class SpriteRenderer : IDisposable
     public SpriteRenderer()
     {
         // Planet atlas ----
-        ImageDecoder.RgbaImage planet = ImageDecoder.Decode(EmbeddedAssets.Read("Resources.planet.png"));
+        ImageDecoder.RgbaImage planet = DecodePlanetAtlas();
         {
             TextureSize = new Vector2(planet.Width, planet.Height);
             _vertical = planet.Height % PlanetFrameCount == 0;
@@ -111,6 +111,26 @@ public sealed unsafe class SpriteRenderer : IDisposable
         // Particle program ----
         (_particleVao, _particleVbo, _particleInstanceVbo) = CreateInstancedQuad();
         BuildParticleProgram();
+    }
+
+    internal static ImageDecoder.RgbaImage DecodePlanetAtlas() => EmbeddedAssets.Read("Resources.planet.png") is { } data
+        ? ImageDecoder.Decode(data) : CreateFallbackPlanetAtlas();
+
+    internal static ImageDecoder.RgbaImage CreateFallbackPlanetAtlas()
+    {
+        const int width = 110, frameHeight = 80, frameBytes = width * frameHeight * 4;
+        byte[] pixels = new byte[frameBytes * PlanetFrameCount];
+        for (int y = 0; y < frameHeight; y++)
+        for (int x = 0; x < width; x++)
+        {
+            float dx = x + .5f - width / 2f, dy = y + .5f - frameHeight / 2f;
+            int offset = (y * width + x) * 4;
+            pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 255;
+            pixels[offset + 3] = (byte)(255 * Math.Clamp(34f - MathF.Sqrt(dx * dx + dy * dy), 0, 1));
+        }
+        for (int frame = 1; frame < PlanetFrameCount; frame++)
+            pixels.AsSpan(0, frameBytes).CopyTo(pixels.AsSpan(frame * frameBytes, frameBytes));
+        return new(width, frameHeight * PlanetFrameCount, pixels);
     }
 
     internal static int UploadPlanetTrailTexture()

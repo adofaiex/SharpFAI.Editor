@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using NUnit.Framework;
+using SharpFAI.Player.Desktop;
 
 namespace SharpFAI.Player.Tests;
 

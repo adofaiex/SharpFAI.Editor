@@ -1,5 +1,7 @@
 using Newtonsoft.Json.Linq;
 using OpenTK.Mathematics;
+using SharpFAI.Player.AudioOutput;
+using SharpFAI.Player.Capture;
 using SharpFAI.Player;
 using SharpFAI.Player.Engine;
 using SharpFAI.Serialization;

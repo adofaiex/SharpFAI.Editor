@@ -1,3 +1,5 @@
+using SharpFAI.Editor.Timing;
+
 namespace SharpFAI.Editor.Widgets;
 
 internal static class TimelineNavigation

@@ -4,6 +4,8 @@ using System.IO.Compression;
 using System.IO.Hashing;
 using System.Text;
 using NUnit.Framework;
+using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Storage;
 
 namespace SharpFAI.Editor.Tests;
 

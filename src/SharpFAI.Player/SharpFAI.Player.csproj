@@ -29,9 +29,9 @@
     <EmbeddedResource Include="Resources\Shaders\**\*.vert" />
     <EmbeddedResource Include="Resources\Shaders\**\*.frag" />
     <EmbeddedResource Include="Resources\kick.wav" />
-    <EmbeddedResource Include="Resources\planet.png" />
+    <EmbeddedResource Include="Resources\planet.png" Condition="Exists('Resources\planet.png')" />
     <EmbeddedResource Include="Resources\particle.png" />
-    <EmbeddedResource Include="Resources\DefaultNullDecoration.png" />
+    <EmbeddedResource Include="Resources\DefaultNullDecoration.png" Condition="Exists('Resources\DefaultNullDecoration.png')" />
     <EmbeddedResource Include="Resources\SharpFAI.png" />
     <EmbeddedResource Include="Resources\Fonts\NotoSansCJK-Regular.otf" LogicalName="SharpFAI.Player.NotoSansCJK" />
     <EmbeddedResource Include="Resources\Fonts\NotoSansCJK-LICENSE.txt" />

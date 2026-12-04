@@ -10,7 +10,8 @@ internal static class ObjectDecorationArt
     internal const string FloorKey = "\0object-floor";
     internal const string FloorGlowKey = "\0object-floor-glow";
     private static readonly Lazy<ImageDecoder.RgbaImage[]> Planet = new(LoadPlanet);
-    private static readonly Lazy<ImageDecoder.RgbaImage> FloorGlow = new(() => Load("Resources.PlayerIcons.light_white.png"));
+    private static readonly Lazy<ImageDecoder.RgbaImage> FloorGlow = new(() =>
+        Load("Resources.PlayerIcons.light_white.png", new ImageDecoder.RgbaImage(1, 1, [0, 0, 0, 0])));
     internal static readonly ImageDecoder.RgbaImage Particle = new(1, 1, [255, 255, 255, 255]);
 
     private static string PlanetFrameKey(int frame) => frame == 0 ? PlanetKey : $"{PlanetKey}-{frame}";
@@ -65,7 +66,8 @@ internal static class ObjectDecorationArt
 
     private static ImageDecoder.RgbaImage[] LoadPlanet()
     {
-        var atlas = Load("Resources.planet.png");
+        var atlas = SpriteRenderer.DecodePlanetAtlas();
+        ImageDecoder.FlipVertically(atlas.Pixels, atlas.Width, atlas.Height);
         if (atlas.Height % SpriteRenderer.PlanetFrameCount != 0)
             throw new InvalidDataException("The planet atlas does not contain 11 equal rows.");
         int frameHeight = atlas.Height / SpriteRenderer.PlanetFrameCount;
@@ -90,9 +92,11 @@ internal static class ObjectDecorationArt
         return new(size, size, rgba);
     }
 
-    private static ImageDecoder.RgbaImage Load(string resource)
+    private static ImageDecoder.RgbaImage Load(string resource, ImageDecoder.RgbaImage? fallback = null)
     {
-        var image = ImageDecoder.Decode(EmbeddedAssets.Read(resource) ?? throw new InvalidOperationException(resource));
+        if (EmbeddedAssets.Read(resource) is not { } data)
+            return fallback ?? throw new InvalidOperationException(resource);
+        var image = ImageDecoder.Decode(data);
         ImageDecoder.FlipVertically(image.Pixels, image.Width, image.Height);
         return image;
     }

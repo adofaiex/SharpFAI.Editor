@@ -37,6 +37,9 @@
   <data name="PlaybackPerformance" xml:space="preserve"><value>Playback Performance</value></data>
   <data name="PerformanceLive" xml:space="preserve"><value>Live Resources</value></data>
   <data name="PerformancePlaybackFrames" xml:space="preserve"><value>Playback Frame Intervals</value></data>
+  <data name="SetSpeedSyncTimeline" xml:space="preserve"><value>Sync Timeline</value></data>
+  <data name="SetSpeedSyncTimelineHelp" xml:space="preserve"><value>Use the tile’s outgoing BPM and the selected time signature on the timeline only. This is not saved to the chart.</value></data>
+  <data name="SetSpeedSyncedMeterHelp" xml:space="preserve"><value>This marker follows a Set Speed event. Edit it in that event’s panel.</value></data>
   <data name="AudioMonitor" xml:space="preserve"><value>Live Spectrum</value></data>
   <data name="AudioMonitorNoMusic" xml:space="preserve"><value>A chart with loaded music is required.</value></data>
   <data name="AudioMonitorPeakCount" xml:space="preserve"><value>Peak labels</value></data>
@@ -432,7 +435,7 @@
   <data name="Option_Blend" xml:space="preserve"><value>Blend</value></data>
   <data name="Option_Fixed" xml:space="preserve"><value>Fixed</value></data>
   <data name="LockPath" xml:space="preserve"><value>Lock path</value></data>
-  <data name="PlaybackSpeedHelp" xml:space="preserve"><value>Ctrl+wheel: 10 percentage points · Ctrl+Shift+wheel: 1 point · Ctrl+Space: play at configured speed</value></data>
+  <data name="PlaybackSpeedHelp" xml:space="preserve"><value>Ctrl+wheel: 10 percentage points · Ctrl+Shift+wheel: 1 point · Ctrl+Alt+wheel: 0.01 point · Ctrl+Space: play at configured speed</value></data>
   <data name="QuickAudition" xml:space="preserve"><value>Quick audition</value></data>
   <data name="AuditionMixed" xml:space="preserve"><value>Mixed</value></data>
   <data name="AuditionMusicOnly" xml:space="preserve"><value>Music only</value></data>

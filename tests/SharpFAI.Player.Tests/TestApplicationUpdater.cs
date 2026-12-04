@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using SharpFAI.Player.Updates;
 
 namespace SharpFAI.Player.Tests;
 

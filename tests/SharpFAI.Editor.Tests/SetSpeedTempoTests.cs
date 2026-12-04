@@ -1,5 +1,6 @@
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using SharpFAI.Editor.Timing;
 using SharpFAI.Player.Engine;
 using SharpFAI.Serialization;
 using SharpFAI.Util;

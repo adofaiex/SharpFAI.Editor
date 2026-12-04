@@ -1,4 +1,5 @@
 using Newtonsoft.Json.Linq;
+using SharpFAI.Editor.Chart;
 using SharpFAI.Player.Engine;
 using SharpFAI.Serialization;
 using System.Globalization;

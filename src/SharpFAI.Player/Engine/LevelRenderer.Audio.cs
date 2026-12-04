@@ -1,3 +1,4 @@
+using SharpFAI.Player.AudioOutput;
 using SharpFAI.Player.Engine.Audio;
 using Thrust.Audio;
 using SharpFAI.Framework;

@@ -5,7 +5,10 @@ using NUnit.Framework;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
+using SharpFAI.Editor.Diagnostics;
 using SharpFAI.Editor.Mods;
+using SharpFAI.Editor.Overlays;
+using SharpFAI.Editor.Presentation;
 using SharpFAI.ModApi;
 using SharpFAI.Player.ModSupport;
 

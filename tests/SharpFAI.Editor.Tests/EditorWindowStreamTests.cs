@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using SharpFAI.Editor.Remote;
 using SharpFAI.ModApi;
 
 namespace SharpFAI.Editor.Tests;

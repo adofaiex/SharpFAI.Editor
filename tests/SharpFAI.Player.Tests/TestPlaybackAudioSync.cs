@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using OpenTK.Audio.OpenAL;
+using SharpFAI.Player.AudioOutput;
 using SharpFAI.Player.Engine;
 using SharpFAI.Player.ModSupport;
 using Thrust.Audio;

@@ -118,6 +118,7 @@ internal static class GameAssetPreparation
                         copy.Complete($"{assemblies.Length} assemblies");
                     }
                     string exported = Path.Combine(rip, "ExportedProject", "Assets");
+                    PlayerTextures.Collect(exported, destination, cancellation);
                     await new AssetCompiler(destination, hlslcc).CompileAsync(exported, layout, staging, cancellation,
                         connectorTexture);
                 }
@@ -129,6 +130,7 @@ internal static class GameAssetPreparation
             }
 
             cancellation.ThrowIfCancellationRequested();
+            PlayerTextures.Install(workspace, destination, cancellation);
             using var publish = new ConsoleProgressBar("Selecting the prepared resources for builds");
             string next = Path.Combine(staging, "Prepared.current");
             File.WriteAllText(next, fingerprint);

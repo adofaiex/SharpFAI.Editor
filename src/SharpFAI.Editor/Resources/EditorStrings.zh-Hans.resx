@@ -409,7 +409,7 @@
   <data name="Option_Blend" xml:space="preserve"><value>混合</value></data>
   <data name="Option_Fixed" xml:space="preserve"><value>固定</value></data>
   <data name="LockPath" xml:space="preserve"><value>锁定轨道</value></data>
-  <data name="PlaybackSpeedHelp" xml:space="preserve"><value>Ctrl+滚轮：每格调 10 个百分点 · Ctrl+Shift+滚轮：每格调 1 点 · Ctrl+Space：按设定倍率播放</value></data>
+  <data name="PlaybackSpeedHelp" xml:space="preserve"><value>Ctrl+滚轮：每格调 10 个百分点 · Ctrl+Shift+滚轮：每格调 1 点 · Ctrl+Alt+滚轮：每格调 0.01 点 · Ctrl+Space：按设定倍率播放</value></data>
   <data name="QuickAudition" xml:space="preserve"><value>快速试听</value></data>
   <data name="AuditionMixed" xml:space="preserve"><value>混合</value></data>
   <data name="AuditionMusicOnly" xml:space="preserve"><value>仅音乐</value></data>
@@ -837,6 +837,9 @@
   <data name="PlaybackPerformance" xml:space="preserve"><value>播放性能</value></data>
   <data name="PerformanceLive" xml:space="preserve"><value>实时资源</value></data>
   <data name="PerformancePlaybackFrames" xml:space="preserve"><value>播放帧间隔</value></data>
+  <data name="SetSpeedSyncTimeline" xml:space="preserve"><value>同步时间轴</value></data>
+  <data name="SetSpeedSyncTimelineHelp" xml:space="preserve"><value>仅在时间轴上使用该砖块变速后的 BPM 和所选拍号，不写入关卡。</value></data>
+  <data name="SetSpeedSyncedMeterHelp" xml:space="preserve"><value>此拍号跟随变速事件，请在对应事件面板中修改。</value></data>
   <data name="AudioMonitor" xml:space="preserve"><value>实时频谱</value></data>
   <data name="AudioMonitorNoMusic" xml:space="preserve"><value>请打开音乐已加载的铺面。</value></data>
   <data name="AudioMonitorPeakCount" xml:space="preserve"><value>峰值标注数量</value></data>

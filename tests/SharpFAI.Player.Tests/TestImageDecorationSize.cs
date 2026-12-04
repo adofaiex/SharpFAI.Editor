@@ -1,6 +1,7 @@
 using Newtonsoft.Json.Linq;
 using OpenTK.Mathematics;
 using SharpFAI.Framework;
+using SharpFAI.Player.Capture;
 using SharpFAI.Player.Engine;
 using SharpFAI.Player.Engine.Events;
 using SharpFAI.Player.Engine.Play;
@@ -14,6 +15,21 @@ namespace SharpFAI.Player.Tests;
 
 public sealed class TestImageDecorationSize
 {
+    [Test]
+    public void MissingPlanetAtlasStillProducesVisibleSpritesAcrossTheAnimation()
+    {
+        var atlas = SpriteRenderer.CreateFallbackPlanetAtlas();
+        Assert.That(atlas.Height % SpriteRenderer.PlanetFrameCount, Is.Zero);
+        int frameHeight = atlas.Height / SpriteRenderer.PlanetFrameCount;
+        for (int frame = 0; frame < SpriteRenderer.PlanetFrameCount; frame++)
+        {
+            int top = frame * frameHeight;
+            int center = ((top + frameHeight / 2) * atlas.Width + atlas.Width / 2) * 4 + 3;
+            Assert.That(atlas.Pixels[center], Is.EqualTo(255));
+            Assert.That(atlas.Pixels[top * atlas.Width * 4 + 3], Is.Zero);
+        }
+    }
+
     [Test]
     public void EachDecorationKindCanBeHiddenAndRestoredAtTheSameTime()
     {
@@ -1001,14 +1017,19 @@ public sealed class TestImageDecorationSize
         var timeline = BuildTimeline(decoration.ToString(), version: 19)!;
         string first = ObjectDecorationArt.PlanetImageAt(0);
         string second = ObjectDecorationArt.PlanetImageAt(.1);
+        var atlas = SpriteRenderer.DecodePlanetAtlas();
+        ImageDecoder.FlipVertically(atlas.Pixels, atlas.Width, atlas.Height);
+        int frameHeight = atlas.Height / SpriteRenderer.PlanetFrameCount;
+        int frameBytes = atlas.Width * frameHeight * 4;
         Assert.Multiple(() =>
         {
             Assert.That(timeline.Items.Single().Initial.Tint, Is.EqualTo(new Vector4(red, green, blue, 1f)));
             Assert.That(second, Is.Not.EqualTo(first));
             Assert.That(ObjectDecorationArt.PlanetImageAt(1), Is.EqualTo(second));
-            Assert.That(timeline.Images[first].Height, Is.EqualTo(80));
-            Assert.That(timeline.Images[second].Height, Is.EqualTo(timeline.Images[first].Height));
-            Assert.That(timeline.Images[second].Pixels, Is.Not.EqualTo(timeline.Images[first].Pixels));
+            Assert.That(timeline.Images[first].Height, Is.EqualTo(frameHeight));
+            Assert.That(timeline.Images[second].Height, Is.EqualTo(frameHeight));
+            Assert.That(timeline.Images[first].Pixels, Is.EqualTo(atlas.Pixels[..frameBytes]));
+            Assert.That(timeline.Images[second].Pixels, Is.EqualTo(atlas.Pixels[frameBytes..(2 * frameBytes)]));
         });
     }
 

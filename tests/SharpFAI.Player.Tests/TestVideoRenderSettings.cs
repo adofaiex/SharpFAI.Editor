@@ -1,4 +1,5 @@
 using SharpFAI.Serialization;
+using SharpFAI.Player.Capture;
 using SharpFAI.Player.Engine;
 using Thrust.Audio;
 

@@ -1,4 +1,7 @@
 using ImGui4NET;
+using SharpFAI.Editor.Inspector;
+using SharpFAI.Editor.Presentation;
+using SharpFAI.Editor.Timing;
 
 namespace SharpFAI.Editor.Widgets;
 

@@ -3,6 +3,13 @@ using System.Runtime;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
+using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Inspector;
+using SharpFAI.Editor.Presentation;
+using SharpFAI.Editor.Storage;
+using SharpFAI.Player.AudioOutput;
+using SharpFAI.Player.Desktop;
+using SharpFAI.Player.Updates;
 
 namespace SharpFAI.Editor;
 
@@ -14,10 +21,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (SharpFAI.Player.ApplicationUpdater.HandleLaunch(ref args, out int updaterExit))
+        if (ApplicationUpdater.HandleLaunch(ref args, out int updaterExit))
             return updaterExit;
-        if (args is [SharpFAI.Player.PlaybackAudio.ProbeArgument])
-            return SharpFAI.Player.PlaybackAudio.RunProbe();
+        if (args is [PlaybackAudio.ProbeArgument])
+            return PlaybackAudio.RunProbe();
         if (args is ["--help" or "-h"])
         {
             Console.WriteLine(Usage);
@@ -65,7 +72,7 @@ internal static class Program
             }
         }
 
-        SharpFAI.Player.PlaybackAudio.Configure(typeof(Program).Assembly, noAudio);
+        PlaybackAudio.Configure(typeof(Program).Assembly, noAudio);
         // Favor background collections when large charts keep many objects live.
         GCSettings.LatencyMode = GCLatencyMode.SustainedLowLatency;
         if (language is not null)
@@ -90,7 +97,7 @@ internal static class Program
             ClientSize = new Vector2i(1440, 860),
             MinimumClientSize = new Vector2i(960, 620),
             Title = "SharpFAI Editor",
-            Icon = SharpFAI.Player.ApplicationIcon.Load(),
+            Icon = ApplicationIcon.Load(),
             APIVersion = new Version(4, 1),
             Profile = ContextProfile.Core,
             Vsync = VSyncMode.On,
