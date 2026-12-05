@@ -16,17 +16,24 @@ internal static class ApplicationUpdater
     private const string Backup = "previous";
     private const string Receipt = "result.txt";
     private static readonly string Helper = OperatingSystem.IsWindows() ? "helper.exe" : "helper";
-    private static readonly Version Current = new((Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(0, 0, 0)).ToString(3));
+    private static readonly Version Current = ResolveCurrentVersion(Assembly.GetEntryAssembly());
     private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     public static string? Executable => Assembly.GetEntryAssembly()?.Location == "" ? Environment.ProcessPath : null;
+    internal static string? UpdateDownloadDirectory { get; set; }
+    internal static Action<Staged, string[]>? PlatformInstaller { get; set; }
+    public static bool CanInstall => Executable is not null || PlatformInstaller is not null;
     public static string CurrentVersion => Current.ToString(3);
     public static string? RestartError { get; private set; }
+
+    internal static Version ResolveCurrentVersion(Assembly? entryAssembly) =>
+        new((entryAssembly ?? typeof(ApplicationUpdater).Assembly).GetName().Version?.ToString(3) ?? "0.0.0");
 
     internal sealed record Release(Version Version, Uri Download, long Size, string Sha256, Uri Page, string Notes);
     internal sealed record Staged(Release Release, string Target, Guid Token)
     {
         public string Directory => StagePath(Target, Token);
+        public string PayloadPath => Path.Combine(Directory, Payload);
         public void Delete() => Clean(Directory);
     }
 
@@ -50,7 +57,9 @@ internal static class ApplicationUpdater
         if (tag is not { Length: > 1 } || tag[0] != 'v' || !Version.TryParse(tag[1..], out var version) ||
             version.Build < 0 || version.Revision >= 0 || version <= current) return null;
 
-        string extension = rid.StartsWith("win-", StringComparison.Ordinal) ? ".exe" : "";
+        string extension = rid.StartsWith("win-", StringComparison.Ordinal)
+            ? ".exe"
+            : rid.StartsWith("android-", StringComparison.Ordinal) ? ".apk" : "";
         string name = $"SharpFAI.Editor-{rid}-{version}{extension}";
         string expected = $"https://github.com/{Project}/releases/download/{tag}/{name}";
         foreach (var asset in release.GetProperty("assets").EnumerateArray())
@@ -73,7 +82,17 @@ internal static class ApplicationUpdater
 
     public static async Task<Staged> DownloadAsync(Release release, Action<long> progress, CancellationToken token)
     {
-        string target = Executable ?? throw new InvalidOperationException("Install updates from a published SharpFAI executable.");
+        string? target = null;
+        if (PlatformInstaller is not null && UpdateDownloadDirectory is { } downloadDirectory)
+        {
+            Directory.CreateDirectory(downloadDirectory);
+            string fileName = Path.GetFileName(release.Download.LocalPath);
+            if (fileName.Length == 0) throw new InvalidDataException("The update download URL has no file name.");
+            target = Path.Combine(downloadDirectory, fileName);
+        }
+        target ??= Executable;
+        if (target is null)
+            throw new InvalidOperationException("Install updates from a published SharpFAI executable or an Android package.");
         var staged = new Staged(release, target, Guid.NewGuid());
         System.IO.Directory.CreateDirectory(staged.Directory);
         try
@@ -87,7 +106,8 @@ internal static class ApplicationUpdater
             {
                 await CopyVerifiedAsync(source, destination, release, progress, token).ConfigureAwait(false);
             }
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, File.GetUnixFileMode(target));
+            if (!OperatingSystem.IsWindows() && File.Exists(target))
+                File.SetUnixFileMode(path, File.GetUnixFileMode(target));
             return staged;
         }
         catch
@@ -116,6 +136,12 @@ internal static class ApplicationUpdater
 
     public static void StartInstaller(Staged staged, string[] restartArguments)
     {
+        if (PlatformInstaller is { } installer)
+        {
+            installer(staged, restartArguments);
+            return;
+        }
+
         using var current = Process.GetCurrentProcess();
         string helper = Path.Combine(staged.Directory, Helper);
         File.Copy(staged.Target, helper, overwrite: true);

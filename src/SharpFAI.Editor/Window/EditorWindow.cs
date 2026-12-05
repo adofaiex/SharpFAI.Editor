@@ -30,6 +30,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         ? "DecorationInspector" : "TileInspector") + "###inspector";
     private string PaletteWindow => L.T(_showTimeline ? _showPalette ? "TimelineAndEvents" : "Timeline" : "Palette") + "###palette";
     private static string ParticleWindow => L.T("ParticleEditor") + "###particle";
+    private static string FreqTrackWindow =>
+        (L.IsChinese ? "辅助铺设工具" : "Frequency Track") + "###freq-track";
     private static string BranchWindow => (L.IsChinese ? "分轨" : "Branches") + "###branches";
     private static string BranchCanvasWindow => (L.IsChinese ? "分轨画布" : "Branch canvas") + "###branch-canvas";
     private static uint EditorDockspaceId => ImGui.GetID("##editor-dockspace");
@@ -251,7 +253,9 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
                 _playbackPerformance.Draw(SeekPerformanceSample, _runtimePerformance.Sample(L.IsChinese,
                     _gpuTiming.Milliseconds, _gpuTiming.RendererName, _gpuTiming.IsSupported != false));
             DrawAudioMonitor();
+            DrawFreqTrack();
             DrawApplicationUpdate();
+            DrawAbout();
             DrawDialogs();
             DrawCompatibleExport();
             _settingsWindow.Draw(L.IsChinese, editor: true, SharpFAI.Player.ApplicationSettings.EditorDefaults,
@@ -559,6 +563,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             {
                 _showSettings = _showDecorations = _showInspector = _showPalette = _showTimeline = _resetLayout = true;
                 _showParticle = false;
+                _showFreqTrack = false;
             }
             ImGui.EndMenu();
         }
@@ -613,6 +618,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             if (ImGui.MenuItem(L.T("PlaybackPerformance"), null, (byte)(_playbackPerformance.IsOpen ? 1 : 0)) != 0)
                 _playbackPerformance.IsOpen = !_playbackPerformance.IsOpen;
             ToggleMenu(L.T("AudioMonitor"), ref _audioMonitor.IsOpen);
+            ToggleMenu(L.IsChinese ? "辅助铺设工具" : "Frequency Track", ref _showFreqTrack);
             _modUi?.DrawItems(MenuSlot.Tools);
             ImGui.EndMenu();
         }
@@ -620,6 +626,9 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         if (ImGui.BeginMenu(L.T("MenuHelp")) != 0)
         {
             ToggleMenu(L.T("Shortcuts"), ref _showShortcuts, "Alt+Shift+H");
+            ImGui.Separator();
+            if (ImGui.MenuItem(L.T("About")) != 0)
+                _openAbout = true;
             if (_applicationUpdate is { } updater && ImGui.MenuItem(L.T("CheckForUpdates")) != 0)
                 updater.CheckNow();
             _modUi?.DrawItems(MenuSlot.Help);

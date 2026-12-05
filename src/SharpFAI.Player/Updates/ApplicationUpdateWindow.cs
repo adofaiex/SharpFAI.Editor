@@ -1,4 +1,5 @@
 using ImGui4NET;
+using SharpFAI.Player;
 
 namespace SharpFAI.Player.Updates;
 
@@ -67,12 +68,13 @@ internal sealed unsafe class ApplicationUpdateWindow : IDisposable
         {
             ImGui.TextUnformatted(Tr("当前版本 ", "Current version ") + ApplicationUpdater.CurrentVersion);
             if (_error is not null) ImGui.TextWrapped(_error);
-            string? installHint = ApplicationUpdater.Executable is null
+            string? installHint = !ApplicationUpdater.CanInstall
                 ? Tr("请使用发布版可执行文件安装更新。", "Run the published executable to install updates.") : null;
             if (_offer is { } offer)
             {
                 ImGui.TextUnformatted($"{Tr("可用更新", "Update available")} {offer.Version} · {offer.Size / (1024d * 1024):F1} MiB");
-                ImGui.TextLinkOpenURL(Tr("打开 GitHub Release", "Open GitHub release"), offer.Page.AbsoluteUri);
+                if (ImGui.TextLink(Tr("打开 GitHub Release", "Open GitHub release")) != 0)
+                    ExternalUrl.Open(offer.Page.AbsoluteUri);
                 ImGui.TextUnformatted(Tr("更新内容", "Release notes"));
                 if (offer.Notes.Length == 0)
                     ImGui.TextUnformatted(Tr("此版本未提供更新说明。", "No release notes were provided."));

@@ -7,7 +7,7 @@ namespace SharpFAI.Editor;
 internal sealed partial class EditorWindow
 {
     private ApplicationUpdateWindow? _applicationUpdate;
-    internal Func<string?, string[]>? RestartArguments { get; init; }
+    internal Func<string?, string[]>? RestartArguments { get; set; }
 
     private void DrawApplicationUpdate()
     {

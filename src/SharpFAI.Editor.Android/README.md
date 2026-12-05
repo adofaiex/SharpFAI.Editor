@@ -14,6 +14,7 @@
 - 自绘 ImGui 文件打开/保存对话框
 - OpenAL Soft 1.25.2 Android arm64 音频后端，使用 OpenSL ES 输出
 - 双指缩放谱面视图、时间轴和性能波形
+- 未处理托管异常会进入独立崩溃报告页，并支持复制完整堆栈
 
 Android 会优先创建 OpenGL ES 3.1 上下文，失败时回退到 OpenGL ES 3.0。共享着色器在编译前统一处理版本声明、桌面 `binding` 布局和浮点/整数精度。GLSL 3.30 会转换为 GLSL ES 3.00，GLSL 4.10 会转换为 GLSL ES 3.10，并强制使用 `highp` 精度。
 
@@ -28,6 +29,26 @@ Debug APK 输出位置：
 ```text
 src\SharpFAI.Editor.Android\bin\Debug\net11.0-android\android-arm64\com.sharpfai.editor-Signed.apk
 ```
+
+发布脚本会构建嵌入式程序集的 Release APK，并复制为：
+
+```text
+publish\SharpFAI.Editor-android-arm64-<版本>.apk
+```
+
+该全量 APK 只用于 GitHub Release，不进入桌面的 MultiPlatforms ZIP。
+
+## 更新
+
+应用启动时会检查 GitHub 最新正式版，也可以从「帮助 → 检查更新」手动触发。发现更高版本后，应用匹配 `SharpFAI.Editor-android-arm64-<版本>.apk`，下载到应用缓存并校验文件大小与 SHA-256。
+
+安装前会检查 Android 的“安装未知应用”权限。尚未授权时先打开当前应用的系统授权页，返回应用后自动继续安装；已授权时通过 `PackageInstaller` 交给系统安装器完成更新。Android 只允许在同一签名密钥签发的 APK 之间覆盖更新，正式 Release 必须持续使用同一签名。
+
+## 崩溃报告
+
+`SharpFaiApplication` 在应用启动时注册 .NET Android 的未处理异常事件。发生托管异常后，应用会把版本、设备和异常堆栈写入应用私有的 `files/CrashReports/last-crash.txt`，并打开独立 `CrashActivity`。
+
+崩溃页使用原生 Android 控件显示报告，文本可选择，也可点击“复制堆栈”写入系统剪贴板。该处理器不捕获 `SIGSEGV`、`SIGABRT` 等原生进程崩溃。
 
 ## 安装
 

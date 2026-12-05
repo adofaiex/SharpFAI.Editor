@@ -1,10 +1,12 @@
 # SharpFAI Editor 使用手册与功能介绍
 
-适用版本 **1.0.7**。SharpFAI Editor 是《冰与火之舞》（ADOFAI）的非官方谱面编辑器，可用于铺设轨道、编辑事件与装饰、校对节奏，以及预览、试玩和导出谱面视频。同一程序也能以 SharpFAI Player 模式独立播放和渲染。
+适用版本 **1.1.1**。SharpFAI Editor 是《冰与火之舞》（ADOFAI）的非官方谱面编辑器，可用于铺设轨道、编辑事件与装饰、校对节奏，以及预览、试玩和导出谱面视频。同一程序也能以 SharpFAI Player 模式独立播放和渲染。
 
 - [下载与第一次制作](#下载与第一次制作)
+- [Android 客户端](#android-客户端)
 - [认识工作区](#认识工作区)
 - [编辑轨道与剪贴板](#编辑轨道与剪贴板)
+- [分轨编辑](#分轨编辑)
 - [编辑事件与装饰](#编辑事件与装饰)
 - [时间轴、拍号与 A–B](#时间轴拍号与-ab)
 - [播放、试听与诊断](#播放试听与诊断)
@@ -16,16 +18,30 @@
 
 ## 下载与第一次制作
 
-发布版自带 .NET 运行时，需要支持 **OpenGL 4.1** 的图形环境。选择和系统架构一致的文件。 [GitHub Release v1.0.7](https://github.com/adofaiex/SharpFAI.Editor/releases/tag/v1.0.7)
+发布版自带 .NET 运行时，桌面版需要支持 **OpenGL 4.1** 的图形环境，Android 版需要 OpenGL ES 3.0 和 Android 7.0 或更高版本。选择和系统架构一致的文件。 [GitHub Release v1.1.1](https://github.com/adofaiex/SharpFAI.Editor/releases/tag/v1.1.1)
 
 | 平台 | 下载文件 | 启动方式 |
 | --- | --- | --- |
-| Windows x64 | `SharpFAI.Editor-win-x64-1.0.7.exe` | 双击，或从 PowerShell 启动 |
-| Linux x64 | `SharpFAI.Editor-linux-x64-1.0.7` | 执行 `chmod +x SharpFAI.Editor-linux-x64-1.0.7`，再执行 `./SharpFAI.Editor-linux-x64-1.0.7` |
-| macOS Intel | `SharpFAI.Editor-osx-x64-1.0.7` | 在终端用 `chmod +x` 授予执行权限，再用 `./文件名` 启动 |
-| macOS Apple Silicon | `SharpFAI.Editor-osx-arm64-1.0.7` | 同上，选择 arm64 版本 |
+| Windows x64 | `SharpFAI.Editor-win-x64-1.1.1.exe` | 双击，或从 PowerShell 启动 |
+| Linux x64 | `SharpFAI.Editor-linux-x64-1.1.1` | 执行 `chmod +x SharpFAI.Editor-linux-x64-1.1.1`，再执行 `./SharpFAI.Editor-linux-x64-1.1.1` |
+| macOS Intel | `SharpFAI.Editor-osx-x64-1.1.1` | 在终端用 `chmod +x` 授予执行权限，再用 `./文件名` 启动 |
+| macOS Apple Silicon | `SharpFAI.Editor-osx-arm64-1.1.1` | 同上，选择 arm64 版本 |
+| Android arm64 | `SharpFAI.Editor-android-arm64-1.1.1.apk` | 允许当前来源安装后点击 APK 安装 |
 
 使用多平台 ZIP 时，先解压到可写目录，再启动其中对应平台的文件。若使用文件夹版预览构建，运行目录内的可执行文件，随附的 DLL 和资源需要与程序一起保留。源码编译及原版素材准备见 [构建指南](build.md)。
+
+## Android 客户端
+
+Android 版与桌面编辑器共用菜单、面板、谱面画布和分轨编辑逻辑，并提供触摸与软键盘输入。
+
+1. 从 GitHub Release 下载 `SharpFAI.Editor-android-arm64-1.1.1.apk`。
+2. 首次安装时允许文件管理器或浏览器“安装未知应用”，然后打开 APK。
+3. 首次启动时允许 SharpFAI 访问共享存储。文件对话框默认进入 `/storage/emulated/0/SharpFAI`。
+4. 单指用于选择、拖动和铺砖；可拖动分轨窗口边缘调整大小，双指可缩放谱面画布、时间轴和性能波形。
+5. 使用硬件键盘或软键盘时，桌面版支持的文本、画布和播放快捷键仍然可用。
+6. 发生未处理的 .NET 异常时会进入独立崩溃报告页。报告包含版本、设备、系统和完整堆栈，可选择文本或点击“复制堆栈”。
+
+Android 启动时会检查 GitHub 正式版。发现新 APK 后，应用会显示版本和更新说明，下载并校验文件后请求“安装未知应用”权限，授权返回后交给系统安装器继续安装。更新包必须与当前安装包使用同一签名。
 
 ### 打开已有谱面
 
@@ -80,7 +96,22 @@ ZIP 会解压到原压缩包旁边以无后缀文件名命名的文件夹，例�
 
 `Ctrl+Shift+V` 合并内容并保留目标轨道。单个源块可应用到多个目标块。多个源块以一个目标块为起点依次应用到已有砖块，超出末尾的部分会截断。合并时会避开旋转等互斥事件槽的冲突。
 
-对单块砖用 `Ctrl+X` 会剪切其事件和关联装饰，砖块本身保留。只需复制当前事件实例时，用 `Ctrl+Shift+C`。在装饰面板选中装饰后，普通复制和粘贴会处理装饰选择。
+对单块砖用 `Ctrl+X` 会剪切其事件和关联装饰，砖块本身保留。`Ctrl+Shift+C` / `Ctrl+Shift+X` 只处理当前事件实例，`Ctrl+Alt+C` / `Ctrl+Alt+X` 处理当前砖块上同类型的全部事件。`Ctrl+Alt+V` 粘贴砖块内容时不带装饰。在装饰面板选中装饰后，普通复制和粘贴会处理装饰选择；`Ctrl+D` 可直接复制选中装饰，`Ctrl+L` 切换锁定。
+
+## 分轨编辑
+
+分轨用于在主轨某个时间点之后编辑一条独立轨道。主轨只允许创建一级分轨；分轨本身不能继续创建分轨。
+
+1. 回到主轨，选择锚点砖块。锚点必须位于第 1 格或之后，当前不能处于装饰选择、A–B 选区、手打模式或锁定轨道状态。
+2. 按 `Ctrl+Shift+B`，或使用「谱面 → 分轨 → 创建分轨」。新分轨会使用默认名称和颜色并自动打开。
+3. 在独立的「分轨画布」中铺砖、选择范围、复制粘贴、旋转、翻转、撤销和重做。点击主轨或分轨画布可切换当前编辑目标；两者的撤销历史相互独立。
+4. 在分轨列表中重命名、删除或切换分轨。`Ctrl+Shift+M` 可重新打开分轨窗口。
+5. 分轨第 0 格可添加「设置速度」来设置该分轨的起始 BPM；其他第 0 格事件仍受限制。
+6. 播放时，主轨到达分轨锚点后分轨立即从本地时间 0 开始，没有额外倒计时。主轨结束后，已经开始的分轨可继续播放。
+
+分轨使用独立渲染器、摄像机跟随和打击音。分轨第 0 格也会产生一次打击音；与主轨落点重合时，分轨打击音延后 1 毫秒。每个分轨在画布工具栏提供独立打击音音量。
+
+保存时，SharpFAI 会生成可直接在 ADOFAI 中游玩的外层合并谱面，同时把原始主轨和分轨写入 `sharpFaiAuthoring` 作者数据。再次用 SharpFAI 打开该文件时会恢复分轨编辑，而不是把合并后的 `999` 砖块当成普通轨道。导出原版兼容副本会移除作者数据。
 
 ## 编辑事件与装饰
 
@@ -197,7 +228,11 @@ ZIP 会解压到原压缩包旁边以无后缀文件名命名的文件夹，例�
 
 ### 检查更新
 
-程序启动时会检查 GitHub 正式版，也可在编辑器的「帮助 → 检查更新」手动触发。更新窗口会显示版本、下载体积、更新说明和对应 Release 链接。「稍后」关闭提示，「下载」交给发布版程序下载并校验当前平台的文件，再完成重启。使用源码构建或需要手动更新时，可从发布页下载。 [GitHub Releases](https://github.com/adofaiex/SharpFAI.Editor/releases)
+程序启动时会检查 GitHub 正式版，也可在编辑器的「帮助 → 检查更新」手动触发。更新窗口会显示版本、下载体积、更新说明和对应 Release 链接。「稍后」关闭提示，「下载」交给发布版程序下载并校验当前平台的文件，再完成重启。Android 使用同一下载与 SHA-256 校验流程；安装时会先请求“安装未知应用”权限，授权返回后交给系统安装 APK。Android 更新包必须使用与当前安装包相同的签名。使用源码构建或需要手动更新时，可从发布页下载。 [GitHub Releases](https://github.com/adofaiex/SharpFAI.Editor/releases)
+
+### 关于
+
+使用「帮助 → 关于」查看当前版本、作者和项目链接。窗口中的 B站与 GitHub 地址可直接点击，由桌面系统或 Android 浏览器打开。
 
 ### 安装 Mod
 
@@ -213,19 +248,19 @@ ZIP 会解压到原压缩包旁边以无后缀文件名命名的文件夹，例�
 
 ```powershell
 # 打开编辑器并载入谱面
-.\SharpFAI.Editor-win-x64-1.0.7.exe ".\chart\level.adofai"
+.\SharpFAI.Editor-win-x64-1.1.1.exe ".\chart\level.adofai"
 
 # 启动独立播放器
-.\SharpFAI.Editor-win-x64-1.0.7.exe --player --open ".\chart\level.adofai"
+.\SharpFAI.Editor-win-x64-1.1.1.exe --player --open ".\chart\level.adofai"
 
 # 保存第 12.5 秒的画面
-.\SharpFAI.Editor-win-x64-1.0.7.exe --player --open ".\chart\level.adofai" --shot ".\sample.png" --time 12.5
+.\SharpFAI.Editor-win-x64-1.1.1.exe --player --open ".\chart\level.adofai" --shot ".\sample.png" --time 12.5
 
 # 以 1080p60 导出视频
-.\SharpFAI.Editor-win-x64-1.0.7.exe --player --open ".\chart\level.adofai" --video ".\level.mp4" --size 1920x1080 --fps 60
+.\SharpFAI.Editor-win-x64-1.1.1.exe --player --open ".\chart\level.adofai" --video ".\level.mp4" --size 1920x1080 --fps 60
 
 # 查看播放器参数
-.\SharpFAI.Editor-win-x64-1.0.7.exe --player --help
+.\SharpFAI.Editor-win-x64-1.1.1.exe --player --help
 ```
 
 播放器内，自动模式可用空格或 `P` 播放暂停，`R` 回到开头，`M` 进入手打，进行手打时可用 `Esc` 退出手打。命令行可用 `--select` 为截图定位砖块，用 `--software-encoding` 软件编码，用 `--keep-frames` 保留视频帧，用 `--no-audio` 排查音频设备初始化问题。
@@ -240,18 +275,35 @@ ZIP 会解压到原压缩包旁边以无后缀文件名命名的文件夹，例�
 | --- | --- |
 | 新建 / 打开 / 打开上次的谱面 | `Ctrl+N` / `Ctrl+O` / `Ctrl+Shift+O` |
 | 保存 / 另存为 | `Ctrl+S` / `Ctrl+Shift+S` |
+| 退出编辑器 | `Ctrl+Q` |
 | 撤销 / 重做 | `Ctrl+Z` / `Ctrl+Y` 或 `Ctrl+Shift+Z` |
-| 选相邻砖块 / 扩选 / 跳首尾 | `←`、`→` / `Shift` + 方向键 / `Home`、`End` |
+| 选择相邻砖块 / 扩展范围 / 跳首尾 | `←`、`→` / `Shift` + 方向键 / `Home`、`End` |
 | 删除当前砖块 / 删除后一块 | `Backspace` / `Delete`，有选区时删除所选范围 |
+| 删除选区前一侧 / 后一侧 | `Ctrl+Backspace` / `Ctrl+Delete` |
+| 常用方向铺砖 | `Q W E` / `A D` / `Z S C`；`Shift` 显示扩展方向 |
+| 中旋 / 整圈 / 五边形 / 七边形 | `Tab` / `Shift+Space` / `F5` / `F7`；多边形时 `Shift` 反向 |
+| 使用角度工具的任意角度 | `Enter` 或小键盘 `Enter` |
+| 鼠标自由角度铺砖 | 按住右键瞄准，`Shift` 细化角度，保持右键时左键落砖 |
+| 缩放 / 平移画布 | 滚轮或 `-`、`=` / 左键拖动画布；Android 支持双指缩放 |
 | 复制 / 剪切 / 粘贴 / 合并 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` / `Ctrl+Shift+V` |
+| 复制或剪切当前事件 / 同类型全部事件 | `Ctrl+Shift+C`、`Ctrl+Shift+X` / `Ctrl+Alt+C`、`Ctrl+Alt+X` |
+| 粘贴时不包含装饰 | `Ctrl+Alt+V` |
+| 复制选中装饰 / 切换装饰锁定 | `Ctrl+D` / `Ctrl+L` |
 | 水平翻转 / 垂直翻转 | `Ctrl+L` / `Ctrl+Shift+L` |
 | 正向旋转 90° / 反向旋转 90° / 旋转 180° | `Ctrl+,` / `Ctrl+.` / `Ctrl+/` |
 | 改用自定义旋转步长 | 启用后使用 `Ctrl+Alt+,` 或 `Ctrl+Alt+.` |
 | 选事件类型 / 选同类实例 | `↑`、`↓` / `[`、`]`，也可用 `Shift+↑`、`Shift+↓` 逐实例切换 |
 | 添加当前类别的事件 / 切换类别 | `1` 至 `0` / `Ctrl` + 数字键 |
-| 查找砖块 / 查找注释 | `Alt+;` / `Alt+F` |
+| 查找砖块 / 查找注释 | `Alt+;` 或 `Ctrl+Shift+F` / `Alt+F` |
 | 设置或取消书签 / 跳转书签 | `Alt+B` / `Alt+←`、`Alt+→` |
+| 播放 / 暂停 | `Space` 或 `P` |
+| 按设定速度播放 / 半速播放 | `Ctrl+Space` / `Ctrl+P` |
+| 调整播放倍率 | `Ctrl` + 滚轮；加 `Shift` 每次 1%，加 `Alt` 每次 0.01% |
+| 手打模式 / 不死模式 | `Alt+A` / `Alt+N` |
+| 返回编辑并定位播放砖块 / 同时选中 | `Esc` / `Shift+Esc` |
+| 从主轨选区创建分轨 / 显示分轨窗口 | `Ctrl+Shift+B` / `Ctrl+Shift+M` |
 | 显示砖块编号 / 全屏 / 仅显示谱面 | `Ctrl+F` / `Alt+Enter` / `Alt+H` |
+| 调整界面缩放 | `Ctrl+-` / `Ctrl+=` |
 | 查看内置快捷键 | `Alt+Shift+H` |
 
 ## 常见问题

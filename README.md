@@ -39,7 +39,7 @@ Mod 安装、示例和热重载见 [Mod 开发指南](docs/modding.md)。SDK 接
 
 ## 打包与测试
 
-在仓库根目录通过 PowerShell 7 运行 [publish.ps1](publish.ps1)，可在 `publish/` 生成自包含的 Windows x64、Linux x64、macOS x64 和 macOS arm64 编辑器，并在 `publish/Mods/` 生成 MCP、Web 镜像和彩虹 UI 三个 Mod 的安装包和运行目录。MultiPlatforms ZIP 包含所选平台的可执行文件、字体许可证和 `Mods/` 下的三个解压版 Mod。
+在仓库根目录通过 PowerShell 7 运行 [publish.ps1](publish.ps1)，可在 `publish/` 生成自包含的 Windows x64、Linux x64、macOS x64 和 macOS arm64 编辑器、Android arm64 全量 Release APK，并在 `publish/Mods/` 生成 MCP、Web 镜像和彩虹 UI 三个 Mod 的安装包和运行目录。MultiPlatforms ZIP 包含所选桌面平台的可执行文件、字体许可证和 `Mods/` 下的三个解压版 Mod；Android APK 只作为 GitHub Release 附件发布。
 
 ```powershell
 pwsh -NoProfile -File .\publish.ps1

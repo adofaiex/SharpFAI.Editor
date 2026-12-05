@@ -1,7 +1,10 @@
+using Android.Content;
+using Android.Widget;
 using ImGui4NET;
 using SharpFAI.Editor.Android.Platform;
 using SharpFAI.Editor.Chart;
 using SharpFAI.Editor.Inspector;
+using SharpFAI.Player;
 using SharpFAI.Player.AudioOutput;
 
 namespace SharpFAI.Editor.Android.Ui;
@@ -13,12 +16,17 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
         new EditorDocument(),
         "zh-Hans");
     private readonly ImGuiFileDialog _fileDialog = new(storage, density);
+    private readonly AndroidApkInstaller _apkInstaller = new(storage.Activity);
     private bool _started;
     private int _width = 1;
     private int _height = 1;
+    private long _lastBackPressed;
 
     public void Create()
     {
+        _apkInstaller.Configure();
+        _editor.RestartArguments = _ => [];
+        ExternalUrl.Opener = OpenExternalUrl;
         PlaybackAudio.Configure(typeof(EditorWindow).Assembly);
         _editor.ConfigureAndroidFileDialogs(
             (_, completed) =>
@@ -40,6 +48,8 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
         if (_started)
             _editor.ResizeAndroid(width, height);
     }
+
+    public void OnResume() => _apkInstaller.OnResume();
 
     public void GraphicsCreated(in GraphicsContext context)
     {
@@ -84,9 +94,29 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
 
     public bool BackPressed()
     {
-        if (!_fileDialog.IsOpen)
-            return false;
-        _fileDialog.Cancel();
+        if (_fileDialog.IsOpen)
+        {
+            _fileDialog.Cancel();
+            _lastBackPressed = 0;
+            return true;
+        }
+        if (_editor.HandleAndroidBack())
+        {
+            _lastBackPressed = 0;
+            return true;
+        }
+
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (_lastBackPressed != 0 &&
+            System.Diagnostics.Stopwatch.GetElapsedTime(_lastBackPressed, now).TotalSeconds <= 2)
+        {
+            _lastBackPressed = 0;
+            _editor.CloseAndroidAfterConfirmation(storage.Activity.FinishAndRemoveTask);
+            return true;
+        }
+
+        _lastBackPressed = now;
+        Toast.MakeText(storage.Activity, "再按一次返回键退出应用", ToastLength.Short)?.Show();
         return true;
     }
 
@@ -95,5 +125,15 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
         if (_started)
             _editor.CloseAndroid();
         _started = false;
+        ExternalUrl.Opener = null;
+        _apkInstaller.Dispose();
+    }
+
+    private void OpenExternalUrl(string url)
+    {
+        Intent intent = new(Intent.ActionView);
+        intent.SetData(global::Android.Net.Uri.Parse(url));
+        intent.AddFlags(ActivityFlags.NewTask);
+        storage.Activity.StartActivity(intent);
     }
 }

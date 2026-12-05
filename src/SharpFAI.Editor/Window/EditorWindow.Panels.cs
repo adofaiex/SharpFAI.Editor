@@ -1124,9 +1124,10 @@ internal sealed unsafe partial class EditorWindow
             return;
         if (BeginPanel(L.T("Shortcuts") + "###shortcuts", ref _showShortcuts))
         {
-            foreach (string row in new[] { "HelpTiles", "HelpSelect", "HelpDelete", "HelpClipboard", "HelpTransforms",
-                "HelpEvents", "HelpEventPages", "HelpPalette", "HelpCamera", "HelpFreeAngle", "HelpPlay", "HelpReturn",
-                "HelpBookmarks", "HelpLocate", "HelpFile", "HelpUndo", "HelpCanvasOnly" })
+            foreach (string row in new[] { "HelpTiles", "HelpSelect", "HelpDelete", "HelpClipboard", "HelpClipboardModifiers",
+                "HelpTransforms", "HelpEvents", "HelpEventPages", "HelpPalette", "HelpCamera", "HelpFreeAngle",
+                "HelpPlay", "HelpPlaybackRate", "HelpReturn", "HelpBookmarks", "HelpLocate", "HelpBranches",
+                "HelpDecorations", "HelpFile", "HelpUndo", "HelpView" })
                 ImGui.TextUnformatted(L.T(row));
         }
         ImGui.End();

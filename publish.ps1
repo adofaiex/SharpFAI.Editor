@@ -8,6 +8,8 @@ param(
     [switch]$Parallel,
     # Skips the MultiPlatforms ZIP. Local iteration only needs the executables.
     [switch]$SkipZip,
+    # Skips the self-contained Android APK. The APK is a GitHub release asset and is not included in the ZIP.
+    [switch]$SkipAndroid,
     # Writes the MultiPlatforms ZIP with the fastest level. Release downloads get bigger, the build gets faster.
     [switch]$FastZip,
     # Skips single-file compression. Bigger executables; measured slower when runtimes publish concurrently.
@@ -20,6 +22,10 @@ $publishDirectory = Join-Path $PSScriptRoot 'publish'
 $sourceDirectory = Join-Path $PSScriptRoot 'src'
 $artifactsDirectory = Join-Path $sourceDirectory 'SharpFAI.Editor/obj/single-file-publish'
 $editorProject = Join-Path $sourceDirectory 'SharpFAI.Editor/SharpFAI.Editor.csproj'
+$androidProject = Join-Path $sourceDirectory 'SharpFAI.Editor.Android/SharpFAI.Editor.Android.csproj'
+$androidRuntime = 'android-arm64'
+$androidAbi = 'arm64-v8a'
+$androidStagedApk = Join-Path $sourceDirectory "SharpFAI.Editor.Android/bin/Release/net11.0-android/$androidRuntime/com.sharpfai.editor-Signed.apk"
 $modNames = @('SharpFAI.Mcp', 'SharpFAI.RainbowUi', 'SharpFAI.WebMirror')
 $projectProperties = @(
     '-p:PublishSingleFile=true',
@@ -59,6 +65,23 @@ function Get-EditorFileName([string]$runtime) {
         return "$fileName.exe"
     }
     return $fileName
+}
+
+function Get-AndroidFileName {
+    return "SharpFAI.Editor-$androidRuntime-$version.apk"
+}
+
+function Restore-AndroidPackage {
+    # The Android graph also contains the editor projects. Restore it before the RID-complete desktop
+    # restore so the desktop publishes retain the assets they need for --no-restore.
+    $arguments = @('restore', $androidProject, '--nologo')
+    foreach ($packageSource in $Source) {
+        $arguments += @('--source', $packageSource)
+    }
+    & dotnet @arguments | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet restore failed for the Android package (exit code $LASTEXITCODE)."
+    }
 }
 
 function Restore-PublishInputs {
@@ -144,6 +167,54 @@ function Move-PublishedFile([string]$stagedExe, [string]$fileName, [string]$runt
     }
 }
 
+function Publish-AndroidPackage([string]$logDirectory) {
+    $log = Join-Path $logDirectory "$androidRuntime-android.log"
+    $arguments = @(
+        'build',
+        $androidProject,
+        '--configuration', 'Release',
+        '--nologo',
+        '--no-restore',
+        '-p:EmbedAssembliesIntoApk=true',
+        '-p:DebugType=none',
+        '-p:DebugSymbols=false'
+    )
+
+    Write-Host "Publishing Android APK ($androidRuntime)…"
+    $process = Start-Process -FilePath 'dotnet' -ArgumentList (ConvertTo-ArgumentString $arguments) `
+        -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) {
+        if (Test-Path -LiteralPath $log) {
+            Get-Content -LiteralPath $log -Tail 60 | Out-Host
+        }
+        if (Test-Path -LiteralPath "$log.err") {
+            Get-Content -LiteralPath "$log.err" -Tail 60 | Out-Host
+        }
+        throw "dotnet build failed for the Android package (exit code $($process.ExitCode), log $log)."
+    }
+
+    if (-not (Test-Path -LiteralPath $androidStagedApk -PathType Leaf)) {
+        throw "dotnet build did not produce the Android APK: $androidStagedApk"
+    }
+
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $apk = [IO.Compression.ZipFile]::OpenRead($androidStagedApk)
+    try {
+        $assemblyStore = "lib/$androidAbi/libassembly-store.so"
+        if (-not ($apk.Entries | Where-Object FullName -ceq $assemblyStore)) {
+            throw "The Android APK is not self-contained: it does not contain $assemblyStore."
+        }
+    } finally {
+        $apk.Dispose()
+    }
+
+    $fileName = Get-AndroidFileName
+    $publishedApk = Join-Path $publishDirectory $fileName
+    Copy-Item -LiteralPath $androidStagedApk -Destination $publishedApk -Force
+    Write-Host "Published $publishedApk"
+}
+
 function Restore-ModPackages {
     # Runs before the runtime restore: this graph also includes the editor project, and its restore
     # must not overwrite the RID-complete assets the parallel publishes rely on.
@@ -224,6 +295,9 @@ try {
     $logDirectory = Join-Path $artifactsDirectory 'logs'
     New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
     Restore-ModPackages
+    if (-not $SkipAndroid) {
+        Restore-AndroidPackage
+    }
     Restore-PublishInputs
 
     $publishedFiles = [System.Collections.Generic.List[object]]::new()
@@ -245,6 +319,10 @@ try {
             $stagedExe = Complete-Publish $publish
             $publishedFiles.Add((Move-PublishedFile $stagedExe (Get-EditorFileName $publish.Runtime) $publish.Runtime))
         }
+    }
+
+    if (-not $SkipAndroid) {
+        Publish-AndroidPackage $logDirectory
     }
 
     if ($SkipZip) {

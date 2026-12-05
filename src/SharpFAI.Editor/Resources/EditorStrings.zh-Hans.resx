@@ -25,6 +25,11 @@
   <data name="VideoRenderSaveFirst" xml:space="preserve"><value>请先保存新谱面，以确定素材和导出的目录。</value></data>
   <data name="MenuTools" xml:space="preserve"><value>工具</value></data>
   <data name="MenuHelp" xml:space="preserve"><value>帮助</value></data>
+  <data name="About" xml:space="preserve"><value>关于</value></data>
+  <data name="AboutVersion" xml:space="preserve"><value>版本 {0}</value></data>
+  <data name="AboutAuthor" xml:space="preserve"><value>作者：StArray</value></data>
+  <data name="AboutBilibili" xml:space="preserve"><value>B站：</value></data>
+  <data name="AboutGitHub" xml:space="preserve"><value>GitHub：</value></data>
   <data name="CheckForUpdates" xml:space="preserve"><value>检查更新…</value></data>
   <data name="LoadCompletedTime" xml:space="preserve"><value>加载共 {0:F2} 秒</value></data>
   <data name="PlaybackTileBpm" xml:space="preserve"><value>砖块设定 BPM {0:G6} · 实时 BPM {1:G6}</value></data>
@@ -154,22 +159,27 @@
   <data name="MalformedSchema" xml:space="preserve"><value>无法识别 LevelEditorProperties.txt 结构。</value></data>
   <data name="EmptySchema" xml:space="preserve"><value>原版事件列表没有可显示的分类。</value></data>
   <data name="PreviewBufferError" xml:space="preserve"><value>无法创建播放器预览缓冲。</value></data>
-  <data name="HelpTiles" xml:space="preserve"><value>方向键组铺砖 · Tab 中旋 · Shift+Space 整圈 · F5/F7 多边形</value></data>
+  <data name="HelpTiles" xml:space="preserve"><value>QWE / ASD / ZXC 方向组铺砖 · Shift 显示扩展方向 · Tab 中旋 · Shift+Space 整圈 · F5/F7 多边形（Shift 反向）</value></data>
   <data name="HelpSelect" xml:space="preserve"><value>← / → 选砖 · Shift 扩选 · Home / End 跳到首尾</value></data>
-  <data name="HelpDelete" xml:space="preserve"><value>Backspace 删除当前块 · Delete 删除后一块 · Ctrl 删除一侧</value></data>
-  <data name="HelpClipboard" xml:space="preserve"><value>Ctrl+C/X/V 复制/剪切/粘贴 · Ctrl+Shift+V 合并事件</value></data>
-  <data name="HelpTransforms" xml:space="preserve"><value>Ctrl+L 翻转 · Shift 切换轴 · Ctrl+逗号/句号/斜杠旋转</value></data>
+  <data name="HelpDelete" xml:space="preserve"><value>Backspace 删除当前块 · Delete 删除后一块 · Ctrl+Backspace/Delete 删除选区前/后一侧</value></data>
+  <data name="HelpClipboard" xml:space="preserve"><value>Ctrl+C/X/V 复制、剪切或粘贴砖块与装饰 · Ctrl+Shift+V 合并事件</value></data>
+  <data name="HelpClipboardModifiers" xml:space="preserve"><value>Ctrl+Shift+C/X 处理当前事件 · Ctrl+Alt+C/X 处理同类全部事件 · Ctrl+Alt+V 不粘贴装饰</value></data>
+  <data name="HelpTransforms" xml:space="preserve"><value>Ctrl+L 水平翻转或锁定装饰 · Ctrl+Shift+L 垂直翻转 · Ctrl+, / Ctrl+. / Ctrl+/ 旋转 90° / −90° / 180° · Ctrl+Alt+,/. 自定义步长</value></data>
   <data name="HelpEvents" xml:space="preserve"><value>↑ / ↓ 切换事件类型 · Shift 逐个切换事件</value></data>
   <data name="HelpEventPages" xml:space="preserve"><value>[ / ] 同类事件翻页 · Shift 跳到首尾</value></data>
   <data name="HelpPalette" xml:space="preserve"><value>1–0 添加事件，旋转等切换类事件再次按下可移除 · Ctrl+数字切换分类</value></data>
-  <data name="HelpCamera" xml:space="preserve"><value>滚轮或 - / = 缩放 · 左键拖动画布</value></data>
+  <data name="HelpCamera" xml:space="preserve"><value>滚轮或 - / = 缩放 · 左键拖动画布 · Android 支持双指缩放</value></data>
   <data name="HelpFreeAngle" xml:space="preserve"><value>按住右键预览铺砖方向 · Shift 自由角度 · 按住右键时点左键落砖</value></data>
-  <data name="HelpPlay" xml:space="preserve"><value>Ctrl+滚轮调速 · Ctrl+Space 按设定速度播放 · Ctrl+P 半速 · Alt+A 手打 · Alt+N 不死</value></data>
-  <data name="HelpReturn" xml:space="preserve"><value>Esc 将视角移到播放砖块 · Shift+Esc 同时选中该砖块</value></data>
+  <data name="HelpPlay" xml:space="preserve"><value>空格或 P 播放/暂停 · Alt+A 手打 · Alt+N 不死</value></data>
+  <data name="HelpPlaybackRate" xml:space="preserve"><value>Ctrl+滚轮调速（Shift 1%，Alt 0.01%）· Ctrl+Space 按设定速度播放 · Ctrl+P 半速</value></data>
+  <data name="HelpReturn" xml:space="preserve"><value>Esc 返回编辑并将视角移到播放砖块 · Shift+Esc 同时选中该砖块</value></data>
   <data name="HelpBookmarks" xml:space="preserve"><value>Alt+B 切换书签 · Alt+← / → 跳转书签</value></data>
   <data name="HelpLocate" xml:space="preserve"><value>Alt+; 查找砖块 · Alt+F 查找注释</value></data>
-  <data name="HelpFile" xml:space="preserve"><value>Ctrl+O / S 打开 / 保存</value></data>
-  <data name="HelpUndo" xml:space="preserve"><value>Ctrl+Z / Y 撤销 / 重做</value></data>
+  <data name="HelpBranches" xml:space="preserve"><value>Ctrl+Shift+B 从选区创建分轨 · Ctrl+Shift+M 显示分轨窗口 · 分轨拥有独立撤销历史</value></data>
+  <data name="HelpDecorations" xml:space="preserve"><value>选中装饰时：Ctrl+C/X/V 复制、剪切、粘贴 · Ctrl+D 复制实例 · Ctrl+L 切换锁定</value></data>
+  <data name="HelpFile" xml:space="preserve"><value>Ctrl+N / O / Shift+O 新建、打开、打开上次 · Ctrl+S / Shift+S 保存、另存为 · Ctrl+Q 退出</value></data>
+  <data name="HelpUndo" xml:space="preserve"><value>Ctrl+Z 撤销 · Ctrl+Y 或 Ctrl+Shift+Z 重做</value></data>
+  <data name="HelpView" xml:space="preserve"><value>Alt+Enter 全屏 · Alt+H 显示/隐藏界面 · Alt+Shift+H 显示快捷键 · Ctrl+- / Ctrl+= 调整界面缩放</value></data>
   <data name="PhaseLoading" xml:space="preserve"><value>启动中</value></data>
   <data name="PhaseParse" xml:space="preserve"><value>解析关卡</value></data>
   <data name="PhaseFloors" xml:space="preserve"><value>生成砖块</value></data>

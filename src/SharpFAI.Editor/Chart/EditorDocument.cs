@@ -341,6 +341,99 @@ internal sealed partial class EditorDocument
             Apply(CreateTileInsertion(floor, angles, [], [], null));
     }
 
+    internal double OutgoingAngle(int floor)
+    {
+        if (floor < 0 || floor > LastFloor)
+            return 0;
+        if (floor < _angles.Count)
+        {
+            double angle = _angles[floor]!.Value<double>();
+            if (angle != 999)
+                return (angle % 360 + 360) % 360;
+        }
+        return (IncomingAngle(floor) + 180 + 360) % 360;
+    }
+
+    internal double BpmAt(int floor)
+    {
+        double chartBpm = Settings["bpm"]?.Value<double?>() is > 0 and double bpm ? bpm : 120;
+        double multiplier = 1;
+        foreach (JObject action in _actions.OfType<JObject>()
+                     .Where(item => Type(item) == "SetSpeed" && Floor(item) <= floor && IsActiveFloorEvent(item)))
+        {
+            string type = action.Value<string>("speedType") ?? "Bpm";
+            if (type.Equals("Multiplier", StringComparison.OrdinalIgnoreCase))
+            {
+                multiplier *= action["bpmMultiplier"]?.Value<double?>() is > 0 and double factor ? factor : 1;
+            }
+            else if (action["beatsPerMinute"]?.Value<double?>() is > 0 and double absoluteBpm)
+            {
+                multiplier = absoluteBpm / chartBpm;
+            }
+        }
+        return chartBpm * multiplier;
+    }
+
+    internal bool InsertFrequencyTrack(int floor, double[] angles, double speedBpm, double? correctionBpm)
+    {
+        if (!CanInsertTiles(floor, angles) || !double.IsFinite(speedBpm) || speedBpm <= 0)
+            return false;
+        int correctionFloor = floor + angles.Length - 1;
+        JObject speed = SetSpeedEvent(floor, correctionFloor == floor && correctionBpm is { } corrected
+            ? corrected : speedBpm);
+        JObject? correction = correctionFloor != floor && correctionBpm is { } correctionValue &&
+            double.IsFinite(correctionValue) && correctionValue > 0
+                ? SetSpeedEvent(correctionFloor, correctionValue)
+                : null;
+        var removed = _actions.Select((item, index) => (Item: item, Index: index))
+            .Where(entry => entry.Item is JObject action && Type(action) == "SetSpeed" && Floor(action) == floor)
+            .ToArray();
+        Edit insertion = CreateTileInsertion(floor, angles, [], [], null);
+        Apply(new(
+            () =>
+            {
+                insertion.Redo();
+                foreach (var (item, _) in removed)
+                    CurrentAction(item).Remove();
+                AddAction(speed);
+                if (correction is not null)
+                    AddAction(correction);
+                IndexEvents();
+                _floorNumbers = null;
+            },
+            () =>
+            {
+                correction?.Remove();
+                speed.Remove();
+                foreach (var (item, index) in removed)
+                    _actions.Insert(index, CurrentAction(item));
+                IndexEvents();
+                _floorNumbers = null;
+                insertion.Undo();
+                _floorNumbers = null;
+            },
+            true,
+            Insertion: insertion.Insertion,
+            DecorationList: insertion.DecorationList));
+        bool speedApplied = Events(floor).Any(item => ReferenceEquals(item, speed));
+        bool correctionApplied = correction is null ||
+            Events(correctionFloor).Any(item => ReferenceEquals(item, correction));
+        if (speedApplied && correctionApplied)
+            return true;
+        Undo();
+        return false;
+    }
+
+    private static JObject SetSpeedEvent(int floor, double bpm) => new()
+    {
+        ["floor"] = floor,
+        ["eventType"] = "SetSpeed",
+        ["speedType"] = "Bpm",
+        ["beatsPerMinute"] = bpm,
+        ["bpmMultiplier"] = 1,
+        ["angleOffset"] = 0
+    };
+
     public sealed record TileClipboard(double[] Angles, JObject[] Actions, JObject[] Decorations,
         int SourceFirst, int SourceLastFloor)
     {

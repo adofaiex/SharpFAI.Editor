@@ -108,7 +108,7 @@ dotnet test .\SharpFAI.Editor.slnx -c Release
 
 `tests/SharpFAI.Editor.Tests/` 和 `tests/SharpFAI.Player.Tests/` 是主测试项目。Mod 相关测试保留对通用宿主和 API 行为的覆盖，不引用或测试具体 Mod。需要桌面 OpenGL 的集成测试可单独选择运行；涉及 MP4 编码的测试还需要 FFmpeg。
 
-在仓库根目录用 PowerShell 7 运行 `publish.ps1`。默认打包 Windows、Linux 和 macOS 的自包含单文件，并构建三个 Mod，在 `publish/Mods/` 为每个 Mod 输出 `.sharpfaimod` 安装包和解压后的运行目录。
+在仓库根目录用 PowerShell 7 运行 `publish.ps1`。默认打包 Windows、Linux 和 macOS 的自包含单文件，构建三个 Mod，并生成 Android arm64 全量 Release APK。Android APK 使用 `EmbedAssembliesIntoApk=true`，可直接安装，只作为 GitHub Release 附件发布，不进入 MultiPlatforms ZIP。
 
 | 文件 | 说明 |
 | --- | --- |
@@ -116,6 +116,7 @@ dotnet test .\SharpFAI.Editor.slnx -c Release
 | `publish/SharpFAI.Editor-linux-x64-<版本>` | Linux x64 |
 | `publish/SharpFAI.Editor-osx-x64-<版本>` | macOS x64 |
 | `publish/SharpFAI.Editor-osx-arm64-<版本>` | macOS arm64 |
+| `publish/SharpFAI.Editor-android-arm64-<版本>.apk` | Android arm64 全量 Release APK，仅用于 GitHub Release |
 | `publish/Mods/SharpFAI.Mcp/` | MCP Mod 运行目录 |
 | `publish/Mods/SharpFAI.WebMirror/` | Web 镜像 Mod 运行目录 |
 | `publish/Mods/SharpFAI.RainbowUi/` | 彩虹 UI Mod 运行目录 |
@@ -138,13 +139,14 @@ pwsh -NoProfile -File .\publish.ps1 -Runtime linux-x64,osx-arm64
 | 开关 | 作用 |
 | --- | --- |
 | `-SkipZip` | 跳过 MultiPlatforms ZIP，仍输出可执行文件和 Mod。适合本地反复调试 |
+| `-SkipAndroid` | 跳过 Android 全量 Release APK。适合不需要手机包的本地迭代 |
 | `-FastZip` | ZIP 使用最快压缩级别，构建更快，下载包大约大 10% |
 | `-Parallel` | 多个平台同时发布。更快，但共享 NuGet 资产状态；仓库里有其他构建在跑时不要用 |
 | `-NoSingleFileCompression` | 关闭单文件压缩。单平台串行时更快，但体积增大约 50%，并行时实测反而更慢 |
 
 本机 8 核实测：四个平台 + ZIP 约 **100 秒**（改动前约 4–5 分钟）；`-Runtime win-x64 -SkipZip` 热缓存约 **27 秒**。
 
-维护者可在仓库根目录使用未纳入版本控制的本地 `release.ps1`。先提交并推送对应版本的源码。脚本从 Git 凭据助手读取 GitHub 登录凭据，从本地脚本配置读取 ATL 登录信息。已核对的本地版本调用一次 `publish.ps1`，但 GitHub Releases 的独立附件清单只列了各平台可执行文件、MCP 和 Web 镜像，不包含彩虹 UI。它还用同一清单严格校验 MultiPlatforms ZIP，再上传到 ATL；使用三 Mod 的新 ZIP 前，需核对并调整本地脚本的校验清单。打包产物不等于自动上传的附件。需要预览操作时加 `-WhatIf`。
+维护者可在仓库根目录使用未纳入版本控制的本地 `release.ps1`。先提交并推送对应版本的源码。脚本从 Git 凭据助手读取 GitHub 登录凭据，从本地脚本配置读取 ATL 登录信息。已核对的本地版本调用一次 `publish.ps1`，GitHub Releases 附件包含各桌面平台可执行文件、Android APK、MCP、彩虹 UI 和 Web 镜像。MultiPlatforms ZIP 严格校验时不包含 Android APK 和彩虹 UI，再上传到 ATL；使用新的附件或 ZIP 前，需核对并调整本地脚本的校验清单。打包产物不等于自动上传的附件。需要预览操作时加 `-WhatIf`。
 
 ```powershell
 pwsh -NoProfile -File .\release.ps1 -Tag stable -Changelog "中文更新说明"

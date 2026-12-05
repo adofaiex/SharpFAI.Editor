@@ -6,6 +6,12 @@ namespace SharpFAI.Player.Tests;
 
 public sealed class TestApplicationUpdater
 {
+    [Test]
+    public void ReportsTheUpdaterAssemblyVersionWhenThereIsNoEntryAssembly()
+    {
+        Assert.That(ApplicationUpdater.ResolveCurrentVersion(null), Is.Not.EqualTo(new Version(0, 0, 0)));
+    }
+
     private static JsonDocument Release(string asset, string digest, bool prerelease = false, string? notes = null) => JsonDocument.Parse(
         JsonSerializer.Serialize(new
         {
@@ -26,6 +32,15 @@ public sealed class TestApplicationUpdater
 
         using var preview = Release("SharpFAI.Editor-win-x64-1.0.5.exe", "sha256:" + new string('a', 64), prerelease: true);
         Assert.That(ApplicationUpdater.SelectRelease(preview.RootElement, new(1, 0, 4), "win-x64"), Is.Null);
+    }
+
+    [Test]
+    public void PicksAndroidApkForAndroidRuntime()
+    {
+        using var json = Release("SharpFAI.Editor-android-arm64-1.0.5.apk", "sha256:" + new string('a', 64));
+        var update = ApplicationUpdater.SelectRelease(json.RootElement, new(1, 0, 4), "android-arm64");
+        Assert.That(update?.Version, Is.EqualTo(new Version(1, 0, 5)));
+        Assert.That(update?.Download.AbsolutePath, Does.EndWith(".apk"));
     }
 
     [Test]

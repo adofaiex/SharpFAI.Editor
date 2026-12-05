@@ -554,9 +554,10 @@ internal sealed unsafe class OfficialFloorRenderer(GlMeshUploader uploader, int 
             GL.DrawElements(PrimitiveType.Triangles, _drawCounts[0], DrawElementsType.UnsignedInt, _drawOffsets[0]);
         else if (draws > 1)
         {
-            fixed (int* counts = _drawCounts)
-            fixed (nint* offsets = _drawOffsets)
-                GL.MultiDrawElements(PrimitiveType.Triangles, counts, DrawElementsType.UnsignedInt, (nint)offsets, draws);
+            // Android's GLES binding does not expose a valid glMultiDrawElements function pointer.
+            // Submitting the ranges individually keeps the same output and avoids a native null call.
+            for (int i = 0; i < draws; i++)
+                GL.DrawElements(PrimitiveType.Triangles, _drawCounts[i], DrawElementsType.UnsignedInt, _drawOffsets[i]);
         }
         return indices;
     }

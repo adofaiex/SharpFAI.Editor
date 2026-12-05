@@ -6,18 +6,24 @@ namespace SharpFAI.Editor.Android.Platform;
 
 internal sealed record StorageRoot(string Name, string Path);
 
-internal sealed class AndroidStorage(Activity activity)
+internal sealed class AndroidStorage
 {
     private static readonly string[] SupportedExtensions = [".adofai", ".json"];
     private const int StoragePermissionRequest = 7001;
 
     public const int PermissionRequestCode = StoragePermissionRequest;
+    public Activity Activity { get; }
+
+    public AndroidStorage(Activity activity)
+    {
+        Activity = activity;
+    }
 
     public string SharedDirectory =>
         Path.Combine(
             global::Android.OS.Environment.ExternalStorageDirectory?.AbsolutePath ??
-            activity.FilesDir?.AbsolutePath ??
-            activity.CacheDir?.AbsolutePath ??
+            Activity.FilesDir?.AbsolutePath ??
+            Activity.CacheDir?.AbsolutePath ??
             ".",
             "SharpFAI");
 
@@ -35,9 +41,9 @@ internal sealed class AndroidStorage(Activity activity)
             string shared = SharedDirectory;
             roots.Add(new("SharpFAI", shared));
 
-            string? appPath = activity.GetExternalFilesDir(null)?.AbsolutePath;
+            string? appPath = Activity.GetExternalFilesDir(null)?.AbsolutePath;
             if (string.IsNullOrWhiteSpace(appPath))
-                appPath = activity.FilesDir?.AbsolutePath;
+                appPath = Activity.FilesDir?.AbsolutePath;
             if (!string.IsNullOrWhiteSpace(appPath) &&
                 !string.Equals(appPath, shared, StringComparison.OrdinalIgnoreCase))
                 roots.Add(new("App", appPath));
@@ -59,15 +65,15 @@ internal sealed class AndroidStorage(Activity activity)
         Roots.FirstOrDefault(root => root.Name == "SharpFAI") ??
         Roots.FirstOrDefault(root => root.Name == "App") ??
         Roots.FirstOrDefault() ??
-        new("App", activity.FilesDir?.AbsolutePath ?? activity.CacheDir?.AbsolutePath ?? "/");
+        new("App", Activity.FilesDir?.AbsolutePath ?? Activity.CacheDir?.AbsolutePath ?? "/");
 
     public bool HasExternalStoragePermission =>
-        activity.CheckSelfPermission(global::Android.Manifest.Permission.ReadExternalStorage) == Permission.Granted &&
-        activity.CheckSelfPermission(global::Android.Manifest.Permission.WriteExternalStorage) == Permission.Granted;
+        Activity.CheckSelfPermission(global::Android.Manifest.Permission.ReadExternalStorage) == Permission.Granted &&
+        Activity.CheckSelfPermission(global::Android.Manifest.Permission.WriteExternalStorage) == Permission.Granted;
 
     public void RequestExternalStoragePermission()
     {
-        activity.RequestPermissions(
+        Activity.RequestPermissions(
         [
             global::Android.Manifest.Permission.ReadExternalStorage,
             global::Android.Manifest.Permission.WriteExternalStorage

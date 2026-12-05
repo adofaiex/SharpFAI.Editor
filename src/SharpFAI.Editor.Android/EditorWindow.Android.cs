@@ -51,6 +51,21 @@ internal sealed partial class EditorWindow
 
     internal void CloseAndroid() => OnUnload();
 
+    internal bool HandleAndroidBack()
+    {
+        if (_playbackView == PlaybackView.Edit)
+            return false;
+        ReturnToEdit();
+        return true;
+    }
+
+    internal void CloseAndroidAfterConfirmation(Action close) =>
+        Confirm(() =>
+        {
+            _allowClose = true;
+            close();
+        });
+
     internal void ConfigureAndroidFileDialogs(
         Func<string?, Action<string>, bool> open,
         Func<string?, Action<string>, bool> save)

@@ -26,7 +26,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
     View.IOnTouchListener, View.IOnGenericMotionListener, View.IOnFocusChangeListener
 {
     private const string LogTag = "SharpFAIAndroid";
-    private IApplication _app = null!;
+    private EditorAndroidApplication _app = null!;
     private ImGuiSurfaceView? _view;
     private TextSelectionMenu? _textMenu;
     private long _longPressStart;
@@ -82,6 +82,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
     {
         base.OnResume();
         _resumed = true;
+        _app.OnResume();
         ScheduleFrame();
     }
 
