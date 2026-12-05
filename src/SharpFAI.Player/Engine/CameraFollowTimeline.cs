@@ -15,6 +15,7 @@ internal sealed class CameraFollowTimeline
     private readonly Vector2[] _targets;
     private readonly Vector2[] _landingCenters;
     private readonly Vector2[] _outgoingHoldOffsets;
+    private readonly int[] _segments;
     private readonly Dictionary<CameraTimeline.FollowStart, Vector2> _restartTargets = [];
     private int _prepared;
 
@@ -30,6 +31,7 @@ internal sealed class CameraFollowTimeline
         _targets = new Vector2[floors.Count];
         _landingCenters = new Vector2[floors.Count];
         _outgoingHoldOffsets = new Vector2[floors.Count];
+        _segments = new int[floors.Count];
         PrepareThrough(floors.Count - 1);
     }
 
@@ -49,17 +51,28 @@ internal sealed class CameraFollowTimeline
         {
             double landing = _timeline.EntryTimes[floor];
             _targets[floor] = _anchorAt(floor, landing);
+            _segments[floor] = floor;
             if (floor == 0)
             {
                 _landingCenters[floor] = _targets[floor];
                 continue;
             }
 
-            // Advance the outgoing segment to its limit before resetting the landing timer.
             int previous = floor - 1;
+            if (ReturnsToPreviousPivot(_floors, _timeline, floor) &&
+                Vector2.DistanceSquared(_targets[floor], _targets[floor - 2]) < .01f)
+            {
+                int segment = _segments[floor] = _segments[floor - 2];
+                _landingCenters[floor] = CameraMotion.Follow(_landingCenters[segment], _targets[segment],
+                    Vector2.Zero, landing - _timeline.EntryTimes[segment], _timeline.FloorBpms[segment]);
+                continue;
+            }
+
+            // Advance the outgoing segment to its limit before resetting the landing timer.
+            int outgoing = _segments[previous];
             _outgoingHoldOffsets[previous] = HoldOffsetAt(previous, landing);
-            _landingCenters[floor] = CameraMotion.Follow(_landingCenters[previous], _targets[previous],
-                _outgoingHoldOffsets[previous], landing - _timeline.EntryTimes[previous], _timeline.FloorBpms[previous]);
+            _landingCenters[floor] = CameraMotion.Follow(_landingCenters[outgoing], _targets[outgoing],
+                _outgoingHoldOffsets[previous], landing - _timeline.EntryTimes[outgoing], _timeline.FloorBpms[outgoing]);
         }
         _prepared = Math.Max(_prepared, end + 1);
     }
@@ -74,12 +87,14 @@ internal sealed class CameraFollowTimeline
         double[] entries = _timeline.EntryTimes;
         int floor = LevelRenderer.FloorAtTime(entries, time);
         PrepareThrough(floor);
-        Vector2 from = _landingCenters[floor];
-        Vector2 target = _targets[floor];
-        double segmentStart = entries[floor];
+        int segment = _segments[floor];
+        Vector2 from = _landingCenters[segment];
+        Vector2 target = _targets[segment];
+        double segmentStart = entries[segment];
         if (start is { } restart)
         {
             int previous = LevelRenderer.FloorAtTime(entries, restart.Time);
+            segment = _segments[previous];
             from = restart.Center;
             if (!_restartTargets.TryGetValue(restart, out target))
             {
@@ -89,24 +104,41 @@ internal sealed class CameraFollowTimeline
             segmentStart = restart.Time;
             for (; previous < floor; previous++)
             {
+                int next = previous + 1;
+                if (next + 1 <= floor && _segments[next + 1] == segment &&
+                    entries[next] == entries[next + 1])
+                {
+                    previous++;
+                    continue;
+                }
                 double landing = entries[previous + 1];
                 from = CameraMotion.Follow(from, target, _outgoingHoldOffsets[previous], landing - segmentStart,
-                    _timeline.FloorBpms[previous]);
+                    _timeline.FloorBpms[segment]);
                 if (from == _landingCenters[previous + 1])
                 {
-                    from = _landingCenters[floor];
-                    target = _targets[floor];
-                    segmentStart = entries[floor];
+                    segment = _segments[floor];
+                    from = _landingCenters[segment];
+                    target = _targets[segment];
+                    segmentStart = entries[segment];
                     break;
                 }
                 target = _targets[previous + 1];
                 segmentStart = landing;
+                segment = next;
             }
         }
 
         return CameraMotion.Follow(from, target, HoldOffsetAt(floor, time), time - segmentStart,
-            _timeline.FloorBpms[floor]);
+            _timeline.FloorBpms[segment]);
     }
+
+    internal static bool ReturnsToPreviousPivot(IReadOnlyList<Floor> floors,
+        LevelRenderer.PlaybackTimeline timeline, int floor) =>
+        floor >= 2 && floors[floor - 1].isMidspin &&
+        timeline.EntryTimes[floor - 1] == timeline.EntryTimes[floor] &&
+        timeline.FloorBpms[floor - 2] == timeline.FloorBpms[floor] &&
+        !timeline.PlanetTrack[floor - 2].HasHold && !timeline.PlanetTrack[floor].HasHold &&
+        System.Numerics.Vector2.DistanceSquared(floors[floor - 2].position, floors[floor].position) < .01f;
 
     public Vector2 PlayerAt(double time)
     {

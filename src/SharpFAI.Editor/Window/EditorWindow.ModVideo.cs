@@ -32,7 +32,7 @@ internal sealed partial class EditorWindow
                 ValidateRange(new(range.Start, range.End), editor._playback!.Duration);
                 if (editor._videoExport?.Request is not null || editor._modFrameJob is not null || editor._modPerformanceJob is not null)
                     throw new InvalidOperationException("Wait for the current capture, profile or export to finish.");
-                var snapshot = document.SnapshotForPlayback();
+                var snapshot = document.SnapshotForOutput();
                 var request = new VideoExporter.Request(source, output, options.Width, options.Height, options.Fps,
                     false, 0, 0, false, options.PreferHardware, range, options.PrerollSeconds, options.Overwrite);
                 editor.StartVideoJob(request, snapshot);

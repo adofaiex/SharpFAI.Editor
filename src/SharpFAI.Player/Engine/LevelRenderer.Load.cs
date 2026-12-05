@@ -228,7 +228,7 @@ public sealed unsafe partial class LevelRenderer
         (string? musicPath, DecodedAudio? music, DecodedAudio? hitsound) = BuildAudio(level, path, floors, timeline,
             settings, (phase, milliseconds) => timings.Add((phase, milliseconds)), prepareMusic: prepareAssets
                 ? file => PrepareModAsset(file, SharpFAI.ModApi.AssetKind.Music, token) : null, cancellation: token,
-            skipHitsoundPostProcessing: skipHitsoundPostProcessing);
+            skipHitsoundPostProcessing: skipHitsoundPostProcessing, includeFirstFloorHit: IncludeFirstFloorHit);
         music = ProcessModAudio(music, SharpFAI.ModApi.AudioBus.Music, token);
         hitsound = ProcessModAudio(hitsound, SharpFAI.ModApi.AudioBus.Hitsounds, token);
         MarkPhase("构建装饰与背景");

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Newtonsoft.Json.Linq;
 using SharpFAI.ModApi;
+using SharpFAI.Editor.Chart.Branches;
 using SharpFAI.Player.ModSupport;
 using SharpFAI.Player.Engine;
 using SharpFAI.Player.Engine.Events;
@@ -83,7 +84,8 @@ internal static class CompatibleChartExport
         foreach (var property in chart.root.Properties().Where(value =>
                      value.Name.StartsWith("sharpFai", StringComparison.OrdinalIgnoreCase)).ToArray())
         {
-            if (!property.Name.Equals("sharpFaiMods", StringComparison.OrdinalIgnoreCase))
+            if (!property.Name.Equals("sharpFaiMods", StringComparison.OrdinalIgnoreCase) &&
+                !property.Name.Equals(BranchWorkspaceData.RootKey, StringComparison.OrdinalIgnoreCase))
                 notices.Add(property.Name);
             property.Remove();
         }

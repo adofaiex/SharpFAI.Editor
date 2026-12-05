@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SharpFAI.Editor.Inspector;
+using SharpFAI.Editor.Chart.Branches;
 using SharpFAI.Editor.Storage;
 using SharpFAI.Editor.Timing;
 using SharpFAI.Player.Engine;
@@ -12,6 +13,8 @@ namespace SharpFAI.Editor.Chart;
 internal sealed partial class EditorDocument
 {
     private readonly Level _level;
+    private BranchWorkspaceData? _branchWorkspace;
+    private readonly bool _branchDocument;
     private readonly JArray _angles;
     private readonly JArray _actions;
     private readonly JArray _decorations;
@@ -43,12 +46,35 @@ internal sealed partial class EditorDocument
         : this(path, path is not null && new FileInfo(path).Length >= LevelRenderer.CompactChartFileSize) { }
 
     internal EditorDocument(string? path, bool compactTwirls)
-        : this(path, path is null ? Level.CreateNewLevel() : new Level(path, compactTwirls)) { }
+        : this(path, Load(path, compactTwirls)) { }
 
-    private EditorDocument(string? path, Level level)
+    private sealed record LoadResult(Level Level, BranchWorkspaceData? Branches);
+
+    private EditorDocument(string? path, LoadResult loaded)
+        : this(path, loaded.Level, loaded.Branches, branchDocument: false) { }
+
+    private static LoadResult Load(string? path, bool compactTwirls)
+    {
+        if (path is null)
+            return new(Level.CreateNewLevel(), null);
+        Level outer = new(path, compactTwirls);
+        BranchWorkspaceData? branches = BranchWorkspaceData.TryRead(outer.root);
+        return branches is null
+            ? new(outer, null)
+            : new(ToLevel(branches.MainSource), branches);
+    }
+
+    private static Level ToLevel(JObject root) =>
+        new(root.ToObject<Dictionary<string, object>>()
+            ?? throw new ArgumentException("The chart root could not be converted to a level."));
+
+    private EditorDocument(string? path, Level level, BranchWorkspaceData? branches = null,
+        bool branchDocument = false)
     {
         Path = path is null ? null : System.IO.Path.GetFullPath(path);
         _level = level;
+        _branchWorkspace = branches;
+        _branchDocument = branchDocument;
         _angles = EnsureArray("angleData");
         _actions = EnsureArray("actions");
         _decorations = EnsureArray("decorations");
@@ -65,8 +91,21 @@ internal sealed partial class EditorDocument
         IndexEvents();
     }
 
+    internal static EditorDocument FromRoot(string? path, JObject root, bool branchDocument = false)
+    {
+        JObject copy = (JObject)root.DeepClone();
+        BranchWorkspaceData? branches = BranchWorkspaceData.TryRead(copy);
+        return branches is null
+            ? new(path, ToLevel(copy), null, branchDocument)
+            : new(path, ToLevel(branches.MainSource), branches, branchDocument);
+    }
+
+    internal static EditorDocument CreateBranchDocument(string? path, JObject root) =>
+        FromRoot(path, root, branchDocument: true);
+
     public string? Path { get; private set; }
     public bool Modified => _savedRevision != _revision;
+    internal void MarkSaved() => _savedRevision = _revision;
     public bool CanUndo => _revision > 0;
     public bool CanRedo => _revision < _edits.Count;
     public int ChangeVersion { get; private set; }
@@ -408,6 +447,12 @@ internal sealed partial class EditorDocument
     private Edit CreateTileInsertion(int floor, double[] angles, JObject[] actions, JObject[] decorations, TileClipboard? clipboard)
     {
         int oldLast = LastFloor;
+        BranchTrack[]? branchesBefore = CaptureBranches();
+        BranchTrack[]? branchesAfter = branchesBefore?.Select(branch => branch with
+        {
+            AnchorFloor = BranchAnchorRemapper.AnchorAfterInsert(branch.AnchorFloor, floor, angles.Length),
+        }).ToArray();
+        bool branchMoves = branchesBefore?.Any(branch => branch.AnchorFloor > floor) == true;
         var references = ReferenceChanges(oldLast, oldLast + angles.Length,
             target => target > floor ? target + angles.Length : target, insertionFloor: floor);
         var anchors = _floorNumbers ??= IndexFloorNumbers();
@@ -421,6 +466,7 @@ internal sealed partial class EditorDocument
                 InsertAngles(_angles, floor, values);
                 ShiftFloorAnchors(movedFloors, values.Length);
                 WriteReferences(references, true);
+                RestoreBranches(branchesAfter);
                 _tileReferences?.RecordReferenceMoves(references);
                 foreach (var item in events) AddAction(item);
                 foreach (var item in objects) _decorations.Add(item);
@@ -432,9 +478,11 @@ internal sealed partial class EditorDocument
                 foreach (var item in objects) item.Remove();
                 ShiftFloorAnchors(movedFloors.Select(value => value + values.Length).ToArray(), -values.Length);
                 WriteReferences(references, false);
+                RestoreBranches(branchesBefore);
             },
             false, Insertion: clipboard is null
-                ? new(floor, (double[])angles.Clone(), movedFloors.Length != 0 || references.Length != 0) : null,
+                ? new(floor, (double[])angles.Clone(), movedFloors.Length != 0 || references.Length != 0 ||
+                    branchMoves) : null,
             DecorationList: movedFloors.Length != 0 || decorations.Length != 0);
 
         JObject AtDestination(JObject item) => CopyAtFloor(item, floor + 1, clipboard, oldLast);
@@ -474,12 +522,19 @@ internal sealed partial class EditorDocument
     {
         int count = last - first + 1;
         int newLast = LastFloor - count;
+        BranchTrack[]? branchesBefore = CaptureBranches();
+        BranchTrack[]? branchesAfter = branchesBefore?.Select(branch =>
+        {
+            var (floor, valid) = BranchAnchorRemapper.AnchorAfterDelete(branch.AnchorFloor, first, last);
+            return branch with { AnchorFloor = floor, AnchorValid = branch.AnchorValid && valid };
+        }).ToArray();
         var references = ReferenceChanges(LastFloor, newLast,
             target => target > last ? target - count : target >= first ? Math.Min(first, newLast) : target,
             insertionFloor: first - 1);
         JToken[] angles = new JToken[count];
         for (int i = 0; i < count; i++) angles[i] = _angles[first - 1 + i]!;
-        if (last == LastFloor && references.Length == 0 && !(_floorNumbers ??= IndexFloorNumbers()).HasAfter(first - 1))
+        if (last == LastFloor && branchesBefore is null && references.Length == 0 &&
+            !(_floorNumbers ??= IndexFloorNumbers()).HasAfter(first - 1))
         {
             return new(() => RemoveTailAngles(_angles, count), () => { foreach (var angle in angles) _angles.Add(angle); },
                 false, TailRemoval: count);
@@ -504,6 +559,7 @@ internal sealed partial class EditorDocument
                     item["floor"] = first - 1;
                 MoveAnchors(moved, -count);
                 WriteReferences(references, true);
+                RestoreBranches(branchesAfter);
             },
             () =>
             {
@@ -514,6 +570,7 @@ internal sealed partial class EditorDocument
                 MoveAnchors(attached, 0);
                 MoveAnchors(moved, 0);
                 WriteReferences(references, false);
+                RestoreBranches(branchesBefore);
             }, true, DecorationList: true);
     }
 
@@ -626,7 +683,8 @@ internal sealed partial class EditorDocument
         foreach (JObject item in actions)
         {
             string type = Type(item);
-            if (floor == 0 && catalog?.Find(type)?.AllowFirstFloor == false) continue;
+            if (floor == 0 && catalog?.Find(type)?.AllowFirstFloor == false &&
+                !BranchEventRules.AllowsFirstFloorEvent(IsBranchDocument, false, type)) continue;
             if (EditorCatalog.ExclusiveEventSlot(type) is { } slot)
             {
                 occupied ??= overwrite ? new(StringComparer.Ordinal) : Events(floor)
@@ -806,11 +864,12 @@ internal sealed partial class EditorDocument
         string destination = System.IO.Path.GetFullPath(path);
         string sourceDirectory = System.IO.Path.GetDirectoryName(PlaybackPath)!;
         string destinationDirectory = System.IO.Path.GetDirectoryName(destination)!;
+        JObject root = BuildRootForWrite();
         if (string.Equals(sourceDirectory, destinationDirectory, OperatingSystem.IsWindows()
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            EditorFileStorage.WriteChart(destination, _level.root, overwrite);
+            EditorFileStorage.WriteChart(destination, root, overwrite);
         else
-            EditorFileStorage.SaveChartWithAssets(destination, _level, sourceDirectory, overwrite);
+            EditorFileStorage.SaveChartWithAssets(destination, root, sourceDirectory, overwrite);
         Path = destination;
         _savedRevision = _revision;
     }
@@ -818,11 +877,12 @@ internal sealed partial class EditorDocument
     internal IEnumerable<(string Text, bool Last)> BackupChunks()
     {
         const int ChunkSize = 32 * 1024;
+        JObject backupRoot = BuildRootForBackup();
         using var text = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
         using var json = new JsonTextWriter(text);
         var buffer = text.GetStringBuilder();
         json.WriteStartObject();
-        foreach (var property in _level.root.Properties())
+        foreach (var property in backupRoot.Properties())
         {
             json.WritePropertyName(property.Name);
             if (property.Value is JArray items)
@@ -869,6 +929,10 @@ internal sealed partial class EditorDocument
 
     public Level SnapshotForPlayback() => _actions.Count >= CompactPlaybackActionCount
         ? _level.CreateSnapshot(PlaybackPath, CopyPlaybackAction) : _level.CreateSnapshot(PlaybackPath);
+
+    public Level SnapshotForOutput() => _branchWorkspace is null
+        ? SnapshotForPlayback()
+        : ToLevel(BuildRootForWrite());
 
     private static JToken CopyPlaybackAction(JToken item) => TwirlEventToken.Pack(item) ?? item.DeepClone();
 
@@ -940,6 +1004,7 @@ internal sealed partial class EditorDocument
             if (root["sharpFaiMods"] is JObject extension && extension["events"] is JArray modEvents)
                 MoveAnchors(modEvents.OfType<JObject>().Select(item => item["anchor"]).OfType<JObject>()
                     .Where(item => Floor(item) > floor).Select(item => (Item: (JToken)item, Floor: Floor(item))), angles.Count);
+            BranchAnchorRemapper.Insert(root, floor, angles.Count);
         }
         InsertAngles(path, floor, angles.Select(angle => new JValue(angle)));
     }

@@ -18,6 +18,8 @@ public sealed unsafe partial class LevelRenderer
     private bool WaitingForSeekFrame => _prepareSeekFrame && _isPlaying && !_offlineSubSample;
     private bool _startFromSelectedFloor;
     internal PlaybackRange? PlaybackLoop { get; set; }
+    internal bool UseExternalPlaybackClock { get; init; }
+    internal int PlaybackSeekRevision { get; private set; }
 
     private float PlaybackBaseZoom => _settings.CameraZoom is float zoom
         ? AuthoredZoom(_camera.ViewportHeight, zoom) : _homeZoom;
@@ -176,6 +178,7 @@ public sealed unsafe partial class LevelRenderer
             return;
         }
 
+        PlaybackSeekRevision++;
         SetRuntimeTrackMode(false);
         _prepareSeekFrame = _playTime > 0 && _imageDecorations is not null;
         _seekLeadStarted = 0;
@@ -240,6 +243,7 @@ public sealed unsafe partial class LevelRenderer
             return;
         }
 
+        PlaybackSeekRevision++;
         bool rewindsJudgments = target < _playTime && _lastDecorationConditionFloor > FloorAtTime(_entryTimes, target);
         if (rewindsJudgments || PlayInput.Enabled || _imageDecorations?.HasTriggeredCollision == true)
             ResetDecorationTriggers();
@@ -271,6 +275,49 @@ public sealed unsafe partial class LevelRenderer
 
         // Sync both clips once at the final position on the next tick.
         _audioNeedsResync = true;
+    }
+
+    internal void FollowPreviewClock(double seconds, bool playing, bool discontinuity, bool runtimeTrack)
+    {
+        if (_floors.Count == 0 || IsLoading)
+            return;
+
+        double target = Math.Clamp(seconds, 0.0, _duration);
+        discontinuity |= target < _playTime;
+        bool shouldPlay = playing && target < _duration;
+        if (!discontinuity && target == _playTime && !_isPlaying && !shouldPlay && _runtimeTrackActive == runtimeTrack)
+            return;
+        if (discontinuity)
+        {
+            Seek(target);
+            _cameraSnap = true;
+        }
+        if (_isPlaying != shouldPlay)
+        {
+            if (shouldPlay)
+            {
+                _isPlaying = true;
+                _filterClockPaused = false;
+                _audioNeedsResync = true;
+            }
+            else
+                Pause();
+        }
+
+        _playTime = target;
+        SetRuntimeTrackMode(runtimeTrack);
+        if (_playbackZoomNeedsReset)
+        {
+            _camera.Zoom = PlaybackBaseZoom;
+            _playbackZoomNeedsReset = false;
+        }
+        _cameraFree = false;
+        ApplyTimeline(automaticConditions: true);
+        if (playing)
+            UpdateDecorationTriggers(manual: false);
+        if (discontinuity && runtimeTrack)
+            UpdateAutomaticTrail(target, rebuildHistory: true);
+        SyncAudio();
     }
 
     /// <summary>
@@ -417,6 +464,8 @@ public sealed unsafe partial class LevelRenderer
             UpdateAutomaticConditions(index);
         bool useCameraEffects = _runtimeTrackActive || previewCameraEvents;
         CameraTimeline? cameraEvents = useCameraEffects ? _cameraTimeline : null;
+        if (manual && cameraEvents?.Triggers.Authored.Length == 0)
+            cameraEvents = null;
         _cameraShake = useCameraEffects && _sceneEffects is { } effects
             ? effects.ShakeAt(_playTime) : Vector2.Zero;
 

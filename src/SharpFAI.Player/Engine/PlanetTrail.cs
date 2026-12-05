@@ -220,7 +220,8 @@ public sealed class PlanetTrail
                     next = (next + 1) & mask;
                 }
 
-                float progress = (float)Math.Clamp((time - _times[first]) / (_times[next] - _times[first]), 0, 1);
+                double span = _times[next] - _times[first];
+                float progress = span > 0 ? (float)Math.Clamp((time - _times[first]) / span, 0, 1) : 1f;
                 uint random = unchecked((uint)(long)(firstEmission + emission) * 0x85ebca6bu);
                 float angle = NextVariation(ref random) * MathF.Tau;
                 float radius = MathF.Sqrt(NextVariation(ref random)) * EmissionRadius * WorldScale;

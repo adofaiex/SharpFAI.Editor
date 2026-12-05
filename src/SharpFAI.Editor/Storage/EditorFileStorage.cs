@@ -22,13 +22,17 @@ internal static class EditorFileStorage
         }, overwrite);
 
     internal static void SaveChartWithAssets(string destination, Level level, string sourceDirectory, bool overwrite = true)
+        => SaveChartWithAssets(destination, level.root, sourceDirectory, overwrite);
+
+    internal static void SaveChartWithAssets(string destination, JObject chart, string sourceDirectory,
+        bool overwrite = true)
     {
         string destinationDirectory = Path.GetDirectoryName(destination)!;
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var copied = new List<string>();
         try
         {
-            foreach (string path in ReferencedAssets(level, sourceDirectory).Distinct(comparer))
+            foreach (string path in ReferencedAssets(chart, sourceDirectory).Distinct(comparer))
             {
                 string relative = Path.GetRelativePath(sourceDirectory, path);
                 string target = Path.GetFullPath(relative, destinationDirectory);
@@ -50,7 +54,7 @@ internal static class EditorFileStorage
                 copied.Add(target);
                 input.CopyTo(output);
             }
-            WriteChart(destination, level.root, overwrite);
+            WriteChart(destination, chart, overwrite);
         }
         catch
         {
@@ -63,16 +67,17 @@ internal static class EditorFileStorage
         }
     }
 
-    private static IEnumerable<string> ReferencedAssets(Level level, string directory)
+    private static IEnumerable<string> ReferencedAssets(JObject root, string directory)
     {
-        var settings = (JObject)level.root["settings"]!;
+        var settings = (JObject)root["settings"]!;
         foreach (string key in new[] { "songFilename", "bgImage", "bgVideo", "previewImage", "trackTexture" })
             if (Resolve(settings[key]) is { } path) yield return path;
         if (settings["songFilename"] is JValue { Value: string song } && !Path.IsPathRooted(song) &&
-            LevelAudioLocator.Find(level, Path.Combine(directory, "level.adofai")) is { } actual)
+            LevelAudioLocator.Find(new Level(root.ToObject<Dictionary<string, object>>()!),
+                Path.Combine(directory, "level.adofai")) is { } actual)
             yield return Path.GetFullPath(actual);
 
-        foreach (var list in new[] { level.actions, level.root["decorations"] as JArray })
+        foreach (var list in new[] { root["actions"] as JArray, root["decorations"] as JArray })
         {
             if (list is null) continue;
             foreach (JObject item in list.OfType<JObject>())

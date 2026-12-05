@@ -897,6 +897,7 @@ internal sealed unsafe partial class EditorWindow
 
     private void DisposePlayback()
     {
+        DisposeBranchPlayback();
         _audioMonitor.ClearSource();
         CancelTimelineWaveform();
         _playback?.Dispose();

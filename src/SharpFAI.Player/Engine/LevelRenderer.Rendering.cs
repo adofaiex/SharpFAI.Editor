@@ -180,7 +180,7 @@ public sealed unsafe partial class LevelRenderer
         Fps = _frameTimeSum > 0.0 ? _frameTimeCount / _frameTimeSum : 0.0;
 
         // No timeline exists during a background load, so skip the playback evaluation
-        if (IsLoading)
+        if (IsLoading || UseExternalPlaybackClock)
         {
             return;
         }

@@ -405,6 +405,7 @@ public sealed unsafe partial class LevelRenderer : IDisposable
 
     /// <summary>Level duration in seconds.</summary>
     public double Duration => _duration;
+    public bool IncludeFirstFloorHit { get; set; }
 
     /// <summary>Current floor index.</summary>
     public int CurrentIndex => _currentIndex;

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Newtonsoft.Json.Linq;
 using SharpFAI.ModApi;
+using SharpFAI.Editor.Chart.Branches;
 
 namespace SharpFAI.Editor.Chart;
 
@@ -82,11 +83,14 @@ internal sealed partial class EditorDocument
         Apply(new(() => Replace(after), () => Replace(before), Events: true, DecorationList: true));
         return EditResult.Applied;
 
-        static (JToken[] Angles, JToken[] Events, JToken[] Decorations, JProperty[] Settings, JToken? Extensions) Capture(
+        static (JToken[] Angles, JToken[] Events, JToken[] Decorations, JProperty[] Settings, JToken? Extensions,
+            JToken? BranchAuthoring) Capture(
             EditorDocument document) => (document._angles.ToArray(), document._actions.ToArray(), document._decorations.ToArray(),
-            document.Settings.Properties().ToArray(), document._level.root["sharpFaiMods"]);
+            document.Settings.Properties().ToArray(), document._level.root["sharpFaiMods"],
+            document._level.root[BranchWorkspaceData.RootKey]);
 
-        void Replace((JToken[] Angles, JToken[] Events, JToken[] Decorations, JProperty[] Settings, JToken? Extensions) data)
+        void Replace((JToken[] Angles, JToken[] Events, JToken[] Decorations, JProperty[] Settings, JToken? Extensions,
+            JToken? BranchAuthoring) data)
         {
             _angles.ReplaceAll(data.Angles);
             _actions.ReplaceAll(data.Events);
@@ -94,12 +98,16 @@ internal sealed partial class EditorDocument
             Settings.ReplaceAll(data.Settings);
             _level.root["sharpFaiMods"] = data.Extensions;
             if (data.Extensions is null) _level.root.Remove("sharpFaiMods");
+            _level.root[BranchWorkspaceData.RootKey] = data.BranchAuthoring;
+            if (data.BranchAuthoring is null) _level.root.Remove(BranchWorkspaceData.RootKey);
+            _branchWorkspace = BranchWorkspaceData.TryRead(_level.root);
         }
     }
 
     internal EditorDocument? StageModEdits(ChartEditRequest request, List<ChartEditChange>? changes, out int rejected)
     {
-        var staged = new EditorDocument(Path, _level.CreateSnapshot(PlaybackPath));
+        SyncBranchAuthoring();
+        var staged = EditorDocument.FromRoot(Path, _level.CreateSnapshot(PlaybackPath).root);
         for (int index = 0; index < request.Operations.Count; index++)
         {
             var operation = request.Operations[index];

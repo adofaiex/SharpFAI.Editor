@@ -39,7 +39,8 @@ public sealed unsafe partial class LevelRenderer
                     {
                         double sampleTime = emission / PlanetTrail.EmissionsPerSecond * _pitch;
                         if (sampleTime >= end) break;
-                        RecordAt(floor, sampleTime);
+                        if (sampleTime > cursor)
+                            RecordAt(floor, sampleTime);
                     }
                 }
                 else

@@ -115,6 +115,8 @@ internal sealed unsafe partial class EditorWindow
         if (ImGui.Begin(CanvasWindow) != 0)
         {
             ApplySpeedWheel();
+            if (ImGui.IsWindowHovered(0) != 0 && ImGui.IsMouseClicked(0, 0) != 0)
+                _activeCanvasPane = CanvasPane.Main;
             if (_playbackView == PlaybackView.Edit)
                 DrawEditCanvas();
             else
@@ -395,8 +397,17 @@ internal sealed unsafe partial class EditorWindow
             renderer.VisitFloorOutlines(_floor + 1, lastCommitted, DrawFloorOutline);
             if (_floor <= lastCommitted)
                 renderer.VisitFloorOutlines(_floor, _floor, DrawFloorOutline);
-            if (hasFloor && _showBrickNumbers)
-                ImDrawList.AddText(draw, WidgetDraw.V2(selected.x + 9, selected.y - 8), accent, _floor.ToString());
+            if (hasFloor)
+            {
+                int branchCount = _branchMain is null && !_document.IsBranchDocument
+                    ? _document.BranchCountAt(_floor) : 0;
+                if (_showBrickNumbers || branchCount > 0)
+                {
+                    string marker = _document.HasInvalidBranchAnchorAt(_floor) ? " ◈!" : $" ◈ {branchCount}";
+                    string label = branchCount == 0 && marker != " ◈!" ? _floor.ToString() : $"{_floor}{marker}";
+                    ImDrawList.AddText(draw, WidgetDraw.V2(selected.x + 9, selected.y - 8), accent, label);
+                }
+            }
         }
 
         JObject? decorationHit = null;

@@ -1,9 +1,15 @@
 # 分轨编辑与合并完整实现方案
 
-- 文档状态：已确认，待实施
+- 文档状态：第一阶段实施中
 - 更新日期：2026-12-05
 - 参考实现：`D:\Development\RiderProjects\SharpFAI.Tools\SharpFAI.TrackOverlay`
 - 目标版本：SharpFAI Editor 分轨编辑第一阶段
+
+## 当前实施进度
+
+已落地：可逆单文件保存、`sharpFaiAuthoring` 校验、分轨创建/切换/重命名/删除、一级分轨限制、锚点插入删除重映射、独立分轨撤销历史、独立可停靠且可调整宽高的分轨画布、分轨拖尾与主轨共用摄像机/预览逻辑、分轨跟随主播放时钟在锚点后立即同步演示并在主轨结束后继续、分轨第 0 格参与打击、独立分轨打击音与音量、按时间合并时复用重合落点、分轨独立事件面板与检查器上下文、按时间与按楼层合并、压缩 Twirl、Mod 锚点和事件引用重映射、兼容导出剥离作者数据。
+
+尚未完成：独立 3D 分轨视口、镜头跟随合并、合并统计与差异面板。
 
 ## 1. 目标与已确认决策
 
@@ -14,34 +20,31 @@
 - 主轨允许创建任意数量的分轨。
 - 分轨不能再创建分轨，分轨深度固定为一级。
 - 在主轨选中单个砖块后，使用 `Ctrl+Shift+B` 创建分轨。
-- 分轨在独立的可停靠、可浮动窗口中编辑和预览。
-- 分轨源数据保存在工作谱面中，关闭并重新打开工作谱面后仍可继续编辑。
+- 主轨和活动分轨在主窗口内并排编辑和预览。
+- 分轨源数据和原始主轨保存在最终谱面的 `sharpFaiAuthoring` 作者扩展中，关闭并重新打开合并后的谱面后仍可继续编辑。
 - 合并时按照 `SharpFAI.TrackOverlay` 的模型向主谱面插入 `999` 中旋。
 - 插入的中旋会进入正式游玩序列，并影响自动播放、手打、判定、打击音和视频导出的输入节奏。
 - 分轨砖块在合并结果中按轨道样式编译为 `AddObject` 装饰物，并按对应时间生成显隐或移动事件。
 - 最终合并结果保存为普通 `.adofai` 谱面副本。
-- 工作谱面继续保留分轨源数据，合并后的谱面不保留分轨编辑关系。
+- 最终 `.adofai` 同时包含可直接游玩的外层合并结果和可继续编辑的内层作者数据。
 
-工作谱面和合并结果是两个明确对象。
+最终文件是一个可往返的复合谱面。运行游戏和播放器只读取外层谱面，SharpFAI 识别作者扩展后进入分轨工作模式。
 
 ```text
-工作谱面
-├── 原始主轨
-├── 深蓝、冰蓝等事件和装饰
-└── sharpFaiBranches
-    ├── 分轨 A 的源谱面
-    ├── 分轨 B 的源谱面
-    └── 分轨 C 的源谱面
-
-合并结果
-├── 原始主轨砖块重新映射后的砖块
-├── 分轨时间对应的 999 中旋
-├── 为时间切分生成的续轨
-├── 主轨和分轨的装饰副本
-└── 按新楼层重映射后的原事件与装饰
+最终谱面
+├── 外层：可直接游玩的合并谱面
+│   ├── 原始主轨重新映射后的砖块
+│   ├── 分轨时间对应的 999 中旋
+│   ├── 为时间切分生成的续轨
+│   ├── 主轨和分轨的装饰副本
+│   └── 按新楼层重映射后的原事件与装饰
+└── sharpFaiAuthoring
+    ├── main：合并前的原始主轨
+    ├── branches：全部分轨源、锚点和合并设置
+    └── formatVersion / kind
 ```
 
-合并命令默认写出新文件，例如 `level.merged.adofai`。工作谱面仍可继续修改分轨并重新合并。第一阶段不尝试从已经烘焙的合并结果反推分轨。
+保存时会从内层源数据重新生成外层合并谱面。重新打开文件时，SharpFAI 使用内层原始主轨继续编辑，不会尝试从烘焙结果反推分轨。把一个文件单独复制到其他位置也不会丢失分轨源。
 
 ## 2. 核心约束
 
@@ -53,7 +56,7 @@ ADOFAI 的正式谱面只有一条连续的 `angleData` 砖块序列。分轨窗
 
 ### 2.2 分轨不是递归谱面
 
-分轨源谱面不能包含 `sharpFaiBranches`。加载、复制、合并和 Mod 写入都必须剥离或拒绝分轨源中的分轨扩展。
+分轨源谱面不能包含 `sharpFaiAuthoring`。加载、复制、合并和 Mod 写入都必须剥离或拒绝分轨源中的作者扩展。
 
 UI 的创建按钮和快捷键只在主轨编辑上下文中启用。分轨窗口即使收到外部命令，也必须在领域层拒绝创建分轨。
 
@@ -68,7 +71,7 @@ UI 的创建按钮和快捷键只在主轨编辑上下文中启用。分轨窗�
 - 新增 `999` 数量。
 - 新增续轨数量。
 - 新增手打输入数量。
-- 与主轨落点共享时间并延迟 1 ms 的锚点数量。
+- 与主轨共用落点的分轨砖块数量。
 - 无法拆分或被拒绝的主轨区间。
 
 合并预览必须允许用户直接进入手打测试。只有确认实际输入密度、判定时间和手感后才能导出。
@@ -107,19 +110,28 @@ UI 的创建按钮和快捷键只在主轨编辑上下文中启用。分轨窗�
 - 分轨窗口不显示“创建分轨”命令。
 - 分轨窗口的锚点提示只显示主轨楼层和时间，不允许修改为另一主轨。
 
-第一阶段不提供分轨自身的音频文件、手打判定、出生点或独立 BPM 设置。合并只使用主音频。
+第一阶段不提供分轨自身的音频文件、手打判定或出生点。合并只使用主音频。
+
+分轨第 0 格允许添加 `SetSpeed` 事件，用于设置分轨起始 BPM；该例外只作用于分轨文档，主轨第 0 格仍保持原有事件限制。
 
 ### 3.3 分轨演示
 
-分轨窗口的播放按钮用于演示当前分轨的砖块顺序和局部视觉效果。
+分轨演示由主轨播放时钟驱动，不再维护独立的播放时钟。
 
 演示模式提供以下行为。
 
-- 从分轨第一块开始。
+- 主轨到达分轨锚点前，分轨停留在第一块。
+- 主轨到达锚点后，以 `主轨时间 - 锚点时间` 作为分轨局部时间。
 - 使用分轨源数据计算时间。
 - 显示当前分轨的星球和轨道。
 - 音频使用主谱面声音，并按锚点时间定位。
 - 分轨演示不执行失败判定。
+- 主轨暂停、跳转和拖动时间轴时分轨同步定位。
+- 主轨正常结束后，已经开始的分轨继续播放到自身结束。
+- 分轨使用独立渲染器播放自己的打击音，音乐轨静音。
+- 分轨第 0 格也生成一次打击音；仅分支画布启用该规则。
+- 分轨落点与主轨重合时，仅将该分轨打击音延后 1 ms。
+- 点击分轨画布后进入分轨静态编辑；点击主轨画布后分轨恢复跟随主轨时间。
 - 分轨演示不代替合并后的手打预览。
 
 ### 3.4 合并
@@ -129,28 +141,35 @@ UI 的创建按钮和快捷键只在主轨编辑上下文中启用。分轨窗�
 3. 编辑器后台生成合并计划和预检报告。
 4. 用户查看新增中旋、续轨、手打输入和引用映射统计。
 5. 用户进入手打预览。
-6. 确认后选择“合并并另存为”。
-7. 写出普通 `.adofai` 文件。
-8. 按需要打开合并结果或保留当前工作谱面。
+6. 确认后保存当前 `.adofai`。
+7. 写出外层合并谱面和内层 `sharpFaiAuthoring`。
+8. 重新打开时默认继续编辑内层分轨源。
 
-合并失败时保留当前工作谱面和分轨会话，不创建半成品文件。
+合并失败时保留当前内存中的分轨源和编辑会话，不覆盖已有的有效文件。
 
 ## 4. 分轨源数据模型
 
 ### 4.1 根字段
 
-分轨数据存放在主谱面的根扩展中。
+分轨作者数据存放在最终谱面的根扩展 `sharpFaiAuthoring` 中。外层 `settings`、`angleData`、`actions` 和 `decorations` 是已经合并的游玩结果。
 
 ```json
 {
-  "sharpFaiBranches": {
+  "sharpFaiAuthoring": {
     "formatVersion": 1,
+    "kind": "branchComposition",
+    "main": {
+      "settings": {},
+      "angleData": [],
+      "actions": [],
+      "decorations": []
+    },
     "branches": []
   }
 }
 ```
 
-`sharpFaiBranches` 使用与 `sharpFaiMods` 相同的扩展策略。普通保存保留该字段，兼容导出和游戏成品移除该字段。
+`sharpFaiAuthoring` 使用与 `sharpFaiMods` 相同的扩展策略。普通保存保留该字段，兼容导出移除该字段。游戏忽略未知根字段，因此外层仍然是普通可游玩谱面。
 
 ### 4.2 分轨对象
 
@@ -163,6 +182,7 @@ UI 的创建按钮和快捷键只在主轨编辑上下文中启用。分轨窗�
   "anchorValid": true,
   "color": "#63a9ff",
   "visible": true,
+  "hitsoundVolume": 100,
   "startMode": "AnchorRelative",
   "presentation": {
     "x": 9.0,
@@ -197,6 +217,7 @@ UI 的创建按钮和快捷键只在主轨编辑上下文中启用。分轨窗�
 | `anchorValid` | boolean | 锚点是否仍能有效映射 |
 | `color` | string | 分轨列表、标记和调试描边颜色 |
 | `visible` | boolean | 是否在主轨预览中显示 |
+| `hitsoundVolume` | integer | 该分轨独立打击音音量，范围 0 到 100 |
 | `startMode` | string | 分轨时间定位方式 |
 | `presentation` | object | 装饰轨布局和显隐参数 |
 | `merge` | object | 合并策略偏好 |
@@ -222,7 +243,7 @@ UI 的创建按钮和快捷键只在主轨编辑上下文中启用。分轨窗�
 
 - `pathData` 在进入内存后转换为 `angleData`。
 - `songFilename` 不用于合并音频。
-- `sharpFaiBranches` 从分轨源中移除。
+- `sharpFaiAuthoring` 从分轨源中移除。
 - `sharpFaiMods` 仅在明确支持分轨 Mod 效果后保留。
 - 相对资源路径按主谱面所在目录解析。
 - `angleData[0]` 不能是 `999`。
@@ -314,18 +335,18 @@ internal static void Validate(JObject root, int lastFloor);
 
 ### 6.1 窗口形态
 
-分轨窗口是 `EditorWindow` 内部的 ImGui 可停靠窗口，共享现有 OpenGL 上下文和输入系统。
+主轨使用原画布窗口，活动分轨使用独立的 ImGui 画布窗口。分轨画布可自由缩放、浮动或停靠到任意 dock 位置，并与主轨共享同一个 OpenGL 上下文和主播放时钟。
 
 不创建第二个 `GameWindow`，避免增加独立 OpenGL 上下文、事件循环、文件生命周期和跨窗口同步。
 
-建议窗口名称如下。
+分轨管理窗口仍是一个独立 ImGui 面板：
 
 ```text
 分轨###branches
-分轨属性###branch-inspector
+分轨画布###branch-canvas
 ```
 
-默认停靠在主画布下方或右侧。用户可以拖出为浮动窗口，布局通过现有 `ImGuiLayoutStore` 保存。
+分轨管理窗口列出、切换、重命名、删除和重绑分轨；点击任一画布即可切换键盘编辑目标。
 
 ### 6.2 组件划分
 
@@ -348,7 +369,7 @@ BranchDiagnostic
 
 | 类型 | 职责 |
 |---|---|
-| `BranchTrackStore` | 读取、验证和写入 `sharpFaiBranches` |
+| `BranchTrackStore` | 读取、验证和写入 `sharpFaiAuthoring.branches` |
 | `BranchTrack` | 单条分轨的不可变快照 |
 | `BranchPresentation` | 颜色、位置、缩放、透明度和显隐 |
 | `BranchMergeSettings` | 时间模式、BPM 保留和成品显示方式 |
@@ -360,13 +381,14 @@ BranchDiagnostic
 
 ### 6.3 渲染器生命周期
 
-同一时间只加载当前活动分轨。
+主轨渲染器和当前活动分轨渲染器同时存活；其他分轨只保存源数据。
 
 - 切换到另一条分轨时释放或复用现有分轨渲染器。
 - 非活动分轨只保存源数据，不保持 GPU 资源。
-- 分轨渲染器与主播放器共享 GL 上下文。
+- 两个渲染器共享 GL 上下文，但使用独立帧缓冲、相机和选择状态。
+- 分轨渲染器禁用音频和手打判定，只跟随主播放器的时间。
 - 监听窗口尺寸变化并恢复默认帧缓冲。
-- 关闭工作谱面时释放全部分轨资源。
+- 关闭分轨视图或工作谱面时释放分轨渲染器资源。
 - 合并预览使用独立临时渲染器，关闭预览后立即释放。
 
 ### 6.4 编辑能力
@@ -394,11 +416,11 @@ BranchDiagnostic
 
 ### 6.5 撤销策略
 
-分轨窗口激活时，`Ctrl+Z` 和 `Ctrl+Y` 作用于当前分轨自己的历史。主轨创建分轨、删除分轨、重新绑定锚点和合并操作进入主文档历史。
+分轨画布获得键盘焦点时，`Ctrl+Z` 和 `Ctrl+Y` 作用于当前分轨自己的历史。主轨创建分轨、删除分轨、重新绑定锚点和合并操作进入主文档历史。
 
 分轨历史保留到工作谱面关闭为止。保存并重新打开后，分轨内容恢复，历史从当前文件状态重新开始。
 
-每个用户动作提交后写回 `sharpFaiBranches`，并设置主工作文档为已修改。连续拖动属性使用现有属性编辑分组，一次手势只形成一个历史项。
+每个用户动作提交后写回 `sharpFaiAuthoring`，并设置主文档为已修改。连续拖动属性使用现有属性编辑分组，一次手势只形成一个历史项。
 
 ## 7. 主轨中的分轨标记
 
@@ -478,7 +500,6 @@ public sealed record BranchCompositionOptions(
     bool HidePlayableTrack,
     bool FadeOnPass,
     bool CameraFollow,
-    double DefaultOpacity,
     int EarliestStartFloor);
 ```
 
@@ -486,9 +507,7 @@ public sealed record BranchCompositionOptions(
 
 `BranchTimeMode.ByFloor` 保留参考项目的连续槽位模式。它把分轨砖块依次映射到主轨楼层槽位，适合固定间距的视觉编排。
 
-`KeepBpm` 为 `true` 时通过重新划分主轨角度生成中旋锚点，保留主谱面的 BPM 和原 `SetSpeed` 事件。
-
-`KeepBpm` 为 `false` 时允许生成临时变速和续轨，以精确保留原始主楼层时间。
+按时间合并通过切分主轨角度生成中旋，保留原 `SetSpeed` 事件。开启 `KeepBpm` 时还会核对原主轨楼层的 BPM，并允许分轨延长到主轨末尾之后。
 
 ### 8.4 按时间合并
 
@@ -497,9 +516,9 @@ public sealed record BranchCompositionOptions(
 1. 读取主谱面全部楼层的入口时间、BPM、偏移和倒计时。
 2. 读取每条分轨的时间轴。
 3. 将分轨首块时间平移到对应锚点。
-4. 将和主轨落点重合的分轨时间延迟 1 ms。
+4. 将重合的分轨砖块挂在原主轨落点上，用 `PlaySound` 将分轨打击音延后 1 ms。
 5. 合并所有分轨时间，同一时间只生成一个共享的 `999` 锚点。
-6. 根据 `KeepBpm` 选择角度切分或临时变速续轨。
+6. 切分原轨道角度生成中旋。
 7. 验证所有原主轨楼层的入口时间。
 8. `KeepBpm` 为 `true` 时额外验证原主轨楼层的 BPM。
 9. 生成并验证所有时间锚点确实位于中旋砖。
@@ -596,7 +615,7 @@ sharpfai_branch_<index>_planet_blue
 - `RepeatEvents` 的 `floorCount` 和 `gapLength`。
 - `sharpFaiMods.events[*].anchor.floor`。
 - 压缩保存的 `Twirl` 楼层 token。
-- 分轨锚点扩展中的 `anchorFloor`。
+- `sharpFaiAuthoring.branches[*].anchorFloor`。
 
 ### 9.1 引用数组
 
@@ -652,14 +671,14 @@ sharpfai_branch_<index>_planet_blue
 - `angleData[0]` 不是 `999`。
 - 每条分轨有唯一 ID。
 - 每条分轨锚点有效且大于 0。
-- 分轨源不包含嵌套 `sharpFaiBranches`。
+- 分轨源不包含嵌套 `sharpFaiAuthoring`。
 - 分轨源设置可以转换为 `Level`。
 - 合并目标路径可写但不是当前工作文件，除非用户明确选择覆盖。
 
 ### 10.2 时间验证
 
 - 分轨时间不得倒退。
-- 1 ms 碰撞延迟不得重排分轨时间。
+- 重合落点复用主轨楼层，独立落点保留原时间。
 - 不允许在未开启延长模式时超过主轨末尾。
 - 保持 BPM 模式需要允许把主轨延伸到最后一处分轨时间。
 - 暂停、Hold、FreeRoam 和三星间隙按参考项目规则拒绝不安全拆分。
@@ -715,7 +734,7 @@ GeneratedMovementEvents
 - 原主楼层数。
 - 合并后楼层数。
 - 原主轨砖块时间保持不变的数量。
-- 被推迟 1 ms 的锚点。
+- 共用主轨落点的分轨砖块。
 - 新增输入所在楼层。
 - 引用重映射失败项。
 
@@ -723,23 +742,23 @@ GeneratedMovementEvents
 
 ### 12.1 第一阶段策略
 
-第一阶段只提供“合并并另存为”。
+第一阶段使用同一个 `.adofai` 文件保存外层成品和内层作者数据。
 
 处理顺序如下。
 
 1. 预检。
 2. 生成合并结果。
-3. 选择输出路径。
+3. 从原始主轨和全部分轨源重新生成外层谱面。
 4. 写入临时文件。
 5. 重新加载临时文件验证可解析。
 6. 原子移动到目标路径。
-7. 保留当前工作谱面。
+7. 当前编辑会话继续使用内层源数据。
 
-输出文件移除 `sharpFaiBranches`。普通事件、装饰和必要 Mod 数据按重映射后的楼层保留。
+输出文件保留 `sharpFaiAuthoring`，并以它作为下次打开时的可编辑源。普通事件、装饰和必要 Mod 数据按重映射后的楼层保留在外层。
 
 ### 12.2 后续原位合并
 
-原位合并作为第二阶段能力。
+后续可以把重新合并改成独立的事务化命令。
 
 - 将完整合并结果作为一次 `EditorDocument` 事务。
 - 替换 `angleData`、`actions`、`decorations`、`settings` 和扩展数据。
@@ -751,15 +770,15 @@ GeneratedMovementEvents
 
 ## 13. 保存和兼容性
 
-### 13.1 工作谱面
+### 13.1 作者数据
 
-工作谱面包含以下内容。
+`sharpFaiAuthoring` 包含以下内容。
 
 - 原始主轨。
 - 现有事件和装饰。
-- `sharpFaiBranches` 分轨源。
+- 全部分轨源、锚点、显示和合并设置。
 
-游戏直接打开工作谱面时只会游玩原始主轨，不会看到合并后的分轨输入。读取含分轨的工作谱面时，编辑器显示一次性提示。
+SharpFAI 打开文件时使用这部分数据进入分轨工作模式，不会把外层烘焙结果当作新的原始主轨。
 
 ### 13.2 合并结果
 
@@ -770,20 +789,21 @@ GeneratedMovementEvents
 - 必要时生成的续轨和变速。
 - 分轨装饰。
 - 重映射后的原事件和装饰。
+- `sharpFaiAuthoring` 可编辑源。
 
-合并结果不包含 `sharpFaiBranches`。再次打开合并结果时只把它当作普通谱面。
+合并结果对游戏和其他工具表现为普通谱面；对 SharpFAI 同时是可继续编辑的分轨工程。
 
 ### 13.3 兼容导出
 
-现有兼容导出会移除 `sharpFai` 前缀扩展。`sharpFaiBranches` 必须自动覆盖。
+现有兼容导出会移除 `sharpFai` 前缀扩展。`sharpFaiAuthoring` 自动覆盖。
 
 合并结果中的分轨装饰使用官方 `AddObject` 和 `MoveDecorations` 字段，因此在兼容副本中可以保留视觉效果。
 
-导出后不能继续编辑源分轨，用户应保留含 `sharpFaiBranches` 的工作谱面。
+兼容副本不再包含分轨作者数据；原 `.adofai` 文件仍可继续回编。
 
 ### 13.4 自动备份
 
-- 自动备份保存完整 `sharpFaiBranches`。
+- 自动备份保存完整 `sharpFaiAuthoring`。
 - 分轨修订号和锚点有效性参与恢复。
 - 自动备份恢复时重新构建分轨索引。
 - 无效分轨不能导致整个谱面无法打开。
@@ -799,9 +819,8 @@ GeneratedMovementEvents
 谱面
 └── 分轨
     ├── 创建分轨
-    ├── 显示分轨窗口
-    ├── 重新绑定锚点
-    └── 合并分轨…
+    ├── 显示分轨管理窗口
+    └── 返回主轨
 ```
 
 “创建分轨”只在主轨有效单选时启用。
@@ -811,11 +830,11 @@ GeneratedMovementEvents
 | 快捷键 | 行为 |
 |---|---|
 | `Ctrl+Shift+B` | 从主轨选中砖块创建分轨 |
-| `Ctrl+Shift+M` | 打开合并分轨窗口 |
+| `Ctrl+Shift+M` | 显示分轨管理窗口 |
 
 现有 `Alt+B` 书签快捷键不受影响。
 
-分轨窗口中按下 `Ctrl+Shift+B` 显示不可用提示，不创建新分轨。
+分轨画布获得键盘焦点时按下 `Ctrl+Shift+B` 仍从主轨当前选区创建同级分轨，不会在分轨内部创建嵌套分轨。
 
 ### 14.3 分轨列表
 
@@ -911,7 +930,7 @@ public sealed record CompositionDiagnostic(
 - 分轨历史不会写入文件。
 - 损坏分轨产生诊断但不阻止主谱面加载。
 - 自动备份可以恢复全部有效分轨。
-- 兼容导出移除 `sharpFaiBranches`。
+- 兼容导出移除 `sharpFaiAuthoring`。
 
 ### 16.4 合并算法
 
@@ -919,8 +938,8 @@ public sealed record CompositionDiagnostic(
 
 - `ByFloor` 双 `999` 槽位。
 - `ByTime` 共享相同时间锚点。
-- 主轨重合时间延迟 1 ms。
-- 默认模式生成临时变速和续轨。
+- 主轨重合时间共用砖块落点，分轨打击音延后 1 ms。
+- 独立落点通过角度切分生成中旋。
 - `KeepBpm` 模式保持主轨 BPM。
 - 最后一块之后的分轨按选项延长。
 - 不允许的 Hold、暂停、三星和偏移变速返回错误。
@@ -957,7 +976,7 @@ public sealed record CompositionDiagnostic(
 - 分轨经过时间与装饰隐藏时间一致。
 - 视频导出的新增输入和画面一致。
 - 合并结果可在官方格式环境加载。
-- 工作谱面和合并结果都能重新打开。
+- 保存后的复合谱面既能正常游玩，也能在 SharpFAI 中继续编辑分轨。
 
 ## 17. 分阶段实施
 
@@ -971,7 +990,7 @@ public sealed record CompositionDiagnostic(
 
 ### 阶段 2，分轨数据模型
 
-- 新增 `sharpFaiBranches`。
+- 新增 `sharpFaiAuthoring` 复合作者数据。
 - 实现 `BranchTrackStore`。
 - 实现锚点插入、删除和撤销重映射。
 - 接入保存、自动备份和兼容导出。
@@ -996,7 +1015,7 @@ public sealed record CompositionDiagnostic(
 
 ### 阶段 5，导出与收尾
 
-- 实现原子化“合并并另存为”。
+- 实现原子化“重新合并并保存”。
 - 重新加载并验证输出。
 - 完善本地化、快捷键和帮助文本。
 - 增加日志、进度和取消。
@@ -1017,25 +1036,16 @@ public sealed record CompositionDiagnostic(
 
 ```text
 src/SharpFAI.ChartComposition/
-  BranchCompositionRequest.cs
-  BranchCompositionResult.cs
-  BranchCompositionOptions.cs
-  TrackComposition.cs
-  TimedTrackComposition.cs
-  CameraTrackComposition.cs
-  TrackCompositionTypes.cs
+  ChartComposer.cs
+  BranchCompositionTypes.cs
 
 src/SharpFAI.Editor/Chart/Branches/
   BranchTrack.cs
-  BranchTrackStore.cs
+  BranchWorkspaceData.cs
   BranchAnchorRemapper.cs
-  BranchMergePlanner.cs
-  BranchMergePreview.cs
 
 src/SharpFAI.Editor/Window/
   EditorWindow.Branches.cs
-  EditorWindow.BranchCanvas.cs
-  EditorWindow.BranchMerge.cs
 
 tests/SharpFAI.Editor.Tests/
   BranchTrackPersistenceTests.cs
@@ -1066,12 +1076,12 @@ tests/SharpFAI.Editor.Tests/
 - 主轨可以创建多条分轨。
 - 分轨不能创建分轨，UI 和领域层都会拒绝。
 - 分轨窗口可停靠和浮动，并可以铺砖、编辑和演示。
-- 分轨源保存在工作谱面中，重开后可继续编辑。
+- 分轨源保存在最终谱面中，重开后仍可继续编辑。
 - 主轨插入和删除后分轨锚点保持正确。
 - 合并预检能够明确报告新增中旋和手打输入。
 - 合并预览使用与实际导出相同的合并结果。
 - 合并结果包含正确的 `999`、续轨、装饰和引用映射。
 - 合并结果是一个普通谱面，可以重新打开。
-- 兼容导出不保留 `sharpFaiBranches`。
+- 兼容导出不保留 `sharpFaiAuthoring`。
 - 所有新增测试通过。
 - 至少完成一条包含多条分轨的实际手打验收谱面。

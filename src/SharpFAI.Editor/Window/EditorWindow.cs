@@ -2,6 +2,7 @@ using System.Diagnostics;
 using ImGui4NET;
 using SharpFAI.Editor.Canvas;
 using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Chart.Branches;
 using SharpFAI.Editor.Diagnostics;
 using SharpFAI.Editor.Inspector;
 using SharpFAI.Editor.Presentation;
@@ -29,6 +30,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         ? "DecorationInspector" : "TileInspector") + "###inspector";
     private string PaletteWindow => L.T(_showTimeline ? _showPalette ? "TimelineAndEvents" : "Timeline" : "Palette") + "###palette";
     private static string ParticleWindow => L.T("ParticleEditor") + "###particle";
+    private static string BranchWindow => (L.IsChinese ? "分轨" : "Branches") + "###branches";
+    private static string BranchCanvasWindow => (L.IsChinese ? "分轨画布" : "Branch canvas") + "###branch-canvas";
     private static uint EditorDockspaceId => ImGui.GetID("##editor-dockspace");
 
     private readonly EditorRuntimePerformance _runtimePerformance = new();
@@ -43,6 +46,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
     private bool _showDecorations = true;
     private bool _showInspector = true;
     private bool _showPalette = true;
+    private bool _showBranches;
+    private bool _showBranchCanvas;
     private bool _showShortcuts;
     private bool _canvasOnly;
     private bool _canvasOnlyToggleRequested;
@@ -132,6 +137,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         _lastChartPath = _recentChart.Read();
         RememberOpenedChart();
         InitializePlayback();
+        OpenInitialBranch();
 #if !ANDROID
         _inputMethod = WindowInputMethod.Create(WindowPtr);
         TextInput += e => ImGuiIO.AddInputCharacter(io, (uint)e.Unicode);
@@ -214,6 +220,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             HandleShortcuts(spaceModifiers);
         _numericDrawn = false;
         UpdatePlayback();
+        UpdateBranchPlayback();
         BeginModPerformanceSample();
         if (_canvasOnly)
             DrawCanvasOnly();
@@ -222,6 +229,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             DrawSettings();
             DrawDecorations();
             DrawCanvas();
+            DrawBranchCanvasWindow();
+            DrawBranches();
         }
         _speedWheels.Clear();
         // Starting after the canvas lets it apply a wheel step from this frame first.
@@ -232,7 +241,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         }
         if (!_canvasOnly)
         {
-            DrawInspector();
+            DrawInspectorInActiveCanvas();
             DrawPalette();
             DrawParticleEditor();
             DrawShortcuts();
@@ -374,7 +383,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 #if !ANDROID
         base.OnClosing(e);
 #endif
-        if (!_allowClose && _document.Modified)
+        if (!_allowClose && (_document.Modified || _branchMain?.Modified == true ||
+                             _branchEditor?.Modified == true))
         {
             e.Cancel = true;
             _closeRequested = true;
@@ -539,6 +549,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             ToggleMenu(L.T("Inspector"), ref _showInspector);
             ToggleMenu(L.T("Palette"), ref _showPalette);
             ToggleMenu(L.T("Timeline"), ref _showTimeline);
+            ToggleMenu(L.IsChinese ? "分轨" : "Branches", ref _showBranches);
+            ToggleMenu(L.IsChinese ? "分轨画布" : "Branch canvas", ref _showBranchCanvas);
             ToggleMenu(L.T("FloorNumbers"), ref _showBrickNumbers, "Ctrl+F");
             _modUi?.DrawItems(MenuSlot.View);
             _modUi?.DrawWindowMenu();
@@ -552,6 +564,21 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         }
         if (ImGui.BeginMenu(L.T("Chart")) != 0)
         {
+            if (ImGui.BeginMenu(L.IsChinese ? "分轨" : "Branches") != 0)
+            {
+                if (ImGui.MenuItem(L.IsChinese ? "创建分轨" : "Create branch", "Ctrl+Shift+B", 0,
+                        (byte)(CanCreateBranch() ? 1 : 0)) != 0)
+                    CreateBranchFromSelection();
+                if (ImGui.MenuItem(L.IsChinese ? "显示分轨窗口" : "Show branch window", "Ctrl+Shift+M") != 0)
+                    _showBranches = true;
+                if (ImGui.MenuItem(L.IsChinese ? "显示分轨画布" : "Show branch canvas") != 0)
+                    _showBranchCanvas = _branchEditor is not null;
+                if (ImGui.MenuItem(L.IsChinese ? "返回主轨" : "Return to main track", null, 0,
+                        (byte)(_branchMain is null ? 0 : 1)) != 0)
+                    ReturnToMainTrack();
+                ImGui.EndMenu();
+            }
+            ImGui.Separator();
             if (ImGui.MenuItem(L.T("FindFloorCommand"), "Alt+;") != 0) OpenFindFloor();
             if (ImGui.MenuItem(L.T("GoToStart"), "Home") != 0) SelectFloor(0, true);
             if (ImGui.MenuItem(L.T("GoToEnd"), "End") != 0) SelectFloor(_document.LastFloor, true);
@@ -661,6 +688,9 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 
     private void SetDocument(EditorDocument document, long? loadStarted = null)
     {
+        if (_branchMain is not null && !ReferenceEquals(document, _branchMain) &&
+            !ReferenceEquals(document, _branchEditor))
+            ClearBranchSession();
         string? layout = _imguiLayout.Capture();
         float uiScale = _uiScale;
         bool showSettings = _showSettings;
@@ -677,6 +707,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         SwitchPlaybackView(PlaybackView.Edit);
         _playbackFrameAvailable = false;
         _document = document;
+        if (document.HasBranchAuthoring || _branchMain?.HasBranchAuthoring == true)
+            _showBranches = true;
         RefreshSetSpeedSyncDocument();
         _metronomeClockVersion = -1;
         _beatClock = null;
@@ -710,6 +742,16 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             ImGui.LoadIniSettingsFromMemory(layout, 0);
         _resetLayout = false;
         _restoreLayoutDocks = true;
+        OpenInitialBranch();
+    }
+
+    private void OpenInitialBranch()
+    {
+        if (_branchEditor is not null)
+            return;
+        BranchTrack? branch = _document.Branches.FirstOrDefault(item => item.AnchorValid);
+        if (branch is not null)
+            OpenBranch(branch.Id);
     }
 
     private void NewLevel()
@@ -729,7 +771,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 
     private void Confirm(Action next)
     {
-        if (_document.Modified)
+        if (_document.Modified || _branchMain?.Modified == true || _branchEditor?.Modified == true)
         {
             _pending = next;
             _openConfirm = true;
@@ -760,6 +802,11 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 
     private bool Save(bool saveAs = false)
     {
+        if (_branchMain is not null)
+        {
+            if (!CommitActiveBranch())
+                return false;
+        }
 #if ANDROID
         if (!saveAs && _document.Path is { } current)
         {
@@ -888,11 +935,13 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
     }
 
     private string ChartFileName => Path.GetFileName(_document.Path) ?? L.T("Untitled");
-    private string UnsavedChartMarker => _document.Modified ? " *" : "";
+    private string UnsavedChartMarker =>
+        _document.Modified || _branchMain?.Modified == true || _branchEditor?.Modified == true ? " *" : "";
 
     private void UpdateTitle()
     {
-        string title = $"SharpFAI Editor — {ChartFileName}{UnsavedChartMarker}";
+        string branch = ActiveBranch is { } active ? $" — {active.Name}" : "";
+        string title = $"SharpFAI Editor — {ChartFileName}{branch}{UnsavedChartMarker}";
         if (Title != title)
             Title = title;
     }

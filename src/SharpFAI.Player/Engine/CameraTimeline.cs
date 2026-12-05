@@ -82,13 +82,13 @@ internal sealed class CameraTimeline
 
     public static CameraTimeline? Build(IReadOnlyList<PlaybackEvent> events, IReadOnlyList<Floor> floors,
         LevelRenderer.PlaybackTimeline timeline, LevelPlaybackSettings settings, float spacing,
-        FollowSampler? followAt = null, Func<double, Vector2>? playerAt = null)
+        FollowSampler? followAt = null, Func<double, Vector2>? playerAt = null, bool includeDefaultFollow = false)
     {
         ScheduledEvent<MoveCameraEvent>[] scheduled = TimedEventSchedule.Build<MoveCameraEvent>(
                 events, floors, timeline.EntryTimes, timeline.FloorBpms)
             .Where(item => double.IsFinite(item.Timing.Start) && double.IsFinite(item.Timing.Duration) &&
                 item.Event.Enabled("minVfxOnly", item.Event.MinVfxOnly) != true).ToArray();
-        if (scheduled.Length == 0)
+        if (scheduled.Length == 0 && !includeDefaultFollow)
             return null;
 
         Mode mode = settings.CameraRelativeTo;

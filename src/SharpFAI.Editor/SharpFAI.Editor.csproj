@@ -20,6 +20,7 @@
     <PackageReference Include="OpenTK" Version="4.9.4" />
     <PackageReference Include="System.IO.Hashing" Version="8.0.0" />
     <ProjectReference Include="..\SharpFAI\SharpFAI\SharpFAI.csproj" />
+    <ProjectReference Include="..\SharpFAI.ChartComposition\SharpFAI.ChartComposition.csproj" />
     <ProjectReference Include="..\SharpFAI.Player\SharpFAI.Player.csproj" />
   </ItemGroup>
 </Project>

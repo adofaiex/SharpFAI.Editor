@@ -9,8 +9,8 @@
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <ApplicationId>com.sharpfai.editor</ApplicationId>
     <ApplicationTitle>SharpFAI Editor</ApplicationTitle>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationDisplayVersion>$(VersionPrefix)</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- The current .NET 11 Android R2R cross-compiler crashes on this project graph. -->
     <PublishReadyToRun>false</PublishReadyToRun>
@@ -25,6 +25,7 @@
     <PackageReference Include="ImGui4NET.Backend.Android" Version="$(ImGui4NETVersion)" />
     <PackageReference Include="ImGui4NET.Backend.OpenGL3" Version="$(ImGui4NETVersion)" />
     <ProjectReference Include="..\SharpFAI\SharpFAI\SharpFAI.csproj" />
+    <ProjectReference Include="..\SharpFAI.ChartComposition\SharpFAI.ChartComposition.csproj" />
     <ProjectReference Include="..\SharpFAI.Player\SharpFAI.Player.csproj" />
     <ProjectReference Include="..\SharpFAI.ModApi\SharpFAI.ModApi.csproj" />
   </ItemGroup>

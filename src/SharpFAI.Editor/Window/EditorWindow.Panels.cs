@@ -3,6 +3,7 @@ using System.Text;
 using ImGui4NET;
 using Newtonsoft.Json.Linq;
 using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Chart.Branches;
 using SharpFAI.Editor.Inspector;
 using SharpFAI.Editor.Presentation;
 using SharpFAI.Editor.Widgets;
@@ -592,7 +593,7 @@ internal sealed unsafe partial class EditorWindow
         int trackCount = usingSnapshot ? 1 + _timelineEventTracks.Length : TimelineTrackCount;
         int timelineVersion = _document.PlaybackVersion;
         float minimumTimelineHeight = _showTimeline ? TimelineHeight(trackCount) : 0;
-        float eventHeightAdjustment = _showPalette ? DrawEventPalette(minimumTimelineHeight) : 0;
+        float eventHeightAdjustment = _showPalette ? DrawEventPaletteInActiveCanvas(minimumTimelineHeight) : 0;
         if (timelineVersion != _document.PlaybackVersion)
         {
             timelineRenderer = null;
@@ -759,7 +760,8 @@ internal sealed unsafe partial class EditorWindow
                 // Keep number-key positions stable when an event already occupies its slot.
                 int? key = null;
                 if (_hasFloorSelection && !_inspectDecoration && _rangeAnchor is null &&
-                    (_floor != 0 || definition?.AllowFirstFloor != false) && shortcut < 10)
+                    BranchEventRules.AllowsFirstFloorEvent(_document.IsBranchDocument,
+                        definition?.AllowFirstFloor == true, definition?.Type ?? name) && shortcut < 10)
                 {
                     shortcut++;
                     if (!disabled) key = shortcut % 10;
@@ -842,12 +844,15 @@ internal sealed unsafe partial class EditorWindow
     }
 
     private bool CanAddEvent(EditorEvent definition) =>
-        (_floor != 0 || definition.AllowFirstFloor) &&
+        BranchEventRules.AllowsFirstFloorEvent(_document.IsBranchDocument,
+            definition.AllowFirstFloor, definition.Type) &&
         (definition.Decoration || _hasFloorSelection && _document.CanAddEvent(_floor, definition.Type));
 
     private JObject? PaletteToggleTarget(EditorEvent? definition) =>
         _hasFloorSelection && !_inspectDecoration && _rangeAnchor is null &&
-        definition is { Decoration: false } && (_floor != 0 || definition.AllowFirstFloor) &&
+        definition is { Decoration: false } &&
+        BranchEventRules.AllowsFirstFloorEvent(_document.IsBranchDocument,
+            definition.AllowFirstFloor, definition.Type) &&
         EditorCatalog.IsToggleableEvent(definition.Type)
             ? _document.Events(_floor).FirstOrDefault(item => EditorDocument.Type(item) == definition.Type)
             : null;

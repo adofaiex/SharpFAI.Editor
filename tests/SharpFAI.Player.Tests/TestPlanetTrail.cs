@@ -182,11 +182,12 @@ public sealed class TestPlanetTrail
         Assert.That(trail.Build(now).ToArray(), Is.EqualTo(samples));
     }
 
-    [TestCase(false, 100)]
-    [TestCase(true, 100)]
-    [TestCase(true, 175)]
+    [TestCase(false, 100, false)]
+    [TestCase(true, 100, false)]
+    [TestCase(true, 175, false)]
+    [TestCase(true, 175, true)]
     [Explicit("Requires desktop OpenGL."), NonParallelizable, Apartment(ApartmentState.STA)]
-    public void RealtimeAndOfflineTrailsFollowTheSamePathAcrossFrameGaps(bool timedEmission, int pitch)
+    public void RealtimeAndOfflineTrailsFollowTheSamePathAcrossFrameGaps(bool timedEmission, int pitch, bool externalClock)
     {
         bool checkMainThread = GLFWProvider.CheckForMainThread;
         var resolve = Shader.SourceResolver;
@@ -200,7 +201,7 @@ public sealed class TestPlanetTrail
             });
             window.MakeCurrent();
             Shader.SourceResolver = ShaderLibrary.ResolveForEngine;
-            using var renderer = new LevelRenderer { SkipAudio = true };
+            using var renderer = new LevelRenderer { SkipAudio = true, UseExternalPlaybackClock = externalClock };
             renderer.ApplyVisualSettings(ApplicationSettings.PlayerDefaults with { UseOriginalPlanetTrail = timedEmission });
             var level = new Level(new Dictionary<string, object>
             {
@@ -232,15 +233,28 @@ public sealed class TestPlanetTrail
             {
                 renderer.EndOfflineRender();
                 renderer.Restart();
-                renderer.Play();
+                if (externalClock)
+                    renderer.FollowPreviewClock(0, playing: true, discontinuity: true, runtimeTrack: true);
+                else
+                    renderer.Play();
+                int initialSeek = renderer.PlaybackSeekRevision;
                 double start = (double)typeof(LevelRenderer).GetField("_lastFrameTime", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .GetValue(renderer)!;
                 for (double elapsed = frameSeconds; elapsed < .24; elapsed += frameSeconds)
                 {
                     renderer.Tick(start + elapsed);
+                    if (externalClock)
+                        renderer.FollowPreviewClock(elapsed * pitch / 100d, playing: true, discontinuity: false, runtimeTrack: true);
                     renderer.Render();
                 }
                 renderer.Tick(start + .24);
+                if (externalClock)
+                {
+                    Assert.That(renderer.PlayTime, Is.LessThan(.24 * pitch / 100d));
+                    renderer.FollowPreviewClock(.24 * pitch / 100d, playing: true, discontinuity: false, runtimeTrack: true);
+                    Assert.That(renderer.PlayTime, Is.EqualTo(.24 * pitch / 100d));
+                    Assert.That(renderer.PlaybackSeekRevision, Is.EqualTo(initialSeek));
+                }
                 renderer.Render();
                 double time = renderer.PlayTime;
                 double particleTime = timedEmission ? time / (pitch / 100d) : time;

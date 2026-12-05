@@ -3,6 +3,7 @@ using Newtonsoft.Json.Linq;
 using OpenTK.Windowing.GraphicsLibraryFramework;
 using SharpFAI.Editor.Canvas;
 using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Chart.Branches;
 using SharpFAI.Editor.Presentation;
 using SharpFAI.Editor.Widgets;
 using SharpFAI.Player.Desktop;
@@ -82,9 +83,17 @@ internal sealed unsafe partial class EditorWindow
         }
         if (spaceModifiers is { } chord && (chord & (KeyModifiers.Shift | KeyModifiers.Alt)) == KeyModifiers.Shift)
         {
-            if (!_canvasOnly && _playbackView != PlaybackView.Auto && !_inspectDecoration && _hasFloorSelection &&
-                _rangeAnchor is null && !WidgetOwnsKeyboard())
-                InsertFullSpin();
+            if (!_canvasOnly && _playbackView != PlaybackView.Auto && !WidgetOwnsKeyboard())
+            {
+                if (_activeCanvasPane == CanvasPane.Branch && _branchEditor is { } branch &&
+                    _branchHasFloorSelection && _branchRangeAnchor is null)
+                {
+                    if (branch.FullSpinAngle(_branchFloor) is { } angle)
+                        InsertBranchTile(angle);
+                }
+                else if (!_inspectDecoration && _hasFloorSelection && _rangeAnchor is null)
+                    InsertFullSpin();
+            }
             return;
         }
         if (io->WantTextInput != 0 || ImGui.IsAnyItemActive() != 0)
@@ -112,6 +121,8 @@ internal sealed unsafe partial class EditorWindow
         }
         if (io->KeyCtrl != 0 || io->KeySuper != 0)
         {
+            if (TryHandleBranchEditingShortcuts())
+                return;
             HandleControlShortcuts(shift, alt);
             return;
         }
@@ -127,6 +138,8 @@ internal sealed unsafe partial class EditorWindow
             return;
         }
 
+        if (TryHandleBranchEditingShortcuts())
+            return;
         if (Pressed(ImGuiKey.ImGuiKey_LeftBracket)) ChangeEventPage(-1, shift);
         if (Pressed(ImGuiKey.ImGuiKey_RightBracket)) ChangeEventPage(1, shift);
         if (Pressed(ImGuiKey.ImGuiKey_UpArrow)) { if (shift) CycleEventInstance(-1); else CycleEvent(-1); }
@@ -192,6 +205,8 @@ internal sealed unsafe partial class EditorWindow
             else Confirm(Open);
         }
         if (Pressed(ImGuiKey.ImGuiKey_S)) Save(shift);
+        if (shift && Pressed(ImGuiKey.ImGuiKey_B)) CreateBranchFromSelection();
+        if (shift && Pressed(ImGuiKey.ImGuiKey_M)) _showBranches = true;
         if (Pressed(ImGuiKey.ImGuiKey_Z)) { CancelPropertyEdits(); if (shift) Redo(); else Undo(); }
         if (Pressed(ImGuiKey.ImGuiKey_Y)) { CancelPropertyEdits(); Redo(); }
         if (Pressed(ImGuiKey.ImGuiKey_Q)) RequestClose();
@@ -245,11 +260,13 @@ internal sealed unsafe partial class EditorWindow
     }
 
     private IEnumerable<string> AvailableEvents() => PaletteEvents().Where(type =>
-        _floor != 0 || _catalog.Find(type)?.AllowFirstFloor != false);
+        BranchEventRules.AllowsFirstFloorEvent(_document.IsBranchDocument,
+            _catalog.Find(type)?.AllowFirstFloor == true, type));
 
     private IEnumerable<int> AvailableCategories() => Enumerable.Range(0, _catalog.Categories.Length)
         .Where(index => _catalog.Categories[index].Events.Any(type =>
-            _floor != 0 || _catalog.Find(type)?.AllowFirstFloor != false));
+            BranchEventRules.AllowsFirstFloorEvent(_document.IsBranchDocument,
+                _catalog.Find(type)?.AllowFirstFloor == true, type)));
 
     private void MoveFloorSelection(int floor, bool extend)
     {

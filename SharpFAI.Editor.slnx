@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/SharpFAI/SharpFAI/SharpFAI.csproj" />
+  <Project Path="src/SharpFAI.ChartComposition/SharpFAI.ChartComposition.csproj" />
   <Project Path="src/Thrust/Thrust.csproj" />
   <Project Path="src/SharpFAI.ModApi/SharpFAI.ModApi.csproj" />
   <Project Path="src/SharpFAI.Player/SharpFAI.Player.csproj" />

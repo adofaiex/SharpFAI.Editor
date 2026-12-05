@@ -10,7 +10,20 @@ public sealed unsafe partial class LevelRenderer
         IReadOnlyList<Floor> floors, PlaybackTimeline timeline, LevelPlaybackSettings settings, float spacing,
         IReadOnlyList<FloorTrackState>? runtimeStates = null)
     {
-        if (!events.OfType<MoveCameraEvent>().Any() || floors.Count == 0)
+        if (floors.Count == 0)
+            return null;
+        bool includeDefaultFollow = false;
+        if (settings.CameraRelativeTo == SharpFAI.Serialization.EventEnums.CamMovementType.Player)
+        {
+            for (int floor = 2; floor < floors.Count; floor++)
+            {
+                if (!CameraFollowTimeline.ReturnsToPreviousPivot(floors, timeline, floor))
+                    continue;
+                includeDefaultFollow = true;
+                break;
+            }
+        }
+        if (!includeDefaultFollow && !events.OfType<MoveCameraEvent>().Any())
             return null;
         RuntimeTrackTimeline? motion = runtimeStates is not null
             ? new RuntimeTrackTimeline(events, floors, runtimeStates, timeline.EntryTimes, timeline.Pitch, timeline.FloorBpms)
@@ -24,7 +37,8 @@ public sealed unsafe partial class LevelRenderer
             return new Vector2(position.X, position.Y) + motion.PlanetMotionAt(index, time).Offset;
         }
         var follow = new CameraFollowTimeline(floors, timeline, settings, spacing, AnchorAt);
-        var camera = CameraTimeline.Build(events, floors, timeline, settings, spacing, follow.Follow, follow.PlayerAt);
+        var camera = CameraTimeline.Build(events, floors, timeline, settings, spacing, follow.Follow, follow.PlayerAt,
+            includeDefaultFollow);
         if (motion is not null)
             camera?.BindFollowTrack(motion.Triggers, follow);
         return camera;

@@ -113,6 +113,7 @@ public sealed unsafe partial class LevelRenderer
             "TileDimensions" or "Hide" or "SetFloorIcon" => EditorLayers.Track,
             "RepeatEvents" or "SetConditionalEvents" => EditorLayers.Track | TimedLayers,
             "MoveCamera" => EditorLayers.Camera,
+            "PlaySound" when IsBranchHitsound(action) => EditorLayers.Audio,
             "SetFilter" or "SetFilterAdvanced" => EditorLayers.Filter,
             "ScreenTile" or "ScreenScroll" or "ScalePlanets" or "SetPlanetRotation" or "Bloom" or "ShakeScreen" or "SetFrameRate" => EditorLayers.Scene,
             "Flash" or "HallOfMirrors" or "CustomBackground" => EditorLayers.Backdrop,
@@ -381,8 +382,11 @@ public sealed unsafe partial class LevelRenderer
                 if (Has(EditorLayers.Manual | EditorLayers.Rate)) update.Manual = new ManualTrack(nextFloors, timeline, events);
                 if (Has(EditorLayers.Audio | EditorLayers.Rate))
                     update.Audio = BuildAudio(model, path, nextFloors, timeline, settings, reuse: audio,
-                        reuseHitsound: !Has(EditorLayers.Timing) && settings.Hitsound == previousSettings.Hitsound, cancellation: token,
-                        skipHitsoundPostProcessing: skipHitsoundPostProcessing);
+                        reuseHitsound: !Has(EditorLayers.Timing) && settings.Hitsound == previousSettings.Hitsound &&
+                            !level.actions.OfType<JObject>().Any(IsBranchHitsound) &&
+                            !model.actions.OfType<JObject>().Any(IsBranchHitsound), cancellation: token,
+                        skipHitsoundPostProcessing: skipHitsoundPostProcessing,
+                        includeFirstFloorHit: IncludeFirstFloorHit);
                 // A track edit rebuilt every dependent timeline. Bind the new schedules
                 // together before publishing them to the render thread.
                 if (trackChanged && update.Decoration is { } decorations)

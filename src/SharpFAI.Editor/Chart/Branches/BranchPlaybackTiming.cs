@@ -1,0 +1,51 @@
+using Newtonsoft.Json.Linq;
+
+namespace SharpFAI.Editor.Chart.Branches;
+
+internal static class BranchPlaybackTiming
+{
+    private const double TimeTolerance = .00002;
+
+    public static double LocalTime(double mainTime, double anchorTime) => mainTime - anchorTime;
+
+    public static double RendererTime(double branchOrigin, double localTime) =>
+        branchOrigin + Math.Max(0, localTime);
+
+    public static void NormalizePreviewOrigin(JObject settings)
+    {
+        settings["offset"] = 0;
+        settings["separateCountdownTime"] = false;
+        settings["countdownTicks"] = 0;
+    }
+
+    public static int FloorAt(IReadOnlyList<double> entryTimes, double rendererTime)
+    {
+        if (entryTimes.Count == 0)
+            return 0;
+        int lo = 0, hi = entryTimes.Count;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (entryTimes[mid] <= rendererTime) lo = mid + 1;
+            else hi = mid;
+        }
+        return Math.Clamp(lo - 1, 0, entryTimes.Count - 1);
+    }
+
+    public static IEnumerable<int> FindCoincidentHits(
+        IReadOnlyList<double> branchEntryTimes,
+        IReadOnlyList<double> mainEntryTimes,
+        double anchorTime)
+    {
+        if (branchEntryTimes.Count == 0 || mainEntryTimes.Count == 0)
+            yield break;
+        for (int i = 0; i < branchEntryTimes.Count; i++)
+        {
+            double time = anchorTime + branchEntryTimes[i] - branchEntryTimes[0];
+            int near = FloorAt(mainEntryTimes, time);
+            if (Math.Abs(time - mainEntryTimes[near]) <= TimeTolerance ||
+                near + 1 < mainEntryTimes.Count && Math.Abs(time - mainEntryTimes[near + 1]) <= TimeTolerance)
+                yield return i;
+        }
+    }
+}

@@ -12,6 +12,34 @@ namespace SharpFAI.Player.Tests;
 public class TestHitsoundSynth
 {
     [Test]
+    public void ComposedBranchDrumAddsItsAttackOneMillisecondAfterTheMainDrum()
+    {
+        var level = new Level(new Dictionary<string, object>
+        {
+            ["angleData"] = new JArray(0, 0, 0),
+            ["settings"] = new JObject { ["bpm"] = 120, ["separateCountdownTime"] = false },
+            ["actions"] = new JArray(new JObject
+            {
+                ["floor"] = 1, ["eventType"] = "PlaySound", ["eventTag"] = "sharpfai_branch_hitsound",
+                ["hitsound"] = "Kick", ["offset"] = -1, ["hitsoundVolume"] = 100,
+            }),
+        });
+        var floors = level.CreateFloors(default, usePositionTrack: false, calculateLegacyEntryTimes: false);
+        var timeline = LevelRenderer.BuildTimeline(level, floors);
+        var ordinary = HitsoundSynth.SynthesizeTimeline(timeline.EntryTimes, timeline.Pitch, floors: floors)!;
+        var composed = LevelRenderer.BuildAudio(level, "branch-audio.adofai", floors, timeline,
+            new LevelPlaybackSettings()).Hitsound!;
+        int stride = ordinary.Channels * sizeof(short);
+        int onset = (int)((timeline.EntryTimes[1] + .001) * ordinary.SampleRate) * stride;
+        int end = onset + ordinary.SampleRate / 12 * stride;
+        Assert.Multiple(() =>
+        {
+            Assert.That(composed.Pcm.AsSpan(0, onset).SequenceEqual(ordinary.Pcm.AsSpan(0, onset)), Is.True);
+            Assert.That(composed.Pcm.AsSpan(onset, end - onset).SequenceEqual(ordinary.Pcm.AsSpan(onset, end - onset)), Is.False);
+        });
+    }
+
+    [Test]
     public void MidspinContinuationAtTheSameTimeProducesOneKick()
     {
         var chart = new Level(new Dictionary<string, object>

@@ -21,7 +21,16 @@ internal sealed unsafe partial class EditorWindow
     {
         if (_compatibilityTask is not null) return;
         FinishNumericEdit();
-        var snapshot = _document.SnapshotForPlayback();
+        SharpFAI.Serialization.Level snapshot;
+        try
+        {
+            snapshot = _document.SnapshotForOutput();
+        }
+        catch (Exception error)
+        {
+            ShowError(error);
+            return;
+        }
         _compatibilitySource = _document.PlaybackPath;
         var converters = _modUi?.Host.Entries<CompatibilityConverter>(UiHost.Editor).ToArray() ?? [];
         _compatibilityCancellation = new();
