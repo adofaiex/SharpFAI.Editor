@@ -18,7 +18,7 @@ internal sealed unsafe class FloorStreamGpu(bool useTexture2D) : IDisposable
     private int _instanceRows;
     private FloorShapeLibrary? _shapes;
 
-    public static bool DefaultUseTexture2D => OperatingSystem.IsMacOS();
+    public static bool DefaultUseTexture2D => OperatingSystem.IsMacOS() || OperatingSystem.IsAndroid();
     public bool UsesTexture2D => useTexture2D;
 
     public static int GetTexelCapacity()

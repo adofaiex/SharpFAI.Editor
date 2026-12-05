@@ -48,8 +48,7 @@ internal sealed unsafe partial class EditorWindow
     private bool _tilesOnly;
     private double _playbackSpeed = 50;
     private bool _metronomeEnabled;
-    private LevelRenderer.PlaybackTimeline? _metronomeTiming;
-    private EditorTimeSignatures? _metronomeSignatures;
+    private int _metronomeClockVersion = -1;
     private AuditionMode _auditionMode;
     private int _auditionVolume = 100;
     private double _wheelSpeedRemainder;
@@ -430,17 +429,20 @@ internal sealed unsafe partial class EditorWindow
     {
         var timing = _metronomeEnabled ? renderer.EditorTiming : null;
         var signatures = timing is null ? null : _document.TimeSignatures;
-        if (ReferenceEquals(timing, _metronomeTiming) && ReferenceEquals(signatures, _metronomeSignatures))
+        int version = timing is null || signatures is null
+            ? -1
+            : HashCode.Combine(timing, signatures, _document.PlaybackVersion, _setSpeedSyncVersion);
+        if (version == _metronomeClockVersion)
             return;
-        _metronomeTiming = timing;
-        _metronomeSignatures = signatures;
+        _metronomeClockVersion = version;
         if (timing is null || signatures is null)
         {
             renderer.SetEditorMetronome(null);
             return;
         }
 
-        renderer.SetEditorMetronome(new EditorMetronome(timing.EntryTimes, timing.SnapBpm, signatures).Render);
+        var (clock, meters) = BuildSyncedTimeline(timing, signatures);
+        renderer.SetEditorMetronome(new EditorMetronome(clock, meters).Render);
     }
 
     private void DrawQuickAudition()
@@ -898,9 +900,22 @@ internal sealed unsafe partial class EditorWindow
         _audioMonitor.ClearSource();
         CancelTimelineWaveform();
         _playback?.Dispose();
+        _playback = null;
+        _requestedRevision = null;
+        _displayedRevision = null;
+        _observedRevision = null;
+        _pendingRevision = null;
+        _failedRevision = null;
+        _pendingEffects = false;
+        _playbackFrameAvailable = false;
+        _playbackFramePending = false;
+        _playbackWidth = 0;
+        _playbackHeight = 0;
         if (_playbackFbo != 0)
             GL.DeleteFramebuffer(_playbackFbo);
         if (_playbackTexture != 0)
             GL.DeleteTexture(_playbackTexture);
+        _playbackFbo = 0;
+        _playbackTexture = 0;
     }
 }

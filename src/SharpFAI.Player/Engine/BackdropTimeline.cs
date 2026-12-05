@@ -124,7 +124,9 @@ internal sealed class BackdropTimeline
                             ImageSmoothing = item.Enabled("imageSmoothing", item.Smoothing) ?? true,
                             LockBackgroundRotation = item.Enabled("lockRot", item.LockRotation) ?? false,
                             LoopBackground = item.Enabled("loopBG", item.Loop) ?? false,
-                            BackgroundScale = Math.Max(.001f, (item.Enabled("scalingRatio", item.Scale) ?? 100f) / 100f),
+                            BackgroundScale = Math.Max(.001f,
+                                (item.Enabled("unscaledSize", item.UnscaledSize) ??
+                                 item.Enabled("scalingRatio", item.Scale) ?? 100f) / 100f),
                         }, pixels);
                     _backgrounds.Add((scheduled.Timing.Start, previous));
                     break;

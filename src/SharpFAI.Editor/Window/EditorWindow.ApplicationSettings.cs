@@ -29,11 +29,14 @@ internal sealed unsafe partial class EditorWindow
 
     private void ApplyApplicationSettings()
     {
+#if !ANDROID
         _windowMode.Apply(this, _applicationSettings.WindowMode);
         _applicationSettings.ApplyFramePacing(this);
+#endif
         L.Language = _applicationSettings.Language is { } language
             ? CultureInfo.GetCultureInfo(language)
             : CultureInfo.CurrentUICulture;
+        ApplyUiScale(_applicationSettings.UiScale);
         _audioCalibration.SetOutputVolume(_applicationSettings.MasterVolume);
         if (_playback is { } renderer)
             ApplyPreviewSettings(renderer);
@@ -48,6 +51,7 @@ internal sealed unsafe partial class EditorWindow
             _applicationSettings = settings;
             ApplyApplicationSettings();
         }
+#if !ANDROID
         var mode = _windowMode.ApplyPending(this);
         if (mode is { } current)
         {
@@ -55,6 +59,7 @@ internal sealed unsafe partial class EditorWindow
             _settingsStore.TrySave(_applicationSettings);
         }
         _displayFrameLimit.Update(this, _applicationSettings, settingsChanged || mode.HasValue);
+#endif
     }
 
     private void ApplyPreviewSettings(Player.Engine.LevelRenderer renderer)

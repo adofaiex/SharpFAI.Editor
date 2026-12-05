@@ -822,6 +822,7 @@ internal sealed unsafe class OfficialFloorRenderer(GlMeshUploader uploader, int 
     private static int CompileShader(ShaderType type, string source)
     {
         int shader = GL.CreateShader(type);
+        source = Thrust.Graphics.ShaderSourceCompatibility.Prepare(source, type == ShaderType.FragmentShader);
         GL.ShaderSource(shader, 1, [source], [System.Text.Encoding.UTF8.GetByteCount(source)]);
         GL.CompileShader(shader);
         GL.GetShader(shader, ShaderParameter.CompileStatus, out int compiled);

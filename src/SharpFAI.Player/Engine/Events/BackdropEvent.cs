@@ -19,5 +19,6 @@ internal sealed class BackdropEvent : TimedEvent
     [JsonProperty("imageSmoothing")] public bool? Smoothing { get; set; }
     [JsonProperty("lockRot")] public bool? LockRotation { get; set; }
     [JsonProperty("loopBG")] public bool? Loop { get; set; }
+    [JsonProperty("unscaledSize")] public float? UnscaledSize { get; set; }
     [JsonProperty("scalingRatio")] public float? Scale { get; set; }
 }

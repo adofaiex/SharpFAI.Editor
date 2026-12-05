@@ -86,7 +86,8 @@ public sealed unsafe partial class LevelRenderer
         "version" => EditorLayers.Bindings | TimedLayers,
         "pulseOnFloor" or "planetEase" or "planetEaseParts" or "planetEasePartBehavior" => EditorLayers.CameraState,
         "backgroundColor" or "bgImage" or "bgImageColor" or "bgDisplayMode" or "parallax" or
-        "imageSmoothing" or "lockRot" or "loopBG" or "scalingRatio" or "bgVideo" or "vidOffset" or "loopVideo" or "defaultBGTileColor" or
+        "imageSmoothing" or "lockRot" or "loopBG" or "unscaledSize" or "scalingRatio" or
+        "bgVideo" or "vidOffset" or "loopVideo" or "defaultBGTileColor" or
         "defaultBGShapeType" or "defaultBGShapeColor" or "showDefaultBGIfNoImage" or "showDefaultBGTile" => EditorLayers.Backdrop,
         "songFilename" or "hitsound" => EditorLayers.Audio,
         "volume" or "hitsoundVolume" => EditorLayers.Mixer,

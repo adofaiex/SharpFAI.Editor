@@ -10,8 +10,13 @@ internal sealed class EditorMetronome
     private readonly EditorTimeSignatures _signatures;
 
     public EditorMetronome(ReadOnlySpan<double> floorTimes, double levelBpm, EditorTimeSignatures signatures)
+        : this(new EditorBeatClock(floorTimes, levelBpm, signatures), signatures)
     {
-        _clock = new EditorBeatClock(floorTimes, levelBpm, signatures);
+    }
+
+    public EditorMetronome(EditorBeatClock clock, EditorTimeSignatures signatures)
+    {
+        _clock = clock;
         _signatures = signatures;
     }
 

@@ -4,6 +4,7 @@
   <Project Path="src/SharpFAI.ModApi/SharpFAI.ModApi.csproj" />
   <Project Path="src/SharpFAI.Player/SharpFAI.Player.csproj" />
   <Project Path="src/SharpFAI.Editor/SharpFAI.Editor.csproj" />
+  <Project Path="src/SharpFAI.Editor.Android/SharpFAI.Editor.Android.csproj" />
   <Project Path="src/SharpFAI.SourceGenerator/SharpFAI.SourceGenerator.csproj" />
   <Folder Name="/Tests/">
     <Project Path="tests/SharpFAI.Editor.Tests/SharpFAI.Editor.Tests.csproj" />

@@ -906,6 +906,7 @@ internal sealed class OpenGlFilterBackend : IFilterBackend, IDisposable
     private static int Compile(ShaderType stage, string source)
     {
         int shader = GL.CreateShader(stage);
+        source = Thrust.Graphics.ShaderSourceCompatibility.Prepare(source, stage == ShaderType.FragmentShader);
         GL.ShaderSource(shader, source);
         GL.CompileShader(shader);
         GL.GetShader(shader, ShaderParameter.CompileStatus, out int compiled);

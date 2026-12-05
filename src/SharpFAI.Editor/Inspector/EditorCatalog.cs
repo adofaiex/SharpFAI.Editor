@@ -69,7 +69,7 @@ internal sealed class EditorCatalog
         AddDefaults("RecolorTrack", """{"startTile":[0,"ThisTile"],"endTile":[0,"ThisTile"],"trackColor":"debb7b","secondaryTrackColor":"ffffff","trackColorType":"Single","trackStyle":"Standard","angleOffset":0.0,"eventTag":""}""");
         AddDefaults("MoveCamera", """{"duration":1.0,"relativeTo":"Player","position":[0,0],"rotation":0.0,"zoom":100.0,"angleOffset":0.0,"ease":"Linear","eventTag":""}""");
         AddDefaults("MoveDecorations", """{"duration":1.0,"tag":"","positionOffset":[0,0],"cropPivotOffset":[0,0],"rotationOffset":0.0,"scale":[100,100],"opacity":100.0,"angleOffset":0.0,"ease":"Linear","eventTag":""}""");
-        AddDefaults("CustomBackground", """{"color":"000000","bgImage":"","imageColor":"ffffff","parallax":[100,100],"bgDisplayMode":"FitToScreen","angleOffset":0.0,"eventTag":""}""");
+        AddDefaults("CustomBackground", """{"color":"000000","bgImage":"","imageColor":"ffffff","parallax":[100,100],"bgDisplayMode":"FitToScreen","unscaledSize":100.0,"angleOffset":0.0,"eventTag":""}""");
         AddDefaults("Flash", """{"duration":1.0,"plane":"Foreground","startColor":"ffffff","startOpacity":100.0,"endColor":"ffffff","endOpacity":0.0,"angleOffset":0.0,"ease":"Linear","eventTag":""}""");
         AddDefaults("SetFilter", """{"filter":"Grayscale","enabled":true,"intensity":100.0,"duration":0.0,"ease":"Linear","disableOthers":false,"angleOffset":0.0,"eventTag":""}""");
         AddDefaults("SetFilterAdvanced", """{"filter":"CameraFilterPack_AAA_SuperComputer","enabled":true,"disableOthers":false,"angleOffset":0.0,"duration":0.0,"ease":"Linear","filterProperties":{},"eventTag":""}""");
@@ -366,7 +366,8 @@ internal sealed class EditorCatalog
         (_, "bpmMultiplier" or "speedTrialAim") => "X",
         (_, "angleOffset" or "rotation" or "rotationOffset" or "trackAngle" or "trackIconAngle" or "startRotation") => "°",
         (_, "volume" or "hitsoundVolume" or "pitch" or "scale" or "zoom" or "opacity" or "trackOpacity" or
-            "startOpacity" or "endOpacity" or "parallax" or "distanceMultiplier" or "scalingRatio" or "trackGlowIntensity") => "%",
+            "startOpacity" or "endOpacity" or "parallax" or "distanceMultiplier" or "unscaledSize" or
+            "scalingRatio" or "trackGlowIntensity") => "%",
         ("SetFilter" or "Bloom" or "ShakeScreen", "intensity" or "threshold" or "strength") => "%",
         (_, "position" or "positionOffset" or "pivotOffset" or "parallaxOffset" or "tileOffset" or
             "trackPulseLength" or "floorCount" or "gapLength") => "tiles",

@@ -9,8 +9,10 @@ namespace SharpFAI.Editor.Storage;
 
 internal static class EditorFileStorage
 {
-    public static string DataDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SharpFAI");
+    public static string DataDirectory =>
+        Environment.GetEnvironmentVariable("SHARPFAI_DATA_DIRECTORY") is { Length: > 0 } configured
+            ? configured
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SharpFAI");
 
     public static void WriteChart(string destination, JObject chart, bool overwrite) =>
         WriteAtomically(destination, writer =>

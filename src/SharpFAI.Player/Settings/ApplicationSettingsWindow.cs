@@ -293,6 +293,14 @@ public sealed unsafe class ApplicationSettingsWindow
                     Note(Tr("下次加载关卡时生效", "Applies the next time a level loads"));
                     break;
                 case Page.Interface:
+                    Section(Tr("界面缩放", "Interface scale"));
+                    Row(Tr("界面缩放", "UI scale"));
+                    float uiScale = _draft.UiScale;
+                    if (ImGui.DragFloat("##ui-scale", ref uiScale, .01f, .75f, 2f, "%.2fx",
+                            (int)ImGuiSliderFlags.ImGuiSliderFlags_AlwaysClamp) != 0 && float.IsFinite(uiScale))
+                        Change(_draft with { UiScale = uiScale });
+                    Note(Tr("同时调整字体、控件间距和小按钮尺寸。",
+                        "Adjusts fonts, control spacing, and small button sizes together."));
                     if (Toggle("fps", Tr("显示菜单栏帧率", "Show FPS in menu bar"), _draft.ShowFrameRate, out bool fps))
                         Change(_draft with { ShowFrameRate = fps });
                     if (editor && Choice("language", Tr("语言", "Language"), Languages, _draft.Language,

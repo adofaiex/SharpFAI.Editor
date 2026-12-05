@@ -1,10 +1,13 @@
 using Newtonsoft.Json.Linq;
 using OpenTK.Mathematics;
+using SharpFAI.Framework;
 using SharpFAI.Player.AudioOutput;
 using SharpFAI.Player.Capture;
 using SharpFAI.Player;
 using SharpFAI.Player.Engine;
+using SharpFAI.Player.Engine.Events;
 using SharpFAI.Serialization;
+using SharpFAI.Util;
 using Thrust.Audio;
 
 namespace SharpFAI.Player.Tests;
@@ -43,7 +46,7 @@ public class TestLevelPlaybackSettings
     public void AuthoredValuesAreReadWithoutModifyingTheChart()
     {
         JObject values = JObject.Parse("""
-            {"backgroundColor":"12345678","bgImage":"bg.png","bgDisplayMode":"Tiled",
+            {"backgroundColor":"12345678","bgImage":"bg.png","bgDisplayMode":"Tiled","unscaledSize":530,
              "parallax":[25,50],"zoom":300,"position":[2,-1],"rotation":30,"relativeTo":"Global",
              "volume":50,"hitsound":"None","hitsoundVolume":30,"tileShape":"Short",
              "planetEase":"InQuad","planetEaseParts":2}
@@ -54,6 +57,7 @@ public class TestLevelPlaybackSettings
 
         Assert.That(settings.Background, Is.EqualTo(new Vector4(0x12, 0x34, 0x56, 0x78) / 255f));
         Assert.That(settings.Display, Is.EqualTo(BackgroundDisplay.Tiled));
+        Assert.That(settings.BackgroundScale, Is.EqualTo(5.3f));
         Assert.That(settings.Parallax, Is.EqualTo(new Vector2(.25f, .5f)));
         Assert.That(settings.CameraZoom, Is.EqualTo(300f));
         Assert.That(settings.CameraOffset, Is.EqualTo(new Vector2(2f, -1f)));
@@ -65,6 +69,24 @@ public class TestLevelPlaybackSettings
         Assert.That(settings.PlanetEaseParts, Is.EqualTo(2));
         Assert.That(settings.TileLength, Is.EqualTo(2f / 3f));
         Assert.That(JToken.DeepEquals(values, original), Is.True);
+    }
+
+    [Test]
+    public void CustomBackgroundUsesAuthoredUnscaledSize()
+    {
+        Level level = Level.CreateNewLevel();
+        level.actions.Clear();
+        level.actions.Add(JObject.Parse("""
+            {"floor":0,"eventType":"CustomBackground","bgImage":"","bgDisplayMode":"Unscaled","unscaledSize":530}
+            """));
+        List<Floor> floors = level.CreateFloors();
+        PlaybackEvent[] events = PlaybackEventBinder.BindForPlayback(level);
+        LevelRenderer.PlaybackTimeline timeline = LevelRenderer.BuildTimeline(level, floors, events);
+        LevelPlaybackSettings settings = LevelPlaybackSettings.Read(level);
+        BackdropTimeline backdrop = BackdropTimeline.Build(settings, events, floors, timeline.EntryTimes,
+            timeline.FloorBpms, null, []);
+
+        Assert.That(backdrop.BackgroundAt(timeline.EntryTimes[0]).Settings.BackgroundScale, Is.EqualTo(5.3f));
     }
 
     [Test]

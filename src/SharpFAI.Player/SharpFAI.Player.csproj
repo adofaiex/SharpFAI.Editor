@@ -12,8 +12,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ImGui4NET" Version="1.93.0.6" />
-    <PackageReference Include="ImGui4NET.Backend.OpenGL3" Version="1.93.0.6" />
+    <PackageReference Include="ImGui4NET" Version="$(ImGui4NETVersion)" />
+    <PackageReference Include="ImGui4NET.Backend.OpenGL3" Version="$(ImGui4NETVersion)" />
     <PackageReference Include="NativeFileDialog" Version="1.0.0" />
     <PackageReference Include="OpenTK" Version="4.9.4" />
     <PackageReference Include="SharpMP4" Version="0.4.0" />
@@ -74,6 +74,7 @@
     <InternalsVisibleTo Include="SharpFAI.Player.Tests" />
     <InternalsVisibleTo Include="SharpFAI.Editor.Tests" />
     <InternalsVisibleTo Include="SharpFAI.Editor" />
+    <InternalsVisibleTo Include="SharpFAI.Editor.Android" />
   </ItemGroup>
 
   <Import Project="Adofai.props.user" Condition="Exists('Adofai.props.user')" />

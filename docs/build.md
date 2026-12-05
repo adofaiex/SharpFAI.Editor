@@ -4,6 +4,7 @@
 
 - Windows x64 和支持 OpenGL 4.1 的显卡驱动。
 - Git 与能构建 `net10.0` 项目的 .NET SDK，例如 .NET 10 SDK。
+- 构建 Android 客户端还需要 .NET 11 SDK、`android` workload、Android SDK 和 arm64 设备或模拟器。
 - 准备原版滤镜资源时，需要本机安装的《冰与火之舞》（ADOFAI）和游戏的 `*_Data` 目录。
 - 导出 MP4 和播放背景视频需要 `ffmpeg`。SharpMP4 随程序构建，负责 MP4 系列容器的解析和导出封装。`ffprobe` 用于其他容器，以及 SharpMP4 无法读取的文件。可将 FFmpeg 工具放在程序旁边或加入 `PATH`。
 
@@ -73,6 +74,17 @@ dotnet run --project .\src\SharpFAI.Editor -c Release --no-build
 ```powershell
 dotnet run --project .\src\SharpFAI.Editor -c Release --no-build -- --player --open "D:\Charts\example.adofai"
 ```
+
+### Android
+
+Android 项目独立使用 `net11.0-android`，桌面编辑器、播放器和测试仍使用 `net10.0`。项目配置为 arm64、API 24 以上、横屏全屏和 `targetSdkVersion 28`。
+
+```powershell
+dotnet build .\src\SharpFAI.Editor.Android\SharpFAI.Editor.Android.csproj -c Debug
+dotnet build .\src\SharpFAI.Editor.Android\SharpFAI.Editor.Android.csproj -t:Run -c Debug
+```
+
+Debug APK 写入 `src\SharpFAI.Editor.Android\bin\Debug\net11.0-android\android-arm64\com.sharpfai.editor-Signed.apk`。Android 客户端当前已包含 OpenGL ES 3.0 宿主、触摸与软键盘输入、横屏全屏布局、中文字体、自绘 ImGui 文件打开/保存对话框和基础谱面读写。详细限制见 [Android 项目说明](../src/SharpFAI.Editor.Android/README.md)。
 
 Windows 发布包可在可执行文件名后加 `--player` 启动播放器。`--player --help` 会列出截图、视频导出和参数覆盖选项。
 

@@ -9,6 +9,7 @@ using SharpFAI.ModApi;
 using ImGui4NET.Backend.OpenGL3;
 using NativeFileDialog;
 using Newtonsoft.Json.Linq;
+using OpenTK.Mathematics;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
@@ -19,7 +20,7 @@ using SharpFAI.Player.Engine;
 
 namespace SharpFAI.Editor;
 
-internal sealed unsafe partial class EditorWindow : GameWindow
+internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 {
     private static string SettingsWindow => L.T("Settings") + "###settings";
     private static string DecorationsWindow => L.T("Decorations") + "###decorations";
@@ -69,7 +70,7 @@ internal sealed unsafe partial class EditorWindow : GameWindow
     private static readonly Dictionary<string, List<string>> LevelFilter = new() { ["ADOFAI / ZIP"] = ["adofai", "zip"] };
 
     public EditorWindow(NativeWindowSettings settings, EditorCatalog catalog, EditorDocument document, string? commandLineLanguage)
-        : base(GameWindowSettings.Default, settings)
+        : base(settings)
     {
         _catalog = catalog;
         _document = document;
@@ -78,17 +79,22 @@ internal sealed unsafe partial class EditorWindow : GameWindow
 
     protected override void OnLoad()
     {
+        ImGuiIO* io;
+#if !ANDROID
         base.OnLoad();
-        InitializeMods();
         _context = ImGui.CreateContext();
         ImGui.SetCurrentContext(_context);
-        ImGuiIO* io = ImGui.GetIO();
+#endif
+        InitializeMods();
+        io = ImGui.GetIO();
         io->IniFilename = null;
         io->LogFilename = null;
         io->ConfigFlags |= (int)ImGuiConfigFlags.ImGuiConfigFlags_DockingEnable;
+#if !ANDROID
         _backendInitialized = ImGui_ImplOpenGL3.Init("#version 330") != 0;
         if (!_backendInitialized)
             throw new InvalidOperationException(L.T("ImGuiInitError"));
+#endif
 
         ImGui.StyleColorsDark();
         ImGuiStyle* style = ImGui.GetStyle();
@@ -112,13 +118,21 @@ internal sealed unsafe partial class EditorWindow : GameWindow
         style->ScrollbarSize = 12;
         style->GrabMinSize = 10;
         style->DisabledAlpha = 0.5f;
+#if ANDROID
+        ImGuiStyle.ScaleAllSizes(style, UiScale);
+#endif
         ApplyTheme(style);
+#if ANDROID
+        ApplicationFont.LoadInterfaceFont(io, 13f * UiScale);
+#else
         ApplicationFont.LoadInterfaceFont(io, 17f);
+#endif
         LoadApplicationSettings();
         LoadEditorLayout();
         _lastChartPath = _recentChart.Read();
         RememberOpenedChart();
         InitializePlayback();
+#if !ANDROID
         _inputMethod = WindowInputMethod.Create(WindowPtr);
         TextInput += e => ImGuiIO.AddInputCharacter(io, (uint)e.Unicode);
         MouseWheel += e =>
@@ -134,12 +148,15 @@ internal sealed unsafe partial class EditorWindow : GameWindow
         MouseUp += e => { FeedMouse(); FeedPlaybackMouse(e.Button, false); };
         KeyDown += e => { ReleaseRemoteInput(); FeedEditorKey(e, true); };
         KeyUp += e => { ReleaseRemoteInput(); FeedEditorKey(e, false); };
+#endif
         UpdateTitle();
     }
 
     protected override void OnRenderFrame(FrameEventArgs args)
     {
+#if !ANDROID
         base.OnRenderFrame(args);
+#endif
         bool monitor = !_canvasOnly && _playbackPerformance.IsOpen && ClientSize.X > 0 && ClientSize.Y > 0;
         long cpuStart = monitor ? Stopwatch.GetTimestamp() : 0;
         if (!monitor)
@@ -168,7 +185,9 @@ internal sealed unsafe partial class EditorWindow : GameWindow
         io->DisplaySize = WidgetDraw.V2(ClientSize.X, ClientSize.Y);
         io->DisplayFramebufferScale = WidgetDraw.V2(FramebufferSize.X / (float)ClientSize.X, FramebufferSize.Y / (float)ClientSize.Y);
         io->DeltaTime = Math.Clamp((float)args.Time, 0.0001f, 0.1f);
+#if !ANDROID
         ImGui_ImplOpenGL3.NewFrame();
+#endif
         FeedRemoteInput(io);
         _settingsWindow.BeginFrame(io);
         ImGui.NewFrame();
@@ -243,6 +262,7 @@ internal sealed unsafe partial class EditorWindow : GameWindow
         UpdateTitle();
         if (!_canvasOnly) DrawWindowBorder();
 
+#if !ANDROID
         GL.Viewport(0, 0, FramebufferSize.X, FramebufferSize.Y);
         ImVec4 background = *ImGui.GetStyleColorVec4((int)ImGuiCol.ImGuiCol_DockingEmptyBg);
         GL.ClearColor(background.x, background.y, background.z, background.w);
@@ -253,6 +273,7 @@ internal sealed unsafe partial class EditorWindow : GameWindow
         _windowStream.Current?.Capture(FramebufferSize.X, FramebufferSize.Y);
         if (monitor) _runtimePerformance.CpuFrameMilliseconds = Stopwatch.GetElapsedTime(cpuStart).TotalMilliseconds;
         SwapBuffers();
+#endif
         performance.Present();
         AdvanceModPerformance();
     }
@@ -350,7 +371,9 @@ internal sealed unsafe partial class EditorWindow : GameWindow
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
+#if !ANDROID
         base.OnClosing(e);
+#endif
         if (!_allowClose && _document.Modified)
         {
             e.Cancel = true;
@@ -360,7 +383,9 @@ internal sealed unsafe partial class EditorWindow : GameWindow
 
     protected override void OnFocusedChanged(FocusedChangedEventArgs e)
     {
+#if !ANDROID
         base.OnFocusedChanged(e);
+#endif
         if (_context != null)
             ImGuiIO.AddFocusEvent(ImGui.GetIO(), (byte)(e.IsFocused ? 1 : 0));
         if (!e.IsFocused)
@@ -376,8 +401,12 @@ internal sealed unsafe partial class EditorWindow : GameWindow
     protected override void OnUnload()
     {
         EndModPerformance();
+#if ANDROID
+        SaveEditorLayout();
+#else
         if (_context != null)
             SaveEditorLayout();
+#endif
         _applicationUpdate?.Dispose();
         CancelCompatibleExport();
         _autoBackup.CompleteWrite(wait: true);
@@ -394,11 +423,15 @@ internal sealed unsafe partial class EditorWindow : GameWindow
         _gpuTiming.Dispose();
         _runtimePerformance.Dispose();
         _uiShaderRenderer.Dispose();
+        #if !ANDROID
         if (_backendInitialized)
             ImGui_ImplOpenGL3.Shutdown();
         if (_context != null)
             ImGui.DestroyContext(_context);
+#endif
+#if !ANDROID
         base.OnUnload();
+#endif
     }
 
     private void DrawDockspace()
@@ -467,7 +500,7 @@ internal sealed unsafe partial class EditorWindow : GameWindow
             return;
         if (ImGui.BeginMenu(L.T("MenuFile")) != 0)
         {
-            if (ImGui.MenuItem(L.T("New"), "Ctrl+N") != 0) Confirm(() => SetDocument(new()));
+            if (ImGui.MenuItem(L.T("New"), "Ctrl+N") != 0) NewLevel();
             if (ImGui.MenuItem(L.T("Open"), "Ctrl+O") != 0) Confirm(Open);
             DrawOpenLastChartMenuItem();
             if (ImGui.MenuItem(L.T("Save"), "Ctrl+S") != 0) Save();
@@ -628,11 +661,25 @@ internal sealed unsafe partial class EditorWindow : GameWindow
 
     private void SetDocument(EditorDocument document, long? loadStarted = null)
     {
+        string? layout = _imguiLayout.Capture();
+        float uiScale = _uiScale;
+        bool showSettings = _showSettings;
+        bool showDecorations = _showDecorations;
+        bool showInspector = _showInspector;
+        bool showPalette = _showPalette;
+        bool showTimeline = _showTimeline;
+        bool showShortcuts = _showShortcuts;
+        bool showSpectrum = _audioMonitor.IsOpen;
+        bool showPerformance = _playbackPerformance.IsOpen;
+        bool tilesOnly = _tilesOnly;
         _documentLoadStarted = loadStarted ?? System.Diagnostics.Stopwatch.GetTimestamp();
         _documentLoadSeconds = 0;
         SwitchPlaybackView(PlaybackView.Edit);
         _playbackFrameAvailable = false;
         _document = document;
+        RefreshSetSpeedSyncDocument();
+        _metronomeClockVersion = -1;
+        _beatClock = null;
         _sceneFocus = _showSceneView;
         _sceneShapes.Clear();
         RememberOpenedChart();
@@ -649,6 +696,35 @@ internal sealed unsafe partial class EditorWindow : GameWindow
         _savedEditCamera = null;
         _centerEditDecoration = null;
         SelectFloor(0, true);
+        _showSettings = showSettings;
+        _showDecorations = showDecorations;
+        _showInspector = showInspector;
+        _showPalette = showPalette;
+        _showTimeline = showTimeline;
+        _showShortcuts = showShortcuts;
+        _audioMonitor.IsOpen = showSpectrum;
+        _playbackPerformance.IsOpen = showPerformance;
+        _tilesOnly = tilesOnly;
+        ApplyUiScale(uiScale);
+        if (layout is { Length: > 0 })
+            ImGui.LoadIniSettingsFromMemory(layout, 0);
+        _resetLayout = false;
+        _restoreLayoutDocks = true;
+    }
+
+    private void NewLevel()
+    {
+        (Vector2 Position, float Zoom)? view = _playback is { } renderer
+            ? (renderer.Camera.Position, renderer.Camera.Zoom)
+            : null;
+        float uiScale = _uiScale;
+        Confirm(() =>
+        {
+            SetDocument(new());
+            if (view is { } camera)
+                _savedEditCamera = camera;
+            ApplyUiScale(uiScale);
+        });
     }
 
     private void Confirm(Action next)
@@ -666,6 +742,11 @@ internal sealed unsafe partial class EditorWindow : GameWindow
 
     private void Open()
     {
+#if ANDROID
+        if (_androidOpenDialog?.Invoke(null, OpenLevelPath) != true)
+            ShowError(new InvalidOperationException("Android file dialog is unavailable."));
+        return;
+#else
         try
         {
             string[]? paths = NativeFileDialog.NativeFileDialog.GetFileDialog()?.OpenFile(L.T("OpenLevel"),
@@ -674,10 +755,41 @@ internal sealed unsafe partial class EditorWindow : GameWindow
                 OpenLevelPath(paths[0]);
         }
         catch (Exception error) { ShowError(error); }
+#endif
     }
 
     private bool Save(bool saveAs = false)
     {
+#if ANDROID
+        if (!saveAs && _document.Path is { } current)
+        {
+            try
+            {
+                SaveToPath(current);
+                return true;
+            }
+            catch (Exception error)
+            {
+                ShowError(error);
+                return false;
+            }
+        }
+        return _androidSaveDialog?.Invoke(
+            _document.Path is null ? "level.adofai" : Path.GetFileName(_document.Path),
+            path =>
+            {
+                try
+                {
+                    if (!Path.HasExtension(path))
+                        path += ".adofai";
+                    SaveToPath(path);
+                }
+                catch (Exception error)
+                {
+                    ShowError(error);
+                }
+            }) == true;
+#else
         try
         {
             string? previousPath = _document.Path;
@@ -694,6 +806,7 @@ internal sealed unsafe partial class EditorWindow : GameWindow
             return true;
         }
         catch (Exception error) { ShowError(error); return false; }
+#endif
     }
 
     private void SaveToPath(string path, bool overwrite = true)
@@ -786,12 +899,14 @@ internal sealed unsafe partial class EditorWindow : GameWindow
 
     private void FeedMouse()
     {
+#if !ANDROID
         ReleaseRemoteInput();
         ImGuiIO* io = ImGui.GetIO();
         ImGuiIO.AddMousePosEvent(io, MouseState.X, MouseState.Y);
         ImGuiIO.AddMouseButtonEvent(io, 0, (byte)(MouseState.IsButtonDown(MouseButton.Left) ? 1 : 0));
         ImGuiIO.AddMouseButtonEvent(io, 1, (byte)(MouseState.IsButtonDown(MouseButton.Right) ? 1 : 0));
         ImGuiIO.AddMouseButtonEvent(io, 2, (byte)(MouseState.IsButtonDown(MouseButton.Middle) ? 1 : 0));
+#endif
     }
 
     private void FeedKey(KeyboardKeyEventArgs e, bool down)

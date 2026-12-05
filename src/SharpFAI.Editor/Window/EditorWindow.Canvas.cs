@@ -784,8 +784,9 @@ internal sealed unsafe partial class EditorWindow
     private double? DrawDirectionGuide(ImDrawList* draw, ImVec2 floor, ImVec2 origin, ImVec2 end, ImVec2 cursor,
         bool shift, bool fine, bool hovered)
     {
-        float half = 17 * _uiScale;
-        float radius = Math.Max(0, Math.Min((shift ? 89 : 76) * _uiScale,
+        float guideScale = 1.5f * _uiScale;
+        float half = 17 * guideScale;
+        float radius = Math.Max(0, Math.Min((shift ? 89 : 76) * guideScale,
             Math.Min(end.x - origin.x, end.y - origin.y) * .5f - half - 2));
         ImVec2 center = floor;
         double? result = null;

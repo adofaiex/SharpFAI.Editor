@@ -139,6 +139,22 @@ public sealed class TestEditorEffectUpdates
         }
     }
 
+    [Test]
+    public void MoveDecorationRotationUsesTheAuthoredAbsoluteAngle()
+    {
+        var level = Chart();
+        ((JObject)level.root["decorations"]![0]!)["rotation"] = 180;
+        level.actions.Clear();
+        level.actions.Add(JObject.Parse("""
+            {"floor":1,"eventType":"MoveDecorations","tag":"target","duration":0,"rotationOffset":90}
+            """));
+
+        var timeline = Build(PlaybackEventBinder.BindForEditor(level));
+
+        Assert.That(timeline.Items[0].At(0).Rotation, Is.EqualTo(180f));
+        Assert.That(timeline.Items[0].At(1).Rotation, Is.EqualTo(90f));
+    }
+
     [TestCase("opacity", "25")]
     [TestCase("position", "[4,-3]")]
     [TestCase("scale", "[50,125]")]

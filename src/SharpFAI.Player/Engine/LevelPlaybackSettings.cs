@@ -73,7 +73,9 @@ internal sealed record LevelPlaybackSettings
             ImageSmoothing = Flag("imageSmoothing", true),
             LockBackgroundRotation = Flag("lockRot"),
             LoopBackground = Flag("loopBG"),
-            BackgroundScale = Math.Max(.001f, Number("scalingRatio", 100f) / 100f),
+            BackgroundScale = Math.Max(.001f,
+                (Setting<float?>(settings, "unscaledSize", null) ??
+                 Number("scalingRatio", 100f)) / 100f),
             CameraRelativeTo = Parse(Text("relativeTo"), EventEnums.CamMovementType.Player),
             CameraOffset = Pair("position", Vector2.Zero),
             CameraRotation = Number("rotation", 0f),

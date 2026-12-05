@@ -14,8 +14,8 @@
   <ItemGroup>
     <!-- HTTP Mods share the ASP.NET Core runtime in the editor process. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="ImGui4NET" Version="1.93.0.6" />
-    <PackageReference Include="ImGui4NET.Backend.OpenGL3" Version="1.93.0.6" />
+    <PackageReference Include="ImGui4NET" Version="$(ImGui4NETVersion)" />
+    <PackageReference Include="ImGui4NET.Backend.OpenGL3" Version="$(ImGui4NETVersion)" />
     <PackageReference Include="NativeFileDialog" Version="1.0.0" />
     <PackageReference Include="OpenTK" Version="4.9.4" />
     <PackageReference Include="System.IO.Hashing" Version="8.0.0" />

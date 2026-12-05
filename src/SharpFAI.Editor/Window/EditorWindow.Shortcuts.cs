@@ -185,7 +185,7 @@ internal sealed unsafe partial class EditorWindow
 
     private void HandleControlShortcuts(bool shift, bool alt)
     {
-        if (Pressed(ImGuiKey.ImGuiKey_N)) Confirm(() => SetDocument(new()));
+        if (Pressed(ImGuiKey.ImGuiKey_N)) NewLevel();
         if (Pressed(ImGuiKey.ImGuiKey_O))
         {
             if (shift) OpenLastChart();
@@ -375,8 +375,17 @@ internal sealed unsafe partial class EditorWindow
 
     private void ScaleUi(float change)
     {
-        _uiScale = Math.Clamp(_uiScale + change, 0.75f, 2f);
+        ApplyUiScale(_uiScale + change);
+    }
+
+    private void ApplyUiScale(float scale)
+    {
+        _uiScale = Math.Clamp(scale, 0.75f, 2f);
+        if (ImGui.GetCurrentContext() == null)
+            return;
         ImGui.GetStyle()->FontScaleMain = _uiScale;
+        ImGui.GetStyle()->ScrollbarSize = Math.Max(18f * UiScale * _uiScale, 18f);
+        ImGui.GetStyle()->GrabMinSize = Math.Max(10f * UiScale * _uiScale, 10f);
     }
 
     private void InsertArbitraryAngle()

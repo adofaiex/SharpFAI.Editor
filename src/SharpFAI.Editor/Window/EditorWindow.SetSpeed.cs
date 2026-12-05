@@ -16,6 +16,7 @@ internal sealed unsafe partial class EditorWindow
     private readonly Dictionary<JObject, TimeSignature> _syncedSetSpeeds = new(ReferenceEqualityComparer.Instance);
     private readonly List<EditorBeatClock.SyncedTempo> _syncedTimelineTempos = [];
     private EditorDocument? _setSpeedSyncDocument;
+    private int _setSpeedSyncVersion;
 
     private void RefreshSetSpeedSyncDocument()
     {
@@ -23,6 +24,7 @@ internal sealed unsafe partial class EditorWindow
         _setSpeedSyncDocument = _document;
         _syncedSetSpeeds.Clear();
         _beatClock = null;
+        _setSpeedSyncVersion++;
     }
 
     private void DrawSetSpeedTimelineSync(JObject target)
@@ -35,6 +37,7 @@ internal sealed unsafe partial class EditorWindow
             if (sync) _syncedSetSpeeds[target] = signature = TimeSignature.Common;
             else _syncedSetSpeeds.Remove(target);
             _beatClock = null;
+            _setSpeedSyncVersion++;
         }
         WidgetDraw.ItemTooltip(L.T("SetSpeedSyncTimelineHelp"));
         if (sync)
@@ -58,6 +61,7 @@ internal sealed unsafe partial class EditorWindow
             {
                 _syncedSetSpeeds[target] = signature;
                 _beatClock = null;
+                _setSpeedSyncVersion++;
             }
         }
         ImGui.PopID();

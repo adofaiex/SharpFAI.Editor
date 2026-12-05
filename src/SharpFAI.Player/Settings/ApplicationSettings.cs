@@ -36,6 +36,7 @@ public sealed record ApplicationSettings
     public ApplicationWindowMode WindowMode { get; init; }
     public int FrameLimit { get; init; }
     public bool ShowFrameRate { get; init; } = true;
+    public float UiScale { get; init; } = 1f;
     public bool ShowTimelineTimingEvents { get; init; } = true;
     public bool ShowTimelineEffectEvents { get; init; } = true;
     public string FirePlanetColor { get; init; } = DefaultFireColor;
@@ -71,6 +72,7 @@ public sealed record ApplicationSettings
     {
         WindowMode = WindowMode == ApplicationWindowMode.Fullscreen ? WindowMode : ApplicationWindowMode.Windowed,
         FrameLimit = FrameLimit is 30 or 60 or 120 or 144 or 240 ? FrameLimit : 0,
+        UiScale = float.IsFinite(UiScale) ? Math.Clamp(UiScale, .75f, 2f) : 1f,
         FirePlanetColor = TryParsePlanetColor(FirePlanetColor, out int fire) ? FormatPlanetColor(fire) : DefaultFireColor,
         IcePlanetColor = TryParsePlanetColor(IcePlanetColor, out int ice) ? FormatPlanetColor(ice) : DefaultIceColor,
         VisibleDecorations = VisibleDecorations & DecorationKinds.All,
@@ -125,10 +127,17 @@ public sealed class ApplicationSettingsStore(string path, ApplicationSettings de
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    public static ApplicationSettingsStore ForApplication(bool editor) => new(
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "SharpFAI", editor ? "editor-settings.json" : "player-settings.json"),
-        editor ? ApplicationSettings.EditorDefaults : ApplicationSettings.PlayerDefaults);
+    public static ApplicationSettingsStore ForApplication(bool editor)
+    {
+        string? overridePath = Environment.GetEnvironmentVariable("SHARPFAI_SETTINGS_FILE");
+        string path = !string.IsNullOrWhiteSpace(overridePath)
+            ? overridePath
+            : Path.Combine(
+                Environment.GetEnvironmentVariable("SHARPFAI_DATA_DIRECTORY") ??
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SharpFAI"),
+                editor ? "editor-settings.json" : "player-settings.json");
+        return new(path, editor ? ApplicationSettings.EditorDefaults : ApplicationSettings.PlayerDefaults);
+    }
 
     public ApplicationSettings Load()
     {

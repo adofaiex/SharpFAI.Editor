@@ -231,7 +231,9 @@ internal sealed class ImageDecorationTimeline
                 Pivot = move.Pivot.Read(current.Pivot) ?? current.Pivot,
                 CropPivotOffset = IsText ? current.CropPivotOffset :
                     move.CropPivotOffset.Read(current.CropPivotOffset) ?? current.CropPivotOffset,
-                Rotation = move.Rotation is { } rotation ? Initial.Rotation + rotation : current.Rotation,
+                // The game names this field rotationOffset, but ffxMoveDecorationsPlus
+                // tweens each decoration to this authored angle rather than adding to it.
+                Rotation = move.Rotation ?? current.Rotation,
                 Scale = scale is { } percent ? percent / 100f : current.Scale,
                 Tint = tint ?? current.Tint,
                 Opacity = opacity is { } percentOpacity ? ReadOpacity(percentOpacity, source) : current.Opacity,
@@ -1053,7 +1055,8 @@ internal sealed class ImageDecorationTimeline
                 }
             }
         }
-        var moveSchedule = TimedEventSchedule.Build<MoveImageDecoration>(events, floors, times, bpms, preserveChartOrder: true);
+        // The game runs coincident decoration effects in owning-floor order.
+        var moveSchedule = TimedEventSchedule.Build<MoveImageDecoration>(events, floors, times, bpms);
         // A same-tick MoveDecorations reveal sets the floor opacity before the SetObject tween samples it.
         var orderedMoves = moveSchedule.Any(entry => entry.Event is SetObjectDecoration)
             ? moveSchedule.OrderBy(entry => entry.Timing.Start).ThenBy(entry => entry.Event is SetObjectDecoration)

@@ -561,6 +561,27 @@ public sealed class TestImageDecorationSize
         }
     }
 
+    [TestCase(0d, 0f)]
+    [TestCase(.002d, 1f)]
+    public void DelayedDecorationMoveTiesBreakByOwningFloor(double separation, float expectedOpacity)
+    {
+        const double firstEntry = 135.06812099539502;
+        const double secondEntry = 143.99835355353449;
+        var floors = Enumerable.Range(0, 2).Select(_ => new Floor(0, 180, default)).ToArray();
+        PlaybackEvent[] events =
+        [
+            new AddImageDecoration { Floor = 0, Tag = "group sprite", Opacity = 0 },
+            new MoveImageDecoration { Floor = 1, Tag = "group", Opacity = 0 },
+            new MoveImageDecoration { Floor = 0, Tag = "sprite", Opacity = 100, AngleOffset = 11520 },
+        ];
+        var timeline = ImageDecorationTimeline.Build(events, floors, [firstEntry, secondEntry - separation],
+            [430, 860], null, [], CancellationToken.None)!;
+        var item = timeline.Items.Single();
+
+        Assert.That(item.At(secondEntry - separation).Opacity, Is.Zero);
+        Assert.That(item.At(secondEntry + .01).Opacity, Is.EqualTo(expectedOpacity));
+    }
+
     [TestCase(false, 1.5, .5)]
     [TestCase(true, 1.125, .25)]
     public void FloorRepeatUsesTheBeatDistanceAndBpmOfItsOwningFloor(bool current, double start, double duration)

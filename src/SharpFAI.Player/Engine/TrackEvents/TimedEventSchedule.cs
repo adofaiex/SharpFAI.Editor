@@ -9,6 +9,7 @@ internal readonly record struct ScheduledEvent<T>(T Event, int Anchor, TrackTimi
 
 internal static class TimedEventSchedule
 {
+    private const double FloorTimeRoundoff = 1e-9;
     private readonly record struct Repetition(int Count, double Interval, int Stride, bool UseCurrentFloor);
 
     public static ScheduledEvent<T>[] Build<T>(IReadOnlyList<PlaybackEvent> events, IReadOnlyList<Floor> floors,
@@ -90,6 +91,8 @@ internal static class TimedEventSchedule
                 }
                 double offset = angle / 180.0 + repeat.Interval * i + repeatedBeats;
                 double start = entries[target] + offset * beat;
+                if (offset != 0)
+                    start = AlignToFloorEntry(start, entries);
                 // Beat repeats are not limited to the track: the game keeps scheduling them past the last tile.
                 scheduled.Add(new ScheduledEvent<T>(item, target, new TrackTiming(start, Math.Max(0, duration) * beat, ease), offset));
             }
@@ -97,6 +100,21 @@ internal static class TimedEventSchedule
 
         var ordered = scheduled.OrderBy(item => item.Timing.Start);
         return (preserveChartOrder ? ordered : ordered.ThenBy(item => item.Anchor)).ToArray();
+    }
+
+    private static double AlignToFloorEntry(double start, double[] entries)
+    {
+        // Accumulated tile durations and a single angle offset can reach the same beat
+        // via different arithmetic. Use the floor entry so the schedule can break the tie.
+        int index = Array.BinarySearch(entries, start);
+        if (index >= 0)
+            return start;
+        int next = ~index;
+        double before = next > 0 ? start - entries[next - 1] : double.PositiveInfinity;
+        double after = next < entries.Length ? entries[next] - start : double.PositiveInfinity;
+        if (Math.Min(before, after) > FloorTimeRoundoff)
+            return start;
+        return before <= after ? entries[next - 1] : entries[next];
     }
 
     internal static bool TryEdit<T>(ScheduledEvent<T>[] previous, IReadOnlyDictionary<int, T> replacements,

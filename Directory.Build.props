@@ -1,5 +1,9 @@
 <Project>
+  <PropertyGroup>
+    <ImGui4NETVersion Condition="'$(ImGui4NETVersion)' == ''">1.93.1.0</ImGui4NETVersion>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'SharpFAI.Editor' Or
+                            '$(MSBuildProjectName)' == 'SharpFAI.Editor.Android' Or
                             '$(MSBuildProjectName)' == 'SharpFAI.Player' Or
                             '$(MSBuildProjectName)' == 'SharpFAI.SourceGenerator' Or
                             '$(MSBuildProjectName)' == 'PrepareGameAssets'">

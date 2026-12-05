@@ -3,6 +3,7 @@ bin/
 obj/
 publish/
 /artifacts/
+/output/
 TestResults/
 *.binlog
 *.trx
@@ -25,6 +26,7 @@ TestResults/
 /docs/*
 !/docs/user-guide.md
 !/docs/build.md
+!/docs/branch-track-authoring.md
 !/docs/mod-api.md
 !/docs/modding.md
 !/docs/mcp-mod.md
@@ -41,7 +43,10 @@ TestResults/
 
 /testlevels/
 /tools
+/references/ImGui4NET.AndroidTemplate/
+/src/UMMMod/SharpFAI/out/
 /tmp-compare/
+/tmp-decompile/
 /snapshot.ps1
 /release-atl.ps1
 /release.ps1
@@ -50,6 +55,7 @@ TestResults/
 # Tool logs
 debug.log
 AssetRipperPatcher.Headless.log
+*.rdc
 
 # OS metadata
 .DS_Store

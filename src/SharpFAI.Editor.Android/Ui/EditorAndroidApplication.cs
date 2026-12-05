@@ -1,0 +1,99 @@
+using ImGui4NET;
+using SharpFAI.Editor.Android.Platform;
+using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Inspector;
+using SharpFAI.Player.AudioOutput;
+
+namespace SharpFAI.Editor.Android.Ui;
+
+internal sealed class EditorAndroidApplication(AndroidStorage storage, float density) : IApplication
+{
+    private readonly EditorWindow _editor = new(
+        new EditorCatalog(null),
+        new EditorDocument(),
+        "zh-Hans");
+    private readonly ImGuiFileDialog _fileDialog = new(storage, density);
+    private bool _started;
+    private int _width = 1;
+    private int _height = 1;
+
+    public void Create()
+    {
+        PlaybackAudio.Configure(typeof(EditorWindow).Assembly);
+        _editor.ConfigureAndroidFileDialogs(
+            (_, completed) =>
+            {
+                _fileDialog.Open(FileDialogMode.Open, null, completed);
+                return true;
+            },
+            (suggested, completed) =>
+            {
+                _fileDialog.Open(FileDialogMode.Save, suggested, completed);
+                return true;
+            });
+    }
+
+    public void Resize(int width, int height)
+    {
+        _width = width;
+        _height = height;
+        if (_started)
+            _editor.ResizeAndroid(width, height);
+    }
+
+    public void GraphicsCreated(in GraphicsContext context)
+    {
+        if (_started)
+            return;
+        _started = true;
+        _editor.InitializeAndroid(_width, _height, density);
+    }
+
+    public void GraphicsDisposing(in GraphicsContext context)
+    {
+        if (_started)
+            _editor.CloseAndroid();
+        _started = false;
+    }
+
+    public RenderOptions BeginRender()
+    {
+        return new RenderOptions(ClearColor: true);
+    }
+
+    public void Render(double deltaSeconds)
+    {
+        _editor.RenderAndroid(deltaSeconds);
+        _fileDialog.Draw();
+    }
+
+    public unsafe ImDrawData* EndRender()
+    {
+        ImGui.Render();
+        return ImGui.GetDrawData();
+    }
+
+    public void KeyDown(ImGuiKey key) { }
+    public void KeyUp(ImGuiKey key) { }
+    public void TextInput(uint codepoint) { }
+    public void PointerDown(int button, float x, float y) { }
+    public void PointerMove(float x, float y) { }
+    public void PointerUp(int button, float x, float y) { }
+    public void PointerCancel() { }
+    public void Scroll(float x, float y) { }
+
+    public bool BackPressed()
+    {
+        if (!_fileDialog.IsOpen)
+            return false;
+        _fileDialog.Cancel();
+        return true;
+    }
+
+    public void Dispose()
+    {
+        if (_started)
+            _editor.CloseAndroid();
+        _started = false;
+    }
+}

@@ -1,12 +1,17 @@
 using ImGui4NET;
+using System.Runtime.InteropServices;
 
 namespace SharpFAI.Player.Desktop;
 
 internal sealed class ImGuiLayoutStore(string path)
 {
-    internal static ImGuiLayoutStore ForApplication(bool editor) => new(Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SharpFAI",
-        editor ? "editor-imgui.ini" : "player-imgui.ini"));
+    internal static ImGuiLayoutStore ForApplication(bool editor)
+    {
+        string root = Environment.GetEnvironmentVariable("SHARPFAI_DATA_DIRECTORY") is { Length: > 0 } configured
+            ? configured
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SharpFAI");
+        return new(Path.Combine(root, editor ? "editor-imgui.ini" : "player-imgui.ini"));
+    }
 
     internal string? Load()
     {
@@ -26,6 +31,17 @@ internal sealed class ImGuiLayoutStore(string path)
             Console.Error.WriteLine($"[Layout] Could not load window layout: {error.Message}");
             return null;
         }
+    }
+
+    internal unsafe string? Capture()
+    {
+        if (ImGui.GetFrameCount() == 0)
+            return null;
+        nuint length;
+        sbyte* layout = ImGui.SaveIniSettingsToMemory(&length);
+        if (layout == null || length == 0)
+            return null;
+        return Marshal.PtrToStringUTF8((nint)layout, checked((int)length));
     }
 
     internal unsafe void Save(string? comment = null)
