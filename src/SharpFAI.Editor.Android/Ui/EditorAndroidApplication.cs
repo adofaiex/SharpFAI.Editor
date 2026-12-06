@@ -29,16 +29,12 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
         ExternalUrl.Opener = OpenExternalUrl;
         PlaybackAudio.Configure(typeof(EditorWindow).Assembly);
         _editor.ConfigureAndroidFileDialogs(
-            (_, completed) =>
+            (_, completed) => _fileDialog.TryOpen(FileDialogMode.Open, null, path =>
             {
-                _fileDialog.Open(FileDialogMode.Open, null, completed);
-                return true;
-            },
-            (suggested, completed) =>
-            {
-                _fileDialog.Open(FileDialogMode.Save, suggested, completed);
-                return true;
-            });
+                if (path is not null) completed(path);
+            }),
+            (suggested, completed, overwrite) => _fileDialog.TryOpen(FileDialogMode.Save, suggested, completed, overwrite),
+            storage.Activity.FinishAndRemoveTask);
     }
 
     public void Resize(int width, int height)
@@ -57,6 +53,7 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
             return;
         _started = true;
         _editor.InitializeAndroid(_width, _height, density);
+        _fileDialog.RestorePopup();
     }
 
     public void GraphicsDisposing(in GraphicsContext context)
@@ -83,14 +80,14 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
         return ImGui.GetDrawData();
     }
 
-    public void KeyDown(ImGuiKey key) { }
-    public void KeyUp(ImGuiKey key) { }
-    public void TextInput(uint codepoint) { }
-    public void PointerDown(int button, float x, float y) { }
-    public void PointerMove(float x, float y) { }
-    public void PointerUp(int button, float x, float y) { }
-    public void PointerCancel() { }
+    public void KeyDown(ImGuiKey key) => _editor.AndroidKeyDown(key);
+    public void KeyUp(ImGuiKey key) => _editor.AndroidKeyUp(key);
+    public void TextInput(uint codepoint) => _editor.AndroidTextInput(codepoint);
+    public bool TryManualTouchDown(int pointerId, float x, float y) => _editor.TryAndroidManualTouchDown(pointerId, x, y);
+    public void ManualTouchUp(int pointerId) => _editor.AndroidManualTouchUp(pointerId);
+    public void CancelManualTouches() => _editor.CancelAndroidManualTouches();
     public void Scroll(float x, float y) { }
+    public bool WantsSoftKeyboard => _editor.AndroidWantsSoftKeyboard;
 
     public bool BackPressed()
     {

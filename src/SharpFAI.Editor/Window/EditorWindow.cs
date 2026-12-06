@@ -18,6 +18,7 @@ using OpenTK.Windowing.GraphicsLibraryFramework;
 using SharpFAI.Editor.Widgets;
 using SharpFAI.Player.Desktop;
 using SharpFAI.Player.Engine;
+using Thrust.Audio;
 
 namespace SharpFAI.Editor;
 
@@ -174,7 +175,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         }
         TickMods();
         ApplyPendingApplicationSettings();
-        _autoBackup.Update(_document);
+        _autoBackup.Update(_document, GetBranchDraft(_document));
         bool visible = ClientSize.X > 0 && ClientSize.Y > 0;
         bool samplePerformance = visible && _playback?.IsPlaying == true &&
             _videoExport?.Request is null && _modFrameJob is null;
@@ -218,8 +219,15 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         }
         KeyModifiers? spaceModifiers = _spacePressModifiers;
         _spacePressModifiers = null;
-        if (_modUi?.HandleShortcuts(ShortcutContextBlocked || _canvasOnly) != true && _modUi?.HasFocus != true)
-            HandleShortcuts(spaceModifiers);
+#if ANDROID
+        if (spaceModifiers is null && Pressed(ImGuiKey.ImGuiKey_Space))
+            spaceModifiers = (io->KeyCtrl != 0 ? KeyModifiers.Control : 0) | (io->KeyShift != 0 ? KeyModifiers.Shift : 0) |
+                (io->KeyAlt != 0 ? KeyModifiers.Alt : 0) | (io->KeySuper != 0 ? KeyModifiers.Super : 0);
+#endif
+        bool editorHandlesShortcuts = _modUi?.HandleShortcuts(ShortcutContextBlocked || _canvasOnly) != true && _modUi?.HasFocus != true;
+        if (editorHandlesShortcuts && spaceModifiers is null)
+            HandleShortcuts();
+        _branchCanvasFocused = _multiTrackWindowFocused = _multiTrackCanToggle = false;
         _numericDrawn = false;
         UpdatePlayback();
         UpdateBranchPlayback();
@@ -235,12 +243,6 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             DrawBranches();
         }
         _speedWheels.Clear();
-        // Starting after the canvas lets it apply a wheel step from this frame first.
-        if (_queuedRateShortcut is { } rate && rate != PlaybackRate.Configured)
-        {
-            _queuedRateShortcut = null;
-            StartFromShortcut(rate);
-        }
         if (!_canvasOnly)
         {
             DrawInspectorInActiveCanvas();
@@ -254,6 +256,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
                     _gpuTiming.Milliseconds, _gpuTiming.RendererName, _gpuTiming.IsSupported != false));
             DrawAudioMonitor();
             DrawFreqTrack();
+            DrawMultiTrackWindow();
             DrawApplicationUpdate();
             DrawAbout();
             DrawDialogs();
@@ -265,11 +268,17 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             DrawSaveNotice();
         }
         else
+        {
             _audioMonitor.ClearSource();
+            if (_multiTrackPreview?.IsPlaying == true)
+                _multiTrackPreview.Pause();
+        }
         _modUi?.DrawWindows(_settingsWindow.IsOpen);
         if (!_numericDrawn)
             FinishNumericEdit();
-        ApplyConfiguredPlaybackShortcut();
+        // The focused window and active widget are known after all editor windows have been drawn.
+        if (editorHandlesShortcuts)
+            ApplyPlaybackShortcuts(spaceModifiers);
         // Ctrl+Space must reach the chart even when there is no selected tile. Text fields still own the IME.
         _inputMethod?.Update(IsFocused, !ShortcutOverlayOpen);
         UpdateTitle();
@@ -387,8 +396,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 #if !ANDROID
         base.OnClosing(e);
 #endif
-        if (!_allowClose && (_document.Modified || _branchMain?.Modified == true ||
-                             _branchEditor?.Modified == true))
+        if (!_allowClose && HasUnsavedChartChanges)
         {
             e.Cancel = true;
             _closeRequested = true;
@@ -429,7 +437,10 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         _audioCalibration.Dispose();
         DisposeVideoRender();
         DisposeModFrameCapture();
+        DisposeMultiTrackPreview();
         DisposePlayback();
+        // The main track, branches, and output preview share the same OpenAL device.
+        AudioEngine.Shutdown();
         _modUi?.Shutdown();
         _windowStream.Dispose();
         DisposeRichLevelTextPreviews();
@@ -528,14 +539,21 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         }
         if (ImGui.BeginMenu(L.T("MenuEdit")) != 0)
         {
-            if (ImGui.MenuItem(L.T("Undo"), "Ctrl+Z", 0, (byte)(_document.CanUndo ? 1 : 0)) != 0) Undo();
-            if (ImGui.MenuItem(L.T("Redo"), "Ctrl+Y", 0, (byte)(_document.CanRedo ? 1 : 0)) != 0) Redo();
-            if (ImGui.MenuItem(L.T("Copy"), "Ctrl+C") != 0) CopySelection(false, false, false);
-            if (ImGui.MenuItem(L.T("Cut"), "Ctrl+X") != 0) CopySelection(false, false, true);
-            if (ImGui.MenuItem(L.T("Paste"), "Ctrl+V") != 0) PasteSelection(false, true);
-            if (ImGui.MenuItem(L.T("DeleteSelection"), "Delete") != 0) DeleteSelection(backwards: false);
+            EditorDocument editTarget = BranchEditTarget ?? _document;
+            EditItem("Undo", "Ctrl+Z", TrackEditCommand.Undo, editTarget.CanUndo);
+            EditItem("Redo", "Ctrl+Y", TrackEditCommand.Redo, editTarget.CanRedo);
+            EditItem("Copy", "Ctrl+C", TrackEditCommand.Copy);
+            EditItem("Cut", "Ctrl+X", TrackEditCommand.Cut);
+            EditItem("Paste", "Ctrl+V", TrackEditCommand.Paste);
+            EditItem("DeleteSelection", "Delete", TrackEditCommand.Delete);
             _modUi?.DrawItems(MenuSlot.Edit);
             ImGui.EndMenu();
+
+            void EditItem(string label, string shortcut, TrackEditCommand command, bool enabled = true)
+            {
+                if (ImGui.MenuItem(L.T(label), shortcut, 0, (byte)(enabled ? 1 : 0)) != 0)
+                    ExecuteTrackEdit(command);
+            }
         }
         if (ImGui.BeginMenu(L.T("MenuView")) != 0)
         {
@@ -564,6 +582,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
                 _showSettings = _showDecorations = _showInspector = _showPalette = _showTimeline = _resetLayout = true;
                 _showParticle = false;
                 _showFreqTrack = false;
+                _showMultiTrackWindow = false;
             }
             ImGui.EndMenu();
         }
@@ -578,6 +597,12 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
                     _showBranches = true;
                 if (ImGui.MenuItem(L.IsChinese ? "显示分轨画布" : "Show branch canvas") != 0)
                     _showBranchCanvas = _branchEditor is not null;
+                if (ImGui.MenuItem(L.IsChinese ? "多轨成品预览与导出…" : "Preview and export multi-track…", null, 0,
+                        (byte)((_branchMain ?? _document).Branches.Count > 0 ? 1 : 0)) != 0)
+                {
+                    _showMultiTrackWindow = true;
+                    _focusMultiTrackWindow = true;
+                }
                 if (ImGui.MenuItem(L.IsChinese ? "返回主轨" : "Return to main track", null, 0,
                         (byte)(_branchMain is null ? 0 : 1)) != 0)
                     ReturnToMainTrack();
@@ -778,9 +803,14 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         });
     }
 
+    private bool HasUnsavedChartChanges =>
+        _document.Modified || _branchMain?.Modified == true || _branchEditor?.Modified == true;
+
     private void Confirm(Action next)
     {
-        if (_document.Modified || _branchMain?.Modified == true || _branchEditor?.Modified == true)
+        // A confirmation that is waiting for a save path still owns its continuation.
+        if (_pending is not null) return;
+        if (HasUnsavedChartChanges)
         {
             _pending = next;
             _openConfirm = true;
@@ -789,7 +819,14 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             next();
     }
 
-    private void RequestClose() => Confirm(() => { _allowClose = true; Close(); });
+    private void RequestClose()
+    {
+#if ANDROID
+        if (_androidClose is { } close) CloseAndroidAfterConfirmation(close);
+#else
+        Confirm(() => { _allowClose = true; Close(); });
+#endif
+    }
 
     private void Open()
     {
@@ -809,64 +846,67 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 #endif
     }
 
-    private bool Save(bool saveAs = false)
+    private void Save(bool saveAs = false, Action<bool>? completed = null)
     {
-        if (_branchMain is not null)
-        {
-            if (!CommitActiveBranch())
-                return false;
-        }
 #if ANDROID
         if (!saveAs && _document.Path is { } current)
-        {
-            try
-            {
-                SaveToPath(current);
-                return true;
-            }
-            catch (Exception error)
-            {
-                ShowError(error);
-                return false;
-            }
-        }
-        return _androidSaveDialog?.Invoke(
-            _document.Path is null ? "level.adofai" : Path.GetFileName(_document.Path),
-            path =>
-            {
-                try
-                {
-                    if (!Path.HasExtension(path))
-                        path += ".adofai";
-                    SaveToPath(path);
-                }
-                catch (Exception error)
-                {
-                    ShowError(error);
-                }
-            }) == true;
+            SaveChosenPath(current, _document, completed);
+        else
+            SaveWithPathPicker(_androidSaveDialog, completed);
 #else
+        EditorDocument document = _document;
+        string? file = document.Path;
         try
         {
-            string? previousPath = _document.Path;
-            string? file = previousPath;
             if (saveAs || file is null)
                 file = NativeFileDialog.NativeFileDialog.GetFileDialog()?.SaveFile(L.T("SaveLevel"),
                     Path.GetDirectoryName(file) ?? "", Path.GetFileName(file) ?? "level.adofai",
                     new SaveFileFilter { Filter = new() { ["ADOFAI"] = "adofai" } });
-            if (string.IsNullOrWhiteSpace(file))
-                return false;
-            if (!Path.HasExtension(file))
-                file += ".adofai";
-            SaveToPath(file);
-            return true;
         }
-        catch (Exception error) { ShowError(error); return false; }
+        catch (Exception error)
+        {
+            ShowError(error);
+            file = null;
+        }
+        SaveChosenPath(file, document, completed);
 #endif
+    }
+
+    private void SaveWithPathPicker(Func<string?, Action<string?>, bool, bool>? pickPath, Action<bool>? completed)
+    {
+        EditorDocument document = _document;
+        try
+        {
+            if (pickPath?.Invoke(Path.GetFileName(document.Path) ?? "level.adofai",
+                    path => SaveChosenPath(path, document, completed), true) == true)
+                return;
+        }
+        catch (Exception error) { ShowError(error); }
+        completed?.Invoke(false);
+    }
+
+    private void SaveChosenPath(string? path, EditorDocument document, Action<bool>? completed)
+    {
+        bool saved = false;
+        if (!string.IsNullOrWhiteSpace(path) && _document == document)
+        {
+            try
+            {
+                if (!Path.HasExtension(path)) path += ".adofai";
+                SaveToPath(path);
+                saved = true;
+            }
+            catch (Exception error) { ShowError(error); }
+        }
+        completed?.Invoke(saved);
     }
 
     private void SaveToPath(string path, bool overwrite = true)
     {
+        FinishNumericEdit();
+        if (!CommitActiveBranch())
+            throw new InvalidOperationException(L.IsChinese ? "无法保存当前分轨：主轨已不包含该分轨。"
+                : "The current branch is no longer part of the main chart.");
         string? previous = _document.Path;
         _document.Save(path, overwrite);
         _savedAt = Stopwatch.GetTimestamp();
@@ -910,12 +950,16 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         if (ImGui.BeginPopupModal(L.T("Unsaved")) != 0)
         {
             ImGui.TextUnformatted(L.T("SavePrompt"));
-            if (ImGui.Button(L.T("Save"), default) != 0 && Save()) FinishConfirmation(true);
+            bool save = ImGui.Button(L.T("Save"), default) != 0;
             ImGui.SameLine();
-            if (ImGui.Button(L.T("Discard"), default) != 0) FinishConfirmation(true);
+            bool discard = ImGui.Button(L.T("Discard"), default) != 0;
             ImGui.SameLine();
-            if (ImGui.Button(L.T("Cancel"), default) != 0) FinishConfirmation(false);
+            bool cancel = ImGui.Button(L.T("Cancel"), default) != 0;
+            if (save || discard || cancel)
+                ImGui.CloseCurrentPopup();
             ImGui.EndPopup();
+            if (save) Save(completed: FinishConfirmation);
+            else if (discard || cancel) FinishConfirmation(discard);
         }
         if (_openError)
         {
@@ -938,7 +982,6 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
     {
         Action? action = _pending;
         _pending = null;
-        ImGui.CloseCurrentPopup();
         if (proceed)
             action?.Invoke();
     }

@@ -18,12 +18,19 @@ public sealed class PlayInput
     public bool IsHitKey(Keys key) => key is not (Keys.Escape or Keys.Unknown);
 
     public bool Push(Keys key, bool pressed, double time) =>
-        IsHitKey(key) && Push((int)key, pressed, time);
+        IsHitKey(key) && PushCore((int)key, pressed, time);
 
     public bool Push(MouseButton button, bool pressed, double time) =>
-        (button is MouseButton.Left or MouseButton.Right) && Push(1024 + (int)button, pressed, time);
+        (button is MouseButton.Left or MouseButton.Right) && PushCore(1024 + (int)button, pressed, time);
 
-    private bool Push(int code, bool pressed, double time)
+    /// <summary>Queue a platform-specific gameplay input such as an Android hardware key.</summary>
+    public bool PushExternalKey(int keyCode, bool pressed, double time) =>
+        keyCode > 0 && PushCore(4096 + keyCode, pressed, time);
+
+    internal bool PushExternalTouch(int pointerId, bool pressed, double time) =>
+        (uint)pointerId < 2048 && PushCore(2048 + pointerId, pressed, time);
+
+    private bool PushCore(int code, bool pressed, double time)
     {
         if (!Enabled || !(pressed ? _held.Add(code) : _held.Remove(code)))
             return false;

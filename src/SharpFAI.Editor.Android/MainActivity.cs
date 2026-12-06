@@ -37,6 +37,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
     private bool _resumed, _framePosted;
     private int _width, _height, _notifiedWidth, _notifiedHeight;
     private int _pointer = -1;
+    private bool _manualTouchGesture;
     private bool _pinching;
     private float _pinchDistance;
     private readonly HashSet<ImGuiKey> _pressedKeys = new();
@@ -229,7 +230,13 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
             }
             TextEditorState editor = _session.GetTextEditor();
             bool editing = _view is { HasFocus: true } && HasWindowFocus;
-            _view?.SetImeWanted(editing && editor.Id != 0 && !editor.ReadOnly, editor.Multiline, editor.Password, editor.Id);
+            bool manualKeyboard = _app.WantsSoftKeyboard;
+            bool textEditing = editing && editor.Id != 0 && !editor.ReadOnly;
+            _view?.SetImeWanted(manualKeyboard || textEditing,
+                manualKeyboard ? false : editor.Multiline,
+                manualKeyboard ? false : editor.Password,
+                manualKeyboard ? 1u : editor.Id,
+                manualKeyboard);
             _textMenu?.Update(editing ? editor : default, _pointer != -1 && !longPressed);
             ScheduleFrame();
         }
@@ -283,11 +290,15 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
         _longPressStart = 0;
         _pinching = false;
         _pinchDistance = 0;
+        if (_manualTouchGesture)
+        {
+            _manualTouchGesture = false;
+            _app.CancelManualTouches();
+        }
         if (_pointer == -1)
             return;
         _pointer = -1;
         _session?.CancelTouch();
-        _app.PointerCancel();
     }
 
     public bool OnTouch(View? view, MotionEvent? e)
@@ -300,10 +311,39 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
             return true;
 
         int actionIndex = e.ActionIndex;
+        if (e.ActionMasked == MotionEventActions.Down)
+        {
+            CancelTouch();
+            if (_app.TryManualTouchDown(e.GetPointerId(actionIndex), e.GetX(actionIndex), e.GetY(actionIndex)))
+            {
+                _manualTouchGesture = true;
+                return true;
+            }
+        }
+        if (_manualTouchGesture)
+        {
+            // This gesture belongs to the chart, not ImGui: a second finger is another hit, not a pinch.
+            switch (e.ActionMasked)
+            {
+                case MotionEventActions.PointerDown:
+                    _app.TryManualTouchDown(e.GetPointerId(actionIndex), e.GetX(actionIndex), e.GetY(actionIndex));
+                    break;
+                case MotionEventActions.PointerUp:
+                    _app.ManualTouchUp(e.GetPointerId(actionIndex));
+                    break;
+                case MotionEventActions.Up:
+                    _app.ManualTouchUp(e.GetPointerId(actionIndex));
+                    CancelTouch();
+                    break;
+                case MotionEventActions.Cancel:
+                    CancelTouch();
+                    break;
+            }
+            return true;
+        }
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down:
-                CancelTouch();
                 _pointer = e.GetPointerId(actionIndex);
                 _touchX = e.GetX(actionIndex);
                 _touchY = e.GetY(actionIndex);
@@ -337,7 +377,6 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
                         _pinchDistance = 0;
                         _pointer = -1;
                         session.CancelTouch();
-                        _app.PointerCancel();
                     }
                     else
                     {
@@ -365,7 +404,6 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
             _pinching = true;
             _pinchDistance = PinchDistance(motion);
             renderSession.CancelTouch();
-            _app.PointerCancel();
         }
 
         void UpdatePinch(MotionEvent motion, RenderSession renderSession)
@@ -403,12 +441,6 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
         {
             float x = e.GetX(index), y = e.GetY(index);
             session.Touch(x, y, down);
-            switch (down)
-            {
-                case true: _app.PointerDown(0, x, y); break;
-                case false: _app.PointerUp(0, x, y); break;
-                case null: _app.PointerMove(x, y); break;
-            }
         }
     }
 
@@ -466,10 +498,8 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
                 _app.KeyUp(key);
         }
         if (codepoint != 0)
-        {
+            // A physical key already went to gameplay through KeyDown. Its character is for text fields only.
             session.TextInput(codepoint);
-            _app.TextInput(codepoint);
-        }
         return true;
     }
 

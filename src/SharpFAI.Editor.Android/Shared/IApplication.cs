@@ -14,10 +14,10 @@ internal interface IApplication : IDisposable
     void KeyDown(ImGuiKey key);
     void KeyUp(ImGuiKey key);
     void TextInput(uint codepoint);
-    void PointerDown(int button, float x, float y);
-    void PointerMove(float x, float y);
-    void PointerUp(int button, float x, float y);
-    void PointerCancel();
+    bool TryManualTouchDown(int pointerId, float x, float y);
+    void ManualTouchUp(int pointerId);
+    void CancelManualTouches();
     void Scroll(float x, float y);
     bool BackPressed();
+    bool WantsSoftKeyboard { get; }
 }

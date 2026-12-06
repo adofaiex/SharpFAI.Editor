@@ -509,7 +509,6 @@ public sealed unsafe partial class LevelRenderer : IDisposable
         _spriteRenderer = null;
 
         _uploader.Dispose();
-        if (EnableAudioOutput) AudioEngine.Shutdown();
         _level = null;
     }
 }

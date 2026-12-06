@@ -50,17 +50,49 @@ internal sealed unsafe partial class EditorWindow
         }
     }
 
-    private void ApplyConfiguredPlaybackShortcut()
+    private void ApplyPlaybackShortcuts(KeyModifiers? spaceModifiers)
     {
-        if (_queuedRateShortcut != PlaybackRate.Configured)
-            return;
+        PlaybackRate? rate = _queuedRateShortcut;
         _queuedRateShortcut = null;
-
-        // Inspect the current widget after drawing: text fields own the chord, mouse-only controls do not.
-        if (ShortcutContextBlocked || WidgetOwnsKeyboard())
+        if (ShortcutOverlayOpen || _freeAngle || WidgetOwnsKeyboard())
             return;
-
-        StartFromShortcut(PlaybackRate.Configured);
+        if (spaceModifiers is { } chord)
+        {
+            if (_multiTrackWindowFocused)
+            {
+                if ((chord & (KeyModifiers.Shift | KeyModifiers.Alt)) == 0 &&
+                    _multiTrackCanToggle && _multiTrackPreview is { } preview)
+                    ToggleMultiTrackPlayback(preview);
+                return;
+            }
+            if (_playbackView == PlaybackView.Manual)
+            {
+                if (HasCurrentPlayback)
+                    _playback!.TogglePlay();
+                return;
+            }
+            if ((chord & (KeyModifiers.Control | KeyModifiers.Super)) != 0)
+                rate = PlaybackRate.Configured;
+            else if ((chord & (KeyModifiers.Shift | KeyModifiers.Alt)) == KeyModifiers.Shift)
+            {
+                if (!_canvasOnly && _playbackView != PlaybackView.Auto)
+                {
+                    if (_activeCanvasPane == CanvasPane.Branch && _branchEditor is { } branch &&
+                        _branchHasFloorSelection && _branchRangeAnchor is null)
+                    {
+                        if (branch.FullSpinAngle(_branchFloor) is { } angle)
+                            InsertBranchTile(angle);
+                    }
+                    else if (!_inspectDecoration && _hasFloorSelection && _rangeAnchor is null)
+                        InsertFullSpin();
+                }
+                return;
+            }
+            else if ((chord & KeyModifiers.Alt) == 0 && ImGui.IsAnyItemActive() == 0)
+                rate = PlaybackRate.Normal;
+        }
+        if (!_multiTrackWindowFocused && rate is { } playbackRate)
+            StartFromShortcut(playbackRate, _branchCanvasFocused);
     }
 
     private static bool WidgetOwnsKeyboard()
@@ -71,46 +103,20 @@ internal sealed unsafe partial class EditorWindow
              context->ActiveIdSource != ImGuiInputSource.ImGuiInputSource_Mouse);
     }
 
-    private void HandleShortcuts(KeyModifiers? spaceModifiers)
+    private void HandleShortcuts()
     {
         ImGuiIO* io = ImGui.GetIO();
         if (ShortcutContextBlocked || _freeAngle)
             return;
-        if ((spaceModifiers.GetValueOrDefault() & (KeyModifiers.Control | KeyModifiers.Super)) != 0)
-        {
-            _queuedRateShortcut = PlaybackRate.Configured;
-            return;
-        }
-        if (spaceModifiers is { } chord && (chord & (KeyModifiers.Shift | KeyModifiers.Alt)) == KeyModifiers.Shift)
-        {
-            if (!_canvasOnly && _playbackView != PlaybackView.Auto && !WidgetOwnsKeyboard())
-            {
-                if (_activeCanvasPane == CanvasPane.Branch && _branchEditor is { } branch &&
-                    _branchHasFloorSelection && _branchRangeAnchor is null)
-                {
-                    if (branch.FullSpinAngle(_branchFloor) is { } angle)
-                        InsertBranchTile(angle);
-                }
-                else if (!_inspectDecoration && _hasFloorSelection && _rangeAnchor is null)
-                    InsertFullSpin();
-            }
-            return;
-        }
         if (io->WantTextInput != 0 || ImGui.IsAnyItemActive() != 0)
             return;
 
         bool shift = io->KeyShift != 0;
         bool alt = io->KeyAlt != 0;
-        if (spaceModifiers is { } modifiers)
-        {
-            if ((modifiers & (KeyModifiers.Shift | KeyModifiers.Alt)) == 0)
-                _queuedRateShortcut = PlaybackRate.Normal;
-            return;
-        }
         if (_canvasOnly)
         {
             if (!shift && !alt && io->KeyCtrl == 0 && io->KeySuper == 0 && Pressed(ImGuiKey.ImGuiKey_P))
-                StartFromShortcut();
+                _queuedRateShortcut = PlaybackRate.Normal;
             return;
         }
         if (_showSceneView && _sceneHovered && _playbackView == PlaybackView.Edit && !shift && !alt &&
@@ -130,7 +136,7 @@ internal sealed unsafe partial class EditorWindow
         {
             if (Pressed(ImGuiKey.ImGuiKey_Semicolon)) OpenFindFloor();
             if (Pressed(ImGuiKey.ImGuiKey_F)) _openFindComment = true;
-            if (Pressed(ImGuiKey.ImGuiKey_B)) ToggleBookmark();
+            if (_activeCanvasPane != CanvasPane.Branch && Pressed(ImGuiKey.ImGuiKey_B)) ToggleBookmark();
             if (Pressed(ImGuiKey.ImGuiKey_LeftArrow)) JumpToBookmark(previous: true);
             if (Pressed(ImGuiKey.ImGuiKey_RightArrow)) JumpToBookmark(previous: false);
             if (Pressed(ImGuiKey.ImGuiKey_A)) SetManualPlayMode(!_manualPlay);
@@ -152,7 +158,7 @@ internal sealed unsafe partial class EditorWindow
         if (Pressed(ImGuiKey.ImGuiKey_Equal) || Pressed(ImGuiKey.ImGuiKey_KeypadAdd)) ZoomByKey(1);
         if (Pressed(ImGuiKey.ImGuiKey_P))
         {
-            StartFromShortcut();
+            _queuedRateShortcut = PlaybackRate.Normal;
             return;
         }
         if (_playbackView == PlaybackView.Auto)
@@ -260,12 +266,12 @@ internal sealed unsafe partial class EditorWindow
     }
 
     private IEnumerable<string> AvailableEvents() => PaletteEvents().Where(type =>
-        BranchEventRules.AllowsFirstFloorEvent(_document.IsBranchDocument,
+        BranchEventRules.AllowsEventOnFloor(_document.IsBranchDocument, _floor,
             _catalog.Find(type)?.AllowFirstFloor == true, type));
 
     private IEnumerable<int> AvailableCategories() => Enumerable.Range(0, _catalog.Categories.Length)
         .Where(index => _catalog.Categories[index].Events.Any(type =>
-            BranchEventRules.AllowsFirstFloorEvent(_document.IsBranchDocument,
+            BranchEventRules.AllowsEventOnFloor(_document.IsBranchDocument, _floor,
                 _catalog.Find(type)?.AllowFirstFloor == true, type)));
 
     private void MoveFloorSelection(int floor, bool extend)
@@ -480,8 +486,14 @@ internal sealed unsafe partial class EditorWindow
         SelectFloor(next, true);
     }
 
-    private void StartFromShortcut(PlaybackRate rate = PlaybackRate.Normal)
+    private void StartFromShortcut(PlaybackRate rate = PlaybackRate.Normal, bool fromBranch = false)
     {
+        if (fromBranch && _playbackView == PlaybackView.Edit && _branchEditor is { } branch)
+        {
+            int floor = _branchHasFloorSelection ? BranchFloorRange.First : 0;
+            SwitchPlaybackView(PlaybackView.Auto, rate, branchStart: (branch, floor));
+            return;
+        }
         bool fromStart = _rangeAnchor.HasValue || _playbackView == PlaybackView.Edit &&
             (_inspectDecoration ? rate == PlaybackRate.Configured : !_hasFloorSelection);
         TogglePlaybackTransport(rate, fromStart ? 0 : null);

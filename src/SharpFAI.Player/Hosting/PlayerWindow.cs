@@ -13,6 +13,7 @@ using SharpFAI.Player.Desktop;
 using SharpFAI.Player.Engine;
 using SharpFAI.Player.Updates;
 using System.Diagnostics;
+using Thrust.Audio;
 
 namespace SharpFAI.Player;
 
@@ -363,6 +364,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
         ClearModExport();
         _audioCalibration.Dispose();
         _renderer.Dispose();
+        AudioEngine.Shutdown();
         _modUi?.Shutdown();
 
         if (_context != null)

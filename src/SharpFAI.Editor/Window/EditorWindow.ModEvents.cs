@@ -14,13 +14,14 @@ internal sealed unsafe partial class EditorWindow
         var entries = _modUi?.Host.Entries<CustomEventCompiler>(UiHost.Editor) ?? [];
         JObject[] events = _document.ModEvents?.OfType<JObject>()
             .Where(item => item["anchor"]?["floor"]?.Value<int?>() == _floor).ToArray() ?? [];
-        if (entries.Count == 0 && events.Length == 0) return;
+        bool canAdd = !_document.IsBranchDocument && entries.Count > 0;
+        if (!canAdd && events.Length == 0) return;
         if (ImGui.CollapsingHeader(L.IsChinese ? "Mod 事件###mod-events" : "Mod events###mod-events", 0) == 0)
             return;
 
         bool editable = _playbackView == PlaybackView.Edit;
         ImGui.BeginDisabled((byte)(editable ? 0 : 1));
-        if (ImGui.BeginCombo("##mod-event-type", L.IsChinese ? "添加 Mod 事件" : "Add Mod event", 0) != 0)
+        if (canAdd && ImGui.BeginCombo("##mod-event-type", L.IsChinese ? "添加 Mod 事件" : "Add Mod event", 0) != 0)
         {
             foreach (var entry in entries)
             {

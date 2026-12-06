@@ -14,6 +14,7 @@ internal sealed partial class EditorDocument
 
     internal void AddModEvent(string type, CustomEventSchema schema, int floor)
     {
+        if (IsBranchDocument) return;
         if (_level.root["sharpFaiMods"] is { } extension && extension is not JObject) return;
         var root = _level.root["sharpFaiMods"] as JObject ?? new JObject { ["formatVersion"] = 1 };
         if (root["events"] is { } existing && existing is not JArray) return;
@@ -107,7 +108,7 @@ internal sealed partial class EditorDocument
     internal EditorDocument? StageModEdits(ChartEditRequest request, List<ChartEditChange>? changes, out int rejected)
     {
         SyncBranchAuthoring();
-        var staged = EditorDocument.FromRoot(Path, _level.CreateSnapshot(PlaybackPath).root);
+        var staged = EditorDocument.FromRoot(Path, _level.CreateSnapshot(PlaybackPath).root, IsBranchDocument);
         for (int index = 0; index < request.Operations.Count; index++)
         {
             var operation = request.Operations[index];

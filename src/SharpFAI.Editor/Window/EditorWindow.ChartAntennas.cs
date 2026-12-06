@@ -9,6 +9,7 @@ using SharpFAI.Editor.Timing;
 using SharpFAI.ModApi;
 using SharpFAI.Player;
 using SharpFAI.Player.Engine;
+using SharpFAI.Util;
 
 namespace SharpFAI.Editor;
 
@@ -29,7 +30,7 @@ internal sealed unsafe partial class EditorWindow
         string language = L.Language.Name;
         if (_antennaCatalog is not null && _antennaCatalogLanguage == language) return _antennaCatalog;
         _antennaCatalogLanguage = language;
-        var events = LevelRenderer.EditorTimingActionTypes.Where(EditorDocument.IsAntennaTimingAction).Order(StringComparer.Ordinal)
+        var events = FloorTimingEvents.Names.Order(StringComparer.Ordinal)
             .Select(static type => new ChartAntennaType(type, EditorCatalog.Name(type)));
         var decorations = EditorCatalog.DecorationTypes.Select(static type => new ChartAntennaType(type, DecorationTypeName(type)));
         return _antennaCatalog = new(Array.AsReadOnly(events.ToArray()), Array.AsReadOnly(decorations.ToArray()));

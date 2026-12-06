@@ -30,7 +30,13 @@ public sealed record BranchCompositionSource(
     bool AnchorValid,
     JObject Source,
     BranchMergeSettings Merge,
-    int HitsoundVolume = 100);
+    int HitsoundVolume = 100,
+    double PositionX = 0,
+    double PositionY = 0,
+    double Scale = 100,
+    double Opacity = 100,
+    double Rotation = 0,
+    string? RelativeTo = null);
 
 public sealed record BranchCompositionOptions(
     BranchTimeMode TimeMode = BranchTimeMode.ByTime,
@@ -38,7 +44,8 @@ public sealed record BranchCompositionOptions(
     bool HidePlayableTrack = true,
     bool FadeOnPass = false,
     bool CameraFollow = false,
-    int EarliestStartFloor = 1);
+    int EarliestStartFloor = 1,
+    bool AnimateBranchPlanets = false);
 
 public sealed record CompositionStatistics(
     int MainFloorCountBefore,
@@ -62,9 +69,19 @@ public sealed record CompositionDiagnostic(
     int? MainFloor = null,
     int? SourceFloor = null);
 
+public readonly record struct BranchPlacement(int EntryFloor, double AnchorX, double AnchorY)
+{
+    public string? PlanetTag { get; init; }
+    public int FirstHitFloor { get; init; } = EntryFloor;
+}
+
 public sealed record BranchCompositionResult(
     JObject Chart,
     int[] MainFloorMap,
     IReadOnlyDictionary<double, int> TimeAnchors,
     CompositionStatistics Statistics,
-    IReadOnlyList<CompositionDiagnostic> Diagnostics);
+    IReadOnlyList<CompositionDiagnostic> Diagnostics)
+{
+    public IReadOnlyDictionary<string, BranchPlacement> BranchPlacements { get; init; } =
+        new Dictionary<string, BranchPlacement>();
+}

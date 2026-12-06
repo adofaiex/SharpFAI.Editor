@@ -16,11 +16,14 @@ namespace SharpFAI.Editor;
 internal sealed unsafe partial class EditorWindow
 {
     private enum CanvasPane { Main, Branch }
+    private enum TrackEditCommand { Undo, Redo, Copy, Cut, Paste, Delete }
 
     private CanvasPane _activeCanvasPane;
+    private bool _branchCanvasFocused;
     private LevelRenderer? _branchPlayback;
     private int _branchLoadedVersion = -1;
     private double _branchLoadedPlaybackRate;
+    private bool _branchLoadedSkipAudio;
     private int _branchFloor;
     private int? _branchRangeAnchor;
     private bool _branchHasFloorSelection = true;
@@ -34,6 +37,8 @@ internal sealed unsafe partial class EditorWindow
     private int _branchWidth;
     private int _branchHeight;
     private int _branchSelectedFloor = -1;
+    private bool _holdBranchEditView;
+    private int? _branchExitFocusFloor;
     private double _branchLocalTime;
     private double[]? _branchLoadedMainEntries;
     private int _branchLoadedAnchor = -1;
@@ -54,7 +59,9 @@ internal sealed unsafe partial class EditorWindow
             return;
         ImGui.SetNextWindowSize(WidgetDraw.V2(720 * _uiScale, 560 * _uiScale),
             (int)ImGuiCond.ImGuiCond_FirstUseEver);
-        if (ImGui.Begin(BranchCanvasWindow, ref _showBranchCanvas) != 0)
+        bool visible = ImGui.Begin(BranchCanvasWindow, ref _showBranchCanvas) != 0;
+        _branchCanvasFocused = ImGui.IsWindowFocused((int)ImGuiFocusedFlags.ImGuiFocusedFlags_RootAndChildWindows) != 0;
+        if (visible)
         {
             if (ImGui.IsWindowHovered(0) != 0 && ImGui.IsMouseClicked(0, 0) != 0)
                 _activeCanvasPane = CanvasPane.Branch;
@@ -168,9 +175,12 @@ internal sealed unsafe partial class EditorWindow
         renderer.Tick(now);
 
         if ((_branchLoadedVersion != _branchEditor.ChangeVersion || _branchLoadedPlaybackRate != playbackRate ||
+            _branchLoadedSkipAudio != renderer.SkipAudio ||
             !ReferenceEquals(_branchLoadedMainEntries, mainEntries) || _branchLoadedAnchor != anchor) &&
             !renderer.IsLoading)
         {
+            if (_branchLoadedVersion != _branchEditor.ChangeVersion)
+                _branchExitFocusFloor = null;
             Level snapshot = _branchEditor.SnapshotForPlayback();
             ApplySharedBranchViewSettings(snapshot, playbackRate);
             if (anchor >= 0 && !renderer.SkipAudio)
@@ -183,6 +193,7 @@ internal sealed unsafe partial class EditorWindow
                 keepEditorScene: renderer.Level is not null);
             _branchLoadedVersion = _branchEditor.ChangeVersion;
             _branchLoadedPlaybackRate = playbackRate;
+            _branchLoadedSkipAudio = renderer.SkipAudio;
             _branchLoadedMainEntries = mainEntries;
             _branchLoadedAnchor = anchor;
             _branchSelectedFloor = -1;
@@ -192,13 +203,18 @@ internal sealed unsafe partial class EditorWindow
             return;
 
         _branchFloor = Math.Clamp(_branchFloor, 0, _branchEditor.LastFloor);
-        bool editingBranch = _playbackView == PlaybackView.Edit && _activeCanvasPane == CanvasPane.Branch;
+        bool editingBranch = _playbackView == PlaybackView.Edit && (_activeCanvasPane == CanvasPane.Branch || _holdBranchEditView);
         if (editingBranch)
         {
             ResetBranchClock();
             if (renderer.IsPlaying) renderer.Pause();
             renderer.SetRuntimeTrackMode(false);
+            bool refreshSelection = _branchSelectedFloor != _branchFloor;
             SelectBranchFloorRenderer(_branchFloor);
+            // A return from slowed playback can reload the renderer at normal speed.
+            // Keep the focus until the editor moves to another tile, so the reload cannot undo it.
+            if (refreshSelection && _branchExitFocusFloor is int reachedFloor)
+                CenterEditCamera(renderer, renderer.DecorationFloor(reachedFloor, false).Center);
             _branchLocalTime = renderer.PlayTime - BranchTimelineOrigin(renderer);
             return;
         }
@@ -206,18 +222,22 @@ internal sealed unsafe partial class EditorWindow
         if (_playback is not { } main || anchor < 0)
             return;
         double local = BranchPlaybackTiming.LocalTime(main.PlayTime, mainEntries![anchor]);
+        bool discontinuity = _branchFollowSeekRevision != main.PlaybackSeekRevision;
+        bool crossedEntry = !discontinuity && _branchLocalTime < 0 && local >= 0;
         _branchLocalTime = local;
         if (local < 0)
         {
             ResetBranchClock();
+            _branchFollowSeekRevision = main.PlaybackSeekRevision;
+            _branchWasFollowingPlayback = main.IsPlaying;
             if (renderer.IsPlaying) renderer.Pause();
             renderer.SetRuntimeTrackMode(_playbackView != PlaybackView.Edit);
             SelectBranchFloorRenderer(0);
             return;
         }
         _branchSelectedFloor = -1;
-        double target = BranchPlaybackTiming.RendererTime(BranchTimelineOrigin(renderer), local);
-        bool discontinuity = _branchFollowSeekRevision != main.PlaybackSeekRevision;
+        double origin = BranchTimelineOrigin(renderer);
+        double target = BranchPlaybackTiming.RendererTime(origin, local);
         _branchFollowSeekRevision = main.PlaybackSeekRevision;
         bool mainEnded = !main.IsPlaying && main.Duration > 0 && main.PlayTime >= main.Duration - 1e-6;
         if (discontinuity || !mainEnded)
@@ -230,7 +250,7 @@ internal sealed unsafe partial class EditorWindow
         if (playingTail)
             target += (now - _branchTailStart) * playbackRate;
         renderer.FollowPreviewClock(target, main.IsPlaying || playingTail, discontinuity,
-            runtimeTrack: _playbackView != PlaybackView.Edit);
+            runtimeTrack: _playbackView != PlaybackView.Edit, audioStartTime: crossedEntry ? origin : null);
     }
 
     private void ResetBranchClock()
@@ -240,16 +260,33 @@ internal sealed unsafe partial class EditorWindow
         _branchTailStart = double.NaN;
     }
 
+    private void KeepBranchViewOnReturnToEdit(bool selectPlaybackFloor)
+    {
+        if (_branchFollowSeekRevision < 0 || _branchLocalTime < 0 || _branchEditor is not { } editor ||
+            _branchPlayback is not { IsLoading: false, Level: not null, LoadError: null } renderer)
+            return;
+
+        int floor = Math.Clamp(renderer.CurrentIndex, 0, editor.LastFloor);
+        _holdBranchEditView = true;
+        _branchExitFocusFloor = floor;
+        _branchSelectedFloor = -1;
+        if (selectPlaybackFloor)
+        {
+            _branchFloor = floor;
+            _branchHasFloorSelection = true;
+            _branchRangeAnchor = null;
+        }
+    }
+
     private void ApplySharedBranchViewSettings(Level snapshot, double playbackRate)
     {
         if (snapshot.root["settings"] is not JObject settings)
             snapshot.root["settings"] = settings = new JObject();
-        BranchPlaybackTiming.NormalizePreviewOrigin(settings);
-        settings.Remove("songFilename");
+        BranchPlaybackTiming.ConfigurePreviewSettings(settings);
         settings["pitch"] = playbackRate * 100;
         foreach (string key in new[]
                  {
-                     "hitsound", "hitsoundVolume", "relativeTo", "position", "rotation", "zoom",
+                     "relativeTo", "position", "rotation", "zoom",
                      "legacyCamRelativeTo", "pulseOnFloor", "planetEase", "planetEaseParts",
                      "planetEasePartBehavior", "tileShape", "floorIconOutlines", "stickToFloors",
                  })
@@ -416,14 +453,8 @@ internal sealed unsafe partial class EditorWindow
         }
     }
 
-    private void DrawBranchImage(ImVec2 size)
-    {
-        if (_branchFrameAvailable)
-            ImGui.Image(new ImTextureRef { _TexID = (uint)_branchTexture }, size,
-                WidgetDraw.V2(0, 1), WidgetDraw.V2(1, 0));
-        else
-            ImGui.Dummy(size);
-    }
+    private void DrawBranchImage(ImVec2 size) =>
+        DrawInteractiveCanvasImage("##branch-image", size, _branchFrameAvailable ? _branchTexture : 0);
 
     private void RenderBranchFrame(LevelRenderer renderer, ImVec2 size)
     {
@@ -497,6 +528,8 @@ internal sealed unsafe partial class EditorWindow
     {
         _branchPlayback?.Dispose();
         _branchPlayback = null;
+        _holdBranchEditView = false;
+        _branchExitFocusFloor = null;
         _branchLoadedVersion = -1;
         _branchLoadedMainEntries = null;
         _branchFrameAvailable = false;
@@ -512,9 +545,78 @@ internal sealed unsafe partial class EditorWindow
     private static double BranchTimelineOrigin(LevelRenderer renderer) =>
         renderer.EditorTiming is { EntryTimes.Length: > 0 } timing ? timing.EntryTimes[0] : 0;
 
+    private bool TrySeekBranchPlaybackStart(LevelRenderer main, EditorDocument branch, int floor)
+    {
+        if (_branchEditor != branch || ActiveBranch is not { AnchorValid: true } track ||
+            main.EditorTiming?.EntryTimes is not { } mainEntries || (uint)track.AnchorFloor >= (uint)mainEntries.Length)
+            return false;
+
+        var snapshot = branch.SnapshotForPlayback();
+        ApplySharedBranchViewSettings(snapshot, main.PlaybackRate);
+        double[] entries = FloorTimingCalculator.Calculate(snapshot).Select(item => item.EntryTime).ToArray();
+        if ((uint)floor >= (uint)entries.Length)
+            return false;
+
+        var (start, end) = BranchPlaybackTiming.SelectionWindow(mainEntries[track.AnchorFloor], entries, floor);
+        if (!double.IsFinite(start) || !double.IsFinite(end))
+            return false;
+        main.Pause();
+        main.SetManualPlay(false);
+        main.SelectFloor(-1);
+        main.SetEditorPlaybackEnd(end);
+        main.Seek(start);
+        return true;
+    }
+
+    private EditorDocument? BranchEditTarget => _activeCanvasPane == CanvasPane.Branch ? _branchEditor : null;
+
+    private void ExecuteTrackEdit(TrackEditCommand command)
+    {
+        if (BranchEditTarget is not { } branch)
+        {
+            switch (command)
+            {
+                case TrackEditCommand.Undo: CancelPropertyEdits(); Undo(); break;
+                case TrackEditCommand.Redo: CancelPropertyEdits(); Redo(); break;
+                case TrackEditCommand.Copy: CopySelection(false, false, false); break;
+                case TrackEditCommand.Cut: CopySelection(false, false, true); break;
+                case TrackEditCommand.Paste: PasteSelection(false, true); break;
+                case TrackEditCommand.Delete: DeleteSelection(backwards: false); break;
+            }
+            return;
+        }
+
+        if (command is TrackEditCommand.Undo or TrackEditCommand.Redo)
+        {
+            CancelPropertyEdits();
+            if (command == TrackEditCommand.Undo) branch.Undo(); else branch.Redo();
+            ClampBranchSelection();
+            return;
+        }
+        if (!_branchHasFloorSelection) return;
+
+        var (first, last) = BranchFloorRange;
+        switch (command)
+        {
+            case TrackEditCommand.Copy or TrackEditCommand.Cut:
+                _decorationClipboard = null;
+                _tileClipboard = branch.CopyTiles(first, last);
+                if (command == TrackEditCommand.Cut) DeleteBranchRange(first, last);
+                break;
+            case TrackEditCommand.Paste:
+                if (_tileClipboard is { } clipboard &&
+                    branch.PasteTiles(_branchFloor, _branchFloor, clipboard, includeDecorations: true, _catalog) is int destination)
+                    SelectBranchFloor(destination, false);
+                break;
+            case TrackEditCommand.Delete:
+                DeleteBranchRange(first, last);
+                break;
+        }
+    }
+
     private bool TryHandleBranchEditingShortcuts()
     {
-        if (_activeCanvasPane != CanvasPane.Branch || _branchEditor is not { } editor)
+        if (BranchEditTarget is not { } editor)
             return false;
         ImGuiIO* io = ImGui.GetIO();
         bool ctrl = io->KeyCtrl != 0 || io->KeySuper != 0;
@@ -531,14 +633,12 @@ internal sealed unsafe partial class EditorWindow
         {
             if (Pressed(ImGuiKey.ImGuiKey_Z))
             {
-                if (shift) editor.Redo(); else editor.Undo();
-                ClampBranchSelection();
+                ExecuteTrackEdit(shift ? TrackEditCommand.Redo : TrackEditCommand.Undo);
                 return true;
             }
             if (Pressed(ImGuiKey.ImGuiKey_Y))
             {
-                editor.Redo();
-                ClampBranchSelection();
+                ExecuteTrackEdit(TrackEditCommand.Redo);
                 return true;
             }
             if (Pressed(ImGuiKey.ImGuiKey_L))
@@ -548,31 +648,22 @@ internal sealed unsafe partial class EditorWindow
             }
             if (Pressed(ImGuiKey.ImGuiKey_Delete) || Pressed(ImGuiKey.ImGuiKey_Backspace))
             {
-                var range = BranchFloorRange;
-                DeleteBranchRange(range.First, range.Last);
+                ExecuteTrackEdit(TrackEditCommand.Delete);
                 return true;
             }
             if (Pressed(ImGuiKey.ImGuiKey_C))
             {
-                var range = BranchFloorRange;
-                _tileClipboard = editor.CopyTiles(range.First, range.Last);
+                ExecuteTrackEdit(TrackEditCommand.Copy);
                 return true;
             }
             if (Pressed(ImGuiKey.ImGuiKey_X))
             {
-                var range = BranchFloorRange;
-                _tileClipboard = editor.CopyTiles(range.First, range.Last);
-                DeleteBranchRange(range.First, range.Last);
+                ExecuteTrackEdit(TrackEditCommand.Cut);
                 return true;
             }
-            if (Pressed(ImGuiKey.ImGuiKey_V) && _tileClipboard is { } clipboard)
+            if (Pressed(ImGuiKey.ImGuiKey_V))
             {
-                int? floor = editor.PasteTiles(_branchFloor, _branchFloor, clipboard, includeDecorations: true, _catalog);
-                if (floor is int destination)
-                {
-                    _branchRangeAnchor = null;
-                    _branchFloor = destination;
-                }
+                ExecuteTrackEdit(TrackEditCommand.Paste);
                 return true;
             }
             return false;
@@ -589,8 +680,7 @@ internal sealed unsafe partial class EditorWindow
         if (Pressed(ImGuiKey.ImGuiKey_End)) { MoveBranchFloorSelection(editor.LastFloor, shift); return true; }
         if (Pressed(ImGuiKey.ImGuiKey_Delete) || Pressed(ImGuiKey.ImGuiKey_Backspace))
         {
-            var range = BranchFloorRange;
-            DeleteBranchRange(range.First, range.Last);
+            ExecuteTrackEdit(TrackEditCommand.Delete);
             return true;
         }
         if (!_branchHasFloorSelection)
@@ -647,6 +737,7 @@ internal sealed unsafe partial class EditorWindow
         _branchHasFloorSelection = true;
         _branchRangeAnchor = anchor == _branchFloor ? null : anchor;
         _activeCanvasPane = CanvasPane.Branch;
+        _branchExitFocusFloor = null;
         _branchSelectedFloor = -1;
     }
 

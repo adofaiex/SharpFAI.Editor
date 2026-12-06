@@ -842,6 +842,7 @@ public sealed unsafe partial class LevelRenderer
 
     private void ClearScene()
     {
+        _previewFollowPlanets = default;
         CancelEditorRevision();
         ClearFloorChunks();
         ClearEditorInsertedTrack();
@@ -917,6 +918,7 @@ public sealed unsafe partial class LevelRenderer
         _cameraEventZoomApplied = false;
         _currentIndex = 0;
         _playTime = 0.0;
+        _editorPlaybackEnd = 0.0;
         _duration = 0.0;
         _levelDuration = 0.0;
         _offsetSeconds = 0.0;

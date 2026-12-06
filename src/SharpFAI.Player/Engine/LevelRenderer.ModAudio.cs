@@ -22,7 +22,7 @@ public sealed partial class LevelRenderer
     }
 
     // Null leaves output to the native tracks; otherwise the result says whether the chart can advance.
-    private bool? SyncModAudio()
+    private bool? SyncModAudio(double audioStartTime)
     {
         var mods = Mods;
         var effects = mods?.Entries<RealtimeAudioHook>(ModTarget) ?? [];
@@ -42,7 +42,7 @@ public sealed partial class LevelRenderer
         try
         {
             _modAudio ??= new(effects, new(_audioMusic, _audioHitsound, _pitch, 1,
-                AudioClockShift, HitsoundClockShift / _pitch, metronome), _playTime / _pitch, gains);
+                AudioClockShift, HitsoundClockShift / _pitch, metronome), audioStartTime / _pitch, gains);
             if (_modAudio.Failed)
                 throw new InvalidOperationException("The realtime audio worker stopped.");
             _modAudio.SetGains(gains);

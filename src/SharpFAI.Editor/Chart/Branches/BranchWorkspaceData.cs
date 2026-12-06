@@ -48,28 +48,34 @@ internal sealed class BranchWorkspaceData
         return new(CopyMainSource(main), branches, diagnostics);
     }
 
-    public JObject BuildCompositionRoot()
+    public JObject BuildCompositionRoot(IReadOnlyList<BranchTrack> branches)
     {
-        BranchMergeSettings settings = Branches.FirstOrDefault()?.Merge ?? new();
+        JObject chart = Compose(branches).Chart;
+        chart[RootKey] = CreateJson(branches);
+        return chart;
+    }
+
+    public BranchCompositionResult Compose(IReadOnlyList<BranchTrack> branches)
+    {
+        BranchMergeSettings settings = branches.FirstOrDefault()?.Merge ?? new();
         BranchCompositionOptions options = new(
             settings.TimeMode,
             settings.KeepBpm,
             settings.HidePlayableTrack,
-            settings.FadeOnPass,
-            settings.CameraFollow,
-            Math.Max(1, Branches.Count == 0 ? 1 : Branches.Min(branch => branch.AnchorFloor)));
-        BranchCompositionResult result = ChartComposer.Compose(MainSource,
-            Branches.Select(branch => branch.ToCompositionSource()).ToArray(), options);
-        result.Chart[RootKey] = CreateJson();
-        return result.Chart;
+            FadeOnPass: true,
+            CameraFollow: true,
+            EarliestStartFloor: Math.Max(1, branches.Count == 0 ? 1 : branches.Min(branch => branch.AnchorFloor)),
+            AnimateBranchPlanets: true);
+        return ChartComposer.Compose(MainSource,
+            branches.Select(branch => branch.ToCompositionSource()).ToArray(), options);
     }
 
-    public JObject CreateJson() => new()
+    public JObject CreateJson(IReadOnlyList<BranchTrack>? branches = null) => new()
     {
         ["formatVersion"] = 1,
         ["kind"] = Kind,
         ["main"] = MainSource.DeepClone(),
-        ["branches"] = new JArray(Branches.Select(branch => branch.ToJson())),
+        ["branches"] = new JArray((branches ?? Branches).Select(branch => branch.ToJson())),
     };
 
     public void UpdateMainSource(JObject root) => MainSource = CopyMainSource(root);

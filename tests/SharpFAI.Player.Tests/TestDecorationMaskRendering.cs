@@ -72,10 +72,11 @@ public sealed class TestDecorationMaskRendering
         }
     }
 
-    [TestCase(false)]
-    [TestCase(true)]
+    [TestCase(false, 1f)]
+    [TestCase(false, .35f)]
+    [TestCase(true, 1f)]
     [Explicit("Requires desktop OpenGL.")]
-    public void PlanetObjectTrailMatchesGameplayTrailForTheSamePath(bool timedEmission)
+    public void PlanetObjectTrailMatchesGameplayTrailForTheSamePath(bool timedEmission, float planetScale)
     {
         bool checkMainThread = GLFWProvider.CheckForMainThread;
         GLFWProvider.CheckForMainThread = false;
@@ -100,7 +101,7 @@ public sealed class TestDecorationMaskRendering
                 var source = new AddObjectDecoration { ObjectType = "Planet", PlanetColorType = preset };
                 var art = ObjectDecorationArt.Resolve(source, timeline.Images);
                 var pose = new ImageDecorationTimeline.Pose(art.Key, Vector2.Zero,
-                    Vector2.Zero, Vector2.One, Vector2.One, Vector2.Zero, Vector2.Zero, art.Tint,
+                    Vector2.Zero, new Vector2(planetScale), Vector2.One, Vector2.Zero, Vector2.Zero, art.Tint,
                     0, 1, -1, true, true, "RedPlanet");
                 timeline.Items.Add(new(source, pose, Vector2.One, 0));
                 var trail = new PlanetTrail { UseTimedEmission = timedEmission };

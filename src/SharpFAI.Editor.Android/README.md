@@ -24,7 +24,7 @@ Android 会优先创建 OpenGL ES 3.1 上下文，失败时回退到 OpenGL ES 3
 dotnet build .\src\SharpFAI.Editor.Android\SharpFAI.Editor.Android.csproj -c Debug
 ```
 
-Debug APK 输出位置：
+Debug APK 默认也内嵌程序集，可直接用 `adb install -r` 安装。之前用快速部署运行过旧版的设备，若仍加载旧程序集，请覆盖安装全量 Release APK；不用清除应用数据。Debug APK 输出位置：
 
 ```text
 src\SharpFAI.Editor.Android\bin\Debug\net11.0-android\android-arm64\com.sharpfai.editor-Signed.apk
@@ -87,6 +87,8 @@ Windows 编辑器的源码会编译进 Android 应用。Android 只替换窗口�
 ImGui 的窗口位置、停靠节点、面板显隐和布局大小保存在 `editor-imgui.ini`。应用暂停或关闭时会写入，重新启动时由现有 Windows 布局代码读取。设置页的“界面 → 界面缩放”可以单独调整 UI 比例。
 
 双指向外张开会放大的谱面画布，时间轴和性能波形会缩短可见时间范围以放大细节。双指收拢会缩小画布并扩大时间范围。
+
+进入手打模式后，点按谱面画布或按实体键可打击；「键盘」按钮可打开软键盘。画布内的多个触点独立判定，手打时不会把它们当作双指缩放。
 
 ## 已知构建警告
 

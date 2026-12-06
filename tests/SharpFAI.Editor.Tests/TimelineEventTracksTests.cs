@@ -3,11 +3,31 @@ using NUnit.Framework;
 using SharpFAI.Editor.Chart;
 using SharpFAI.Editor.Widgets;
 using SharpFAI.Player.Engine;
+using SharpFAI.Util;
 
 namespace SharpFAI.Editor.Tests;
 
 public sealed class TimelineEventTracksTests
 {
+    [Test]
+    public void TimingLaneUsesTheSharedFloorTimingEventTypes()
+    {
+        var chart = new EditorDocument();
+        string[] effects = ["ScaleRadius", "Bookmark", "AutoPlayTiles"];
+        string[] types = [.. FloorTimingEvents.Names, .. effects];
+        for (int i = 0; i < types.Length; i++)
+            Assert.That(chart.Add(new JObject { ["floor"] = i, ["eventType"] = types[i] }, decoration: false), Is.True);
+        var timing = new LevelRenderer.PlaybackTimeline
+        {
+            EntryTimes = Enumerable.Range(0, types.Length).Select(i => (double)i).ToArray(),
+            FloorBpms = Enumerable.Repeat(120d, types.Length).ToArray(),
+        };
+
+        var tracks = TimelineEventTracks.Build(chart, timing, true, true, types.Length);
+        Assert.That(tracks[0].Events.Select(item => item.Type), Is.EqualTo(FloorTimingEvents.Names));
+        Assert.That(tracks[3].Events.Select(item => item.Type), Is.EqualTo(effects));
+    }
+
     [Test]
     public void TracksFilterIndependentlyAndUseTheAuthoredTriggerTime()
     {

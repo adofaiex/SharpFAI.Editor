@@ -2,6 +2,7 @@ using NUnit.Framework;
 using Newtonsoft.Json.Linq;
 using SharpFAI.Editor;
 using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Chart.Branches;
 using SharpFAI.Editor.Inspector;
 using SharpFAI.Editor.Overlays;
 using SharpFAI.Editor.Storage;
@@ -162,6 +163,46 @@ public sealed class EditorChartFilesTests
         Assert.That(File.ReadAllText(source), Is.EqualTo(original));
         Assert.That(chart.Path, Is.EqualTo(source));
         Assert.That(chart.Modified, Is.True);
+    }
+
+    [Test]
+    public void BranchOnlyEditsRefreshAutomaticBackupsWithoutCommittingTheDraft()
+    {
+        string source = Path.Combine(_directory.FullName, "working.adofai");
+        var root = BranchCompositionTests.MainChart();
+        var main = EditorDocument.FromRoot(source, root);
+        var track = BranchTrack.Create("draft", "Branch", 1, root);
+        main.AddBranch(track);
+        main.Save(source);
+        string original = File.ReadAllText(source);
+        int mainVersion = main.ChangeVersion;
+
+        var branch = EditorDocument.CreateBranchDocument(source, track.Source);
+        var active = new EditorDocument.BranchDraft(track.Id, branch);
+        var clock = new TestClock();
+        var backup = new EditorAutoBackup(_directory.FullName, clock);
+        backup.Update(main);
+
+        branch.InsertTiles(0, [0]);
+        clock.Seconds = 60;
+        backup.Update(main, active);
+        backup.CompleteWrite(wait: true);
+        string copy = Path.Combine(_directory.FullName, EditorAutoBackup.FileName);
+        Assert.That(new EditorDocument(copy).FindBranch(track.Id)!.FloorCount, Is.EqualTo(2));
+
+        branch.InsertTiles(1, [90]);
+        clock.Seconds = 120;
+        backup.Update(main, active);
+        backup.CompleteWrite(wait: true);
+        Assert.Multiple(() =>
+        {
+            Assert.That(new EditorDocument(copy).FindBranch(track.Id)!.FloorCount, Is.EqualTo(3));
+            Assert.That(main.FindBranch(track.Id)!.FloorCount, Is.EqualTo(1));
+            Assert.That(main.ChangeVersion, Is.EqualTo(mainVersion));
+            Assert.That(main.Modified, Is.False);
+            Assert.That(branch.Modified, Is.True);
+            Assert.That(File.ReadAllText(source), Is.EqualTo(original));
+        });
     }
 
     [Test]

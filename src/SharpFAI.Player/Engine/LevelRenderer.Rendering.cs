@@ -202,6 +202,10 @@ public sealed unsafe partial class LevelRenderer
 
     private SceneRenderView? _sceneRenderView;
     private bool _lastFrameRenderedScene;
+    internal (Vector2 Position, float Zoom, float Rotation) RenderedCamera { get; private set; }
+    internal float PreviewZoomMultiplier { get; set; } = 1f;
+    internal string? PreviewPlanetFollowTag { get; set; }
+    private (ImageDecorationTimeline? Timeline, string? Tag, ImageDecorationTimeline.Item[] Items) _previewFollowPlanets;
     internal Vector2 ScenePlaybackTarget => _planetCenter;
 
     internal void RenderEditorScene(Vector4 background, SceneRenderView view)
@@ -227,16 +231,24 @@ public sealed unsafe partial class LevelRenderer
 
         float neutralZoom = _camera.Zoom;
         Vector2 neutralPosition = _camera.Position;
+        bool followingPreview = TryGetPreviewPlanetCenter(out Vector2 followCenter);
+        if (followingPreview)
+        {
+            _camera.Position = followCenter;
+            _camera.MarkDirty();
+        }
         bool shake = _visualSettings.CameraShake && !_cameraFree && _cameraShake != Vector2.Zero;
         if (shake)
         {
             _camera.Position += _cameraShake;
             _camera.MarkDirty();
         }
-        float pulseScale = CameraPulseScale();
-        if (pulseScale != 1f)
+        float renderZoom = neutralZoom * CameraPulseScale();
+        if (PreviewZoomMultiplier != 1f)
+            renderZoom = Math.Clamp(renderZoom * PreviewZoomMultiplier, _camera.MinZoom, _camera.MaxZoom);
+        if (renderZoom != neutralZoom)
         {
-            _camera.Zoom = neutralZoom * pulseScale;
+            _camera.Zoom = renderZoom;
             _camera.MarkDirty();
         }
 
@@ -291,6 +303,7 @@ public sealed unsafe partial class LevelRenderer
             }
             else
                 _heldCameraFrame?.Reset();
+            RenderedCamera = (_camera.Position, _camera.Zoom, _camera.Rotation);
             // A restored camera frame must retain the outlines captured with that frame.
             _presentedFloorOutlines.Clear();
             if (EditorDecorationOutlineFilter is { } filter)
@@ -386,12 +399,12 @@ public sealed unsafe partial class LevelRenderer
             _decorationOutlineCapture?.End();
             _decorationFramePrepared = false;
             ReleaseModFrame();
-            if (shake)
+            if (shake || followingPreview)
             {
                 _camera.Position = neutralPosition;
                 _camera.MarkDirty();
             }
-            if (pulseScale != 1f)
+            if (renderZoom != neutralZoom)
             {
                 _camera.Zoom = neutralZoom;
                 _camera.MarkDirty();
@@ -400,6 +413,35 @@ public sealed unsafe partial class LevelRenderer
     }
 
     private Filters.FallingPetalsFilter? _fallingPetals;
+
+    private bool TryGetPreviewPlanetCenter(out Vector2 center)
+    {
+        center = default;
+        if (PreviewPlanetFollowTag is not { } tag || _imageDecorations is not { } timeline)
+        {
+            _previewFollowPlanets = default;
+            return false;
+        }
+        if (!ReferenceEquals(_previewFollowPlanets.Timeline, timeline) || _previewFollowPlanets.Tag != tag)
+            _previewFollowPlanets = (timeline, tag, timeline.Items.Where(item =>
+                item.Kind == DecorationKinds.Planet && item.Tags.Contains(tag, StringComparer.Ordinal)).ToArray());
+
+        int count = 0;
+        foreach (var item in _previewFollowPlanets.Items)
+        {
+            var pose = item.At(_playTime);
+            if (!pose.Visible || pose.Opacity <= 0 || ImageDecorationRenderer.IsScreenRelative(pose))
+                continue;
+            Matrix4 model = ImageDecorationRenderer.ModelFor(Vector2.One, item, pose, _camera, TileSpacing,
+                AuthoredZoom(_camera.ViewportHeight, _settings.CameraZoom ?? 100f), DecorationFloor, DecorationPlanet);
+            center += model.Row3.Xy;
+            count++;
+        }
+        if (count == 0)
+            return false;
+        center /= count;
+        return true;
+    }
 
     private void UpdateFilterClock()
     {
@@ -725,7 +767,7 @@ public sealed unsafe partial class LevelRenderer
         return (new Vector2(position.X, position.Y) + transform.Offset, transform.Scale, transform.Rotation);
     }
 
-    private Vector2 DecorationPlanet(string planet)
+    internal Vector2 DecorationPlanet(string planet)
     {
         if ((uint)_currentIndex >= (uint)_planetTrack.Length)
             return Vector2.Zero;

@@ -1,4 +1,3 @@
-using System.Collections.Frozen;
 using Newtonsoft.Json.Linq;
 using OpenTK.Mathematics;
 using SharpFAI.Framework;
@@ -94,20 +93,16 @@ public sealed unsafe partial class LevelRenderer
         _ => EditorLayers.None,
     };
 
-    internal static readonly FrozenSet<string> EditorTimingActionTypes = new[]
-    {
-        "SetSpeed", "Twirl", "Hold", "Pause", "MultiPlanet", "ScaleRadius", "PlanetRadius",
-        "FreeRoam", "FreeRoamTwirl", "FreeRoamRemove",
-    }.ToFrozenSet(StringComparer.Ordinal);
-
     private static EditorLayers EditorActionLayers(JToken? token)
     {
         if (TwirlEventToken.TryGetFloor(token, out _)) return EditorLayers.Timing | EditorLayers.Track;
         if (token is not JObject action) return EditorLayers.None;
         string? type = (string?)action["eventType"];
-        if (type is not null && EditorTimingActionTypes.Contains(type)) return EditorLayers.Timing | EditorLayers.Track;
+        if (type is not null && FloorTimingEvents.Contains(type)) return EditorLayers.Timing | EditorLayers.Track;
         return type switch
         {
+            // Preserve the wider refresh for these geometry and free-roam helpers.
+            "ScaleRadius" or "PlanetRadius" or "FreeRoamTwirl" or "FreeRoamRemove" => EditorLayers.Timing | EditorLayers.Track,
             "PositionTrack" => EditorLayers.Track | EditorLayers.Decoration,
             "ColorTrack" or "ChangeTrack" or "AnimateTrack" or "MoveTrack" or "RecolorTrack" or
             "TileDimensions" or "Hide" or "SetFloorIcon" => EditorLayers.Track,

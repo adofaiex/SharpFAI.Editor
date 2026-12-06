@@ -407,6 +407,28 @@ public class TestManualPlay
 public class TestPlayInput
 {
     [Test]
+    public void AndroidTouchPointersKeepIndependentHoldsAlongsideKeyboardKeys()
+    {
+        PlayInput input = new() { Enabled = true };
+        Assert.That(input.PushExternalTouch(0, true, 1), Is.True);
+        Assert.That(input.PushExternalTouch(1, true, 2), Is.True);
+        Assert.That(input.PushExternalKey(1, true, 3), Is.True);
+        input.PushExternalTouch(1, false, 4);
+        Assert.That(input.PushExternalTouch(0, true, 5), Is.False, "Lifting the second finger must not lift the first");
+        Assert.That(input.PushExternalKey(1, true, 6), Is.False, "Touch releases must not affect the keyboard");
+        input.PushExternalTouch(0, false, 7);
+        input.PushExternalKey(1, false, 8);
+        Assert.That(input.PushExternalTouch(0, true, 9), Is.True);
+
+        var events = input.Pending.ToArray();
+        Assert.That(events.Select(item => item.Time), Is.EqualTo(new double[] { 1, 2, 3, 4, 7, 8, 9 }));
+        Assert.That(events.Take(3).Select(item => item.Code).Distinct().Count(), Is.EqualTo(3));
+        Assert.That(events[3].Code, Is.EqualTo(events[1].Code));
+        Assert.That(events[4].Code, Is.EqualTo(events[0].Code));
+        Assert.That(events[5].Code, Is.EqualTo(events[2].Code));
+    }
+
+    [Test]
     public void OpenTkKeysFilterEscAndRepeatAndRetainTimestampedReleases()
     {
         PlayInput input = new() { Enabled = true };
@@ -416,10 +438,12 @@ public class TestPlayInput
         Assert.That(input.Push(Keys.A, false, 4), Is.False);
         Assert.That(input.Push(Keys.A, true, 5), Is.True);
         Assert.That(input.Push(MouseButton.Left, true, 6), Is.True);
+        Assert.That(input.PushExternalKey(77, true, 7), Is.True);
+        Assert.That(input.PushExternalKey(77, false, 8), Is.False);
 
         var events = input.Pending.ToArray();
-        Assert.That(events.Select(item => item.Time), Is.EqualTo(new double[] { 2, 4, 5, 6 }));
-        Assert.That(events.Select(item => item.Pressed), Is.EqualTo(new[] { true, false, true, true }));
+        Assert.That(events.Select(item => item.Time), Is.EqualTo(new double[] { 2, 4, 5, 6, 7, 8 }));
+        Assert.That(events.Select(item => item.Pressed), Is.EqualTo(new[] { true, false, true, true, true, false }));
         Assert.That(events[0].Code, Is.EqualTo(events[1].Code));
         Assert.That(events[3].Code, Is.Not.EqualTo(events[0].Code));
     }

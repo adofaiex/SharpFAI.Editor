@@ -16,6 +16,62 @@ namespace SharpFAI.Editor.Tests;
 
 public sealed class EditorPresentationTests
 {
+    [TestCase(false), TestCase(true), NonParallelizable]
+    public unsafe void DraggingCanvasKeepsTheWindowStillAndDraggingBlankSpaceMovesIt(bool child)
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            ImGuiIO* io = ImGui.GetIO();
+            io->DisplaySize = Point(600, 400);
+            io->DeltaTime = 1f / 60;
+            io->BackendFlags |= (int)ImGuiBackendFlags.ImGuiBackendFlags_RendererHasTextures;
+
+            var initial = Frame(initialize: true);
+            ImGuiIO.AddMousePosEvent(io, initial.Canvas.x + 10, initial.Canvas.y + 10);
+            Frame();
+            ImGuiIO.AddMouseButtonEvent(io, 0, 1);
+            Assert.That(Frame().CanvasActive, Is.True);
+            ImGuiIO.AddMousePosEvent(io, initial.Canvas.x + 60, initial.Canvas.y + 15);
+            Assert.That(Frame().Position.x, Is.EqualTo(initial.Position.x));
+            ImGuiIO.AddMouseButtonEvent(io, 0, 0);
+            Frame();
+
+            float blankX = initial.Position.x + 185;
+            float blankY = initial.Canvas.y + 20;
+            ImGuiIO.AddMousePosEvent(io, blankX, blankY);
+            Frame();
+            ImGuiIO.AddMouseButtonEvent(io, 0, 1);
+            Assert.That(Frame().CanvasActive, Is.False);
+            ImGuiIO.AddMousePosEvent(io, blankX + 40, blankY);
+            Assert.That(Frame().Position.x, Is.EqualTo(initial.Position.x + 40));
+        }
+        finally
+        {
+            ImGui.DestroyContext(context);
+        }
+
+        (ImVec2 Position, ImVec2 Canvas, bool CanvasActive) Frame(bool initialize = false)
+        {
+            ImGui.NewFrame();
+            if (initialize)
+            {
+                ImGui.SetNextWindowPos(Point(40, 40), (int)ImGuiCond.ImGuiCond_Always, default);
+                ImGui.SetNextWindowSize(Point(240, 180), (int)ImGuiCond.ImGuiCond_Always);
+            }
+            bool open = true;
+            ImGui.Begin("Canvas drag test", ref open, (int)ImGuiWindowFlags.ImGuiWindowFlags_NoSavedSettings);
+            ImVec2 position = ImGui.GetWindowPos();
+            if (child) ImGui.BeginChild("##canvas-panel", Point(140, 90));
+            EditorWindow.DrawInteractiveCanvasImage("##canvas", Point(100, 60), 0);
+            var state = (position, ImGui.GetItemRectMin(), ImGui.IsItemActive() != 0);
+            if (child) ImGui.EndChild();
+            ImGui.End();
+            ImGui.EndFrame();
+            return state;
+        }
+    }
+
     [Test]
     public void RuntimeRatesUseIntervalDeltasAndNormalizeProcessCpuByProcessorCount()
     {

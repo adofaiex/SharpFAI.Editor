@@ -223,6 +223,24 @@ public sealed class TestImageDecorationSize
     }
 
     [Test]
+    public void ObjectPlanetTrailUsesRenderedDiameterInWorldAndScreenCoordinates()
+    {
+        var item = new ImageDecorationTimeline.Item(new AddObjectDecoration { ObjectType = "Planet", LockScale = true },
+            CreatePose(), Vector2.One, 0);
+        var camera = new Camera2D { ViewportWidth = 1200, ViewportHeight = 800, Zoom = 2 };
+        var pose = item.Initial with { Scale = new Vector2(.75f) };
+        Matrix4 Model(ImageDecorationTimeline.Pose current) => ImageDecorationRenderer.ModelFor(new Vector2(93),
+            item, current, camera, 150, .8f, static (_, _) => (Vector2.Zero, Vector2.One, 0), static _ => Vector2.Zero);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PlanetDecorationTrail.SizeMultiplier(Model(pose), Vector2.One), Is.EqualTo(.3f).Within(1e-5));
+            Assert.That(PlanetDecorationTrail.SizeMultiplier(Model(pose with { RelativeTo = "CameraAspect" }),
+                new Vector2(750, 500)), Is.EqualTo(.75f).Within(1e-5));
+        });
+    }
+
+    [Test]
     public void ScaleLockKeepsTheSamePixelSizeWhenZoomChanges()
     {
         var pose = CreatePose();

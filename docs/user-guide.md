@@ -1,6 +1,6 @@
 # SharpFAI Editor 使用手册与功能介绍
 
-适用版本 **1.1.1**。SharpFAI Editor 是《冰与火之舞》（ADOFAI）的非官方谱面编辑器，可用于铺设轨道、编辑事件与装饰、校对节奏，以及预览、试玩和导出谱面视频。同一程序也能以 SharpFAI Player 模式独立播放和渲染。
+适用版本 **1.1.2**。SharpFAI Editor 是《冰与火之舞》（ADOFAI）的非官方谱面编辑器，可用于铺设轨道、编辑事件与装饰、校对节奏，以及预览、试玩和导出谱面视频。同一程序也能以 SharpFAI Player 模式独立播放和渲染。
 
 - [下载与第一次制作](#下载与第一次制作)
 - [Android 客户端](#android-客户端)
@@ -18,15 +18,15 @@
 
 ## 下载与第一次制作
 
-发布版自带 .NET 运行时，桌面版需要支持 **OpenGL 4.1** 的图形环境，Android 版需要 OpenGL ES 3.0 和 Android 7.0 或更高版本。选择和系统架构一致的文件。 [GitHub Release v1.1.1](https://github.com/adofaiex/SharpFAI.Editor/releases/tag/v1.1.1)
+发布版自带 .NET 运行时，桌面版需要支持 **OpenGL 4.1** 的图形环境，Android 版需要 OpenGL ES 3.0 和 Android 7.0 或更高版本。选择和系统架构一致的文件。 [GitHub Release v1.1.2](https://github.com/adofaiex/SharpFAI.Editor/releases/tag/v1.1.2)
 
 | 平台 | 下载文件 | 启动方式 |
 | --- | --- | --- |
-| Windows x64 | `SharpFAI.Editor-win-x64-1.1.1.exe` | 双击，或从 PowerShell 启动 |
-| Linux x64 | `SharpFAI.Editor-linux-x64-1.1.1` | 执行 `chmod +x SharpFAI.Editor-linux-x64-1.1.1`，再执行 `./SharpFAI.Editor-linux-x64-1.1.1` |
-| macOS Intel | `SharpFAI.Editor-osx-x64-1.1.1` | 在终端用 `chmod +x` 授予执行权限，再用 `./文件名` 启动 |
-| macOS Apple Silicon | `SharpFAI.Editor-osx-arm64-1.1.1` | 同上，选择 arm64 版本 |
-| Android arm64 | `SharpFAI.Editor-android-arm64-1.1.1.apk` | 允许当前来源安装后点击 APK 安装 |
+| Windows x64 | `SharpFAI.Editor-win-x64-1.1.2.exe` | 双击，或从 PowerShell 启动 |
+| Linux x64 | `SharpFAI.Editor-linux-x64-1.1.2` | 执行 `chmod +x SharpFAI.Editor-linux-x64-1.1.2`，再执行 `./SharpFAI.Editor-linux-x64-1.1.2` |
+| macOS Intel | `SharpFAI.Editor-osx-x64-1.1.2` | 在终端用 `chmod +x` 授予执行权限，再用 `./文件名` 启动 |
+| macOS Apple Silicon | `SharpFAI.Editor-osx-arm64-1.1.2` | 同上，选择 arm64 版本 |
+| Android arm64 | `SharpFAI.Editor-android-arm64-1.1.2.apk` | 允许当前来源安装后点击 APK 安装 |
 
 使用多平台 ZIP 时，先解压到可写目录，再启动其中对应平台的文件。若使用文件夹版预览构建，运行目录内的可执行文件，随附的 DLL 和资源需要与程序一起保留。源码编译及原版素材准备见 [构建指南](build.md)。
 
@@ -34,12 +34,13 @@
 
 Android 版与桌面编辑器共用菜单、面板、谱面画布和分轨编辑逻辑，并提供触摸与软键盘输入。
 
-1. 从 GitHub Release 下载 `SharpFAI.Editor-android-arm64-1.1.1.apk`。
+1. 从 GitHub Release 下载 `SharpFAI.Editor-android-arm64-1.1.2.apk`。
 2. 首次安装时允许文件管理器或浏览器“安装未知应用”，然后打开 APK。
 3. 首次启动时允许 SharpFAI 访问共享存储。文件对话框默认进入 `/storage/emulated/0/SharpFAI`。
 4. 单指用于选择、拖动和铺砖；可拖动分轨窗口边缘调整大小，双指可缩放谱面画布、时间轴和性能波形。
 5. 使用硬件键盘或软键盘时，桌面版支持的文本、画布和播放快捷键仍然可用。
-6. 发生未处理的 .NET 异常时会进入独立崩溃报告页。报告包含版本、设备、系统和完整堆栈，可选择文本或点击“复制堆栈”。
+6. 手打模式支持画布触摸和键盘输入：触摸播放画布即可判定；物理键盘可直接按键；播放工具栏的「键盘」按钮可显示无联想的手打软键盘。
+7. 发生未处理的 .NET 异常时会进入独立崩溃报告页。报告包含版本、设备、系统和完整堆栈，可选择文本或点击“复制堆栈”。
 
 Android 启动时会检查 GitHub 正式版。发现新 APK 后，应用会显示版本和更新说明，下载并校验文件后请求“安装未知应用”权限，授权返回后交给系统安装器继续安装。更新包必须与当前安装包使用同一签名。
 
@@ -104,14 +105,26 @@ ZIP 会解压到原压缩包旁边以无后缀文件名命名的文件夹，例�
 
 1. 回到主轨，选择锚点砖块。锚点必须位于第 1 格或之后，当前不能处于装饰选择、A–B 选区、手打模式或锁定轨道状态。
 2. 按 `Ctrl+Shift+B`，或使用「谱面 → 分轨 → 创建分轨」。新分轨会使用默认名称和颜色并自动打开。
-3. 在独立的「分轨画布」中铺砖、选择范围、复制粘贴、旋转、翻转、撤销和重做。点击主轨或分轨画布可切换当前编辑目标；两者的撤销历史相互独立。
-4. 在分轨列表中重命名、删除或切换分轨。`Ctrl+Shift+M` 可重新打开分轨窗口。
-5. 分轨第 0 格可添加「设置速度」来设置该分轨的起始 BPM；其他第 0 格事件仍受限制。
+3. 在独立的「分轨画布」中铺砖、选择范围、复制粘贴、旋转、翻转、撤销和重做。点击主轨或分轨画布可切换当前编辑目标；「编辑」菜单和快捷键都操作当前轨道，两者的撤销历史相互独立。
+4. 在分轨列表中重命名、删除或切换分轨。点击「修改起点…」可输入新的主轨砖块编号（从 1 开始），也可先在主轨单选一块砖，再点「使用主轨选中砖块」。同样可以修复失效的锚点；此操作可在主轨撤销。`Ctrl+Shift+M` 可重新打开分轨窗口。
+5. 分轨只能新增影响落点时间的事件：设置速度、旋转方向、暂停、长按、多行星和自由漫游（若当前事件库提供）。第 0 格仍可用「设置速度」设置起始 BPM。粘贴时也会过滤其他事件和装饰；旧谱里已有的事件不会被自动删除。
 6. 播放时，主轨到达分轨锚点后分轨立即从本地时间 0 开始，没有额外倒计时。主轨结束后，已经开始的分轨可继续播放。
 
 分轨使用独立渲染器、摄像机跟随和打击音。分轨第 0 格也会产生一次打击音；与主轨落点重合时，分轨打击音延后 1 毫秒。每个分轨在画布工具栏提供独立打击音音量。
 
-保存时，SharpFAI 会生成可直接在 ADOFAI 中游玩的外层合并谱面，同时把原始主轨和分轨写入 `sharpFaiAuthoring` 作者数据。再次用 SharpFAI 打开该文件时会恢复分轨编辑，而不是把合并后的 `999` 砖块当成普通轨道。导出原版兼容副本会移除作者数据。
+返回编辑时，分轨镜头会停在播放到达的砖块。`Shift+Esc` 还会选中该砖块。
+
+保存时，SharpFAI 会生成可直接在 ADOFAI 中游玩的外层合并谱面，同时把原始主轨和分轨写入 `sharpFaiAuthoring` 作者数据。再次用 SharpFAI 打开该文件时会恢复分轨编辑，而不是把合并后的 `999` 砖块当成普通轨道。自动备份、原版兼容导出和视频渲染也会读取当前尚未保存的分轨草稿。导出原版兼容副本会移除作者数据。
+
+打开「谱面 → 分轨 → 多轨成品预览与导出…」，可逐条调整分轨的起点、相对位置、缩放、透明度和旋转。「相对于」可随时选回默认的「锚点偏移」，此时 X / Y 从主轨起点砖块算起；其他选项沿用装饰物的全局、方块、行星和镜头参照系。「跳到入场」会定位到第一个落点之前，方便查看首砖。预览和导出里，分轨砖块会在星球到达下一块砖时立即隐藏。
+
+编辑时，在分轨画布选中砖块并按 `Space` 或 `P`，会从该分轨砖块对应的歌曲时间开始自动播放。聚焦「多轨成品」窗口时，`Space` 只播放或暂停该窗口的预览。
+
+「参考网格」使用跳转到的分轨的参照系，鼠标悬停可查看相对 X / Y。播放和暂停时都可以用滚轮或双指缩放，暂停时还可以拖动画布平移。「重置视角」可恢复谱面摄像机。点击「导出新的 .adofai 成品…」并选择一个未使用的文件名，即可导出当前预览的合成谱面。参考网格仅用于预览。
+
+成品从分轨入场时显示旋转的星球。分轨以连续砖距排列，缩放时砖块、星球和轨迹一起缩放。预览的「镜头跟随分轨」会追踪最近跳转到的分轨。镜头相对的分轨在各自的屏幕位置独立滚动，这种滚动也会写入成品。
+
+合成谱面的分轨落点使用主轨中的原生中旋，并使用主轨的打击音设置。按时间合成时，和主轨重合的分轨落点延后 1 毫秒。分轨外观和星球动画使用合成后的落点时间。独立音量滑条用于分轨画布试听。
 
 ## 编辑事件与装饰
 
@@ -248,19 +261,19 @@ ZIP 会解压到原压缩包旁边以无后缀文件名命名的文件夹，例�
 
 ```powershell
 # 打开编辑器并载入谱面
-.\SharpFAI.Editor-win-x64-1.1.1.exe ".\chart\level.adofai"
+.\SharpFAI.Editor-win-x64-1.1.2.exe ".\chart\level.adofai"
 
 # 启动独立播放器
-.\SharpFAI.Editor-win-x64-1.1.1.exe --player --open ".\chart\level.adofai"
+.\SharpFAI.Editor-win-x64-1.1.2.exe --player --open ".\chart\level.adofai"
 
 # 保存第 12.5 秒的画面
-.\SharpFAI.Editor-win-x64-1.1.1.exe --player --open ".\chart\level.adofai" --shot ".\sample.png" --time 12.5
+.\SharpFAI.Editor-win-x64-1.1.2.exe --player --open ".\chart\level.adofai" --shot ".\sample.png" --time 12.5
 
 # 以 1080p60 导出视频
-.\SharpFAI.Editor-win-x64-1.1.1.exe --player --open ".\chart\level.adofai" --video ".\level.mp4" --size 1920x1080 --fps 60
+.\SharpFAI.Editor-win-x64-1.1.2.exe --player --open ".\chart\level.adofai" --video ".\level.mp4" --size 1920x1080 --fps 60
 
 # 查看播放器参数
-.\SharpFAI.Editor-win-x64-1.1.1.exe --player --help
+.\SharpFAI.Editor-win-x64-1.1.2.exe --player --help
 ```
 
 播放器内，自动模式可用空格或 `P` 播放暂停，`R` 回到开头，`M` 进入手打，进行手打时可用 `Esc` 退出手打。命令行可用 `--select` 为截图定位砖块，用 `--software-encoding` 软件编码，用 `--keep-frames` 保留视频帧，用 `--no-audio` 排查音频设备初始化问题。

@@ -578,7 +578,7 @@ internal sealed class ImageDecorationRenderer : IDisposable
             }
             if (isPlanet && planetTrailLifetime > 0 && pose.Opacity > 0 && pose.Tint.W > 0 &&
                 pose.Masking != DecorationMasking.Mask)
-                AddPlanetTrail(item, pose, pixels, model, screen);
+                AddPlanetTrail(item, pose, model, screen);
 
             // Floor meshes are in world units, so their unit transform covers more than a sprite quad.
             if (!Outside(pose.ObjectFloor is null ? clip : Matrix4.CreateScale(400f, 400f, 1f) * clip, screen))
@@ -616,7 +616,7 @@ internal sealed class ImageDecorationRenderer : IDisposable
         if (prefetchUpcoming)
             PrefetchTextures(timeline, time);
 
-        void AddPlanetTrail(ImageDecorationTimeline.Item item, ImageDecorationTimeline.Pose pose, Vector2 pixels,
+        void AddPlanetTrail(ImageDecorationTimeline.Item item, ImageDecorationTimeline.Pose pose,
             Matrix4 model, bool screen)
         {
             // Camera-relative positions use a fixed-height coordinate space so their history follows
@@ -631,7 +631,10 @@ internal sealed class ImageDecorationRenderer : IDisposable
                 model.Row3.Xy * units, units, timedPlanetTrail, planetPlaybackRate, ref _planetTrailSamples);
             if (samples.IsEmpty) return;
 
-            float scale = Math.Min((model.Row0.Xy * units).Length / pixels.X, (model.Row1.Xy * units).Length / pixels.Y);
+            // Smooth trails use the gameplay trail's world-space radius regardless of planet size.
+            // Screen-relative history is measured against a virtual viewport of height 1000.
+            float scale = timedPlanetTrail ? PlanetDecorationTrail.SizeMultiplier(model, units)
+                : screen ? 1000f / camera.WorldViewHeight : 1f;
             if (!float.IsFinite(scale) || scale <= 0) return;
             var trailPose = pose with { Blend = DecorationBlendMode.None };
             for (int i = 0; i < samples.Length; i++)

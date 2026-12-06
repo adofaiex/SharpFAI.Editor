@@ -1,4 +1,5 @@
 using Newtonsoft.Json.Linq;
+using SharpFAI.Framework;
 using SharpFAI.Serialization;
 using SharpFAI.Util;
 
@@ -11,9 +12,10 @@ public sealed class CompositionException(IReadOnlyList<CompositionDiagnostic> di
     public IReadOnlyList<CompositionDiagnostic> Diagnostics { get; } = diagnostics;
 }
 
-public static class ChartComposer
+public static partial class ChartComposer
 {
     private const double Midspin = 999;
+    private const double CollisionDelay = .001;
     private const double TimeTolerance = 0.00002;
     private const double GamePi = (double)MathF.PI;
 
@@ -51,9 +53,10 @@ public static class ChartComposer
             return EmptyResult(main);
 
         Timeline mainTime = ReadTimeline(main, "main chart");
-        var prepared = new List<(BranchCompositionSource Branch, Level Level, Timeline Original, double[] Times, int[] SharedFloors)>();
+        if (options.EarliestStartFloor >= mainTime.Times.Length)
+            throw Error("branch.anchor.invalid", "The earliest branch floor is outside the main chart.");
+        var prepared = new List<(BranchCompositionSource Branch, Level Level, Timeline Original, double[] Times)>();
         var collisionDiagnostics = new List<CompositionDiagnostic>();
-        int sharedCollisions = 0;
         foreach (var (branch, source, _) in branches)
         {
             if (branch.AnchorFloor <= 0 || branch.AnchorFloor >= mainTime.Times.Length)
@@ -64,22 +67,17 @@ public static class ChartComposer
             double target = mainTime.Times[branch.AnchorFloor];
             double shift = target - original.Times[0];
             double[] shifted = original.Times.Select(time => time + shift).ToArray();
-            int[] sharedFloors = MatchMainFloors(shifted, mainTime.Times, options.KeepBpm, branch);
-            int collisions = sharedFloors.Count(floor => floor >= 0);
-            sharedCollisions += collisions;
+            int collisions = DelayCollisions(shifted, mainTime.Times, options.KeepBpm, branch);
             if (collisions > 0)
                 collisionDiagnostics.Add(new(CompositionSeverity.Information, "branch.time.collision",
-                    $"{collisions} branch tiles share a hit with the main track.", branch.Id, branch.AnchorFloor));
-            prepared.Add((branch, source, original, shifted, sharedFloors));
+                    $"{collisions} branch hits were delayed by 1 ms to insert separate midspins.", branch.Id, branch.AnchorFloor));
+            prepared.Add((branch, source, original, shifted));
         }
 
         double firstSource = prepared.Min(item => item.Times[0]);
-        double[] hitTimes = prepared.SelectMany(item => item.Times.Where((_, i) => item.SharedFloors[i] < 0)).Distinct()
+        double[] hitTimes = prepared.SelectMany(item => item.Times).Distinct()
             .Where(time => time >= mainTime.Times[options.EarliestStartFloor] - TimeTolerance)
             .Order().ToArray();
-
-        if (options.CameraFollow)
-            throw Error("branch.option.unsupported", "Camera follow is not enabled in this composition phase.");
 
         var (result, actions, decorations, floorMap, anchors, insertedContinuations) =
             InsertMidspinsAtOriginalBpm(main, mainTime, hitTimes, options);
@@ -105,48 +103,50 @@ public static class ChartComposer
         }
 
         int tileCount = floorMap.Length;
-        Tile[] mainTiles = ReadTiles(main, tileCount, mainTime.Floors);
+        Tile[] mainTiles = ReadTiles(main, tileCount, mainTime.Floors, readIcons: false);
         int generated = 0;
         int generatedMoves = 0;
-        var hitsByFloor = new Dictionary<int, int>();
-        bool nativeHitsound = !IsSilentHitsound(ReadHitsound(main));
+        var placements = new Dictionary<string, BranchPlacement>(prepared.Count);
         for (int part = 0; part < prepared.Count; part++)
         {
-            var (branch, source, original, times, sharedFloors) = prepared[part];
-            Tile[] tiles = ReadTiles(source, original.Times.Length, original.Floors);
+            var (branch, source, original, times) = prepared[part];
+            Tile[] tiles = ReadTiles(source, original.Times.Length, original.Floors, compact: true);
             Point origin = mainTiles[branch.AnchorFloor].Position;
-            string hitsound = ReadHitsound(main, source);
+            int placementFloor = floorMap[branch.AnchorFloor];
+            bool animate = options.AnimateBranchPlanets || options.CameraFollow || branch.Merge.CameraFollow;
+            BranchVisual visual = new(main, branch, origin, tiles[0].Position, placementFloor,
+                $"{prefix}planets_{part + 1}", options.CameraFollow || branch.Merge.CameraFollow);
+            placements.Add(branch.Id, new(placementFloor, origin.X, origin.Y)
+                { PlanetTag = animate ? visual.PlanetTag : null, FirstHitFloor = HitLocation(0).Floor });
             for (int i = 0; i < tiles.Length; i++)
             {
                 double time = times[i];
-                int sharedFloor = sharedFloors[i];
-                var location = sharedFloor >= 0 ? (Floor: floorMap[sharedFloor], Angle: 0d) :
-                    anchors.TryGetValue(time, out int anchor) ? (Floor: anchor, Angle: 0d) : LocateEvent(mergedTime, time);
+                var location = HitLocation(i);
                 string tag = $"{prefix}{part + 1}_{i}";
-                bool visibleAfterPass = branch.Merge.FadeOnPass || options.FadeOnPass;
-                decorations.Add(CreateObject(tiles[i], origin + tiles[i].Position - tiles[0].Position, location.Floor,
-                    visibleAfterPass ? tag : $"{allTiles} {tag}",
-                    branch.Merge.Opacity));
+                bool hideOnPass = branch.Merge.FadeOnPass || options.FadeOnPass;
+                decorations.Add(CreateBranchObject(visual, branch, tiles[i], location.Floor, i,
+                    hideOnPass ? tag : $"{allTiles} {tag}"));
                 generated++;
 
-                actions.Add(VisibilityEvent(location.Floor, tag, location.Angle, !visibleAfterPass));
+                var visibility = !hideOnPass ? location : i + 1 < times.Length ? HitLocation(i + 1) :
+                    LocateEvent(mergedTime, BranchEndTime(time, original.Bpms[i]));
+                actions.Add(VisibilityEvent(visibility.Floor, tag, visibility.Angle, !hideOnPass));
                 generatedMoves++;
-
-                if (branch.HitsoundVolume > 0 && !IsSilentHitsound(hitsound) &&
-                    (i == 0 || !SameTime(time, times[i - 1])) &&
-                    (sharedFloor >= 0 || anchors.ContainsKey(time)))
-                {
-                    int delay = hitsByFloor.GetValueOrDefault(location.Floor, sharedFloor >= 0 && nativeHitsound ? 1 : 0);
-                    if (delay > 0 || !nativeHitsound)
-                        AddDelayedHitsound(actions, location.Floor, hitsound, branch.HitsoundVolume, delay);
-                    hitsByFloor[location.Floor] = delay + 1;
-                }
             }
+            if (animate)
+            {
+                int before = decorations.Count;
+                generatedMoves += AddBranchPlanets(visual, branch, tiles, original, times, mergedTime, actions, decorations);
+                generated += decorations.Count - before;
+            }
+
+            (int Floor, double Angle) HitLocation(int index) =>
+                anchors.TryGetValue(times[index], out int anchor) ? (anchor, 0d) : LocateEvent(mergedTime, times[index]);
         }
 
         return Result(result, floorMap, anchors, main, branches.Sum(input => input.FloorCount),
-            anchors.Values.Distinct().Count(), insertedContinuations, sharedCollisions, generated, generatedMoves,
-            collisionDiagnostics);
+            anchors.Values.Distinct().Count(), insertedContinuations, generated, generatedMoves,
+            collisionDiagnostics) with { BranchPlacements = placements };
     }
 
     private static BranchCompositionResult ComposeByFloor(
@@ -169,27 +169,46 @@ public static class ChartComposer
         Array.Fill(insert, true, startFloor, total);
         var (result, actions, decorations, floorMap, midspinMap) = BuildFloorResult(main, insert,
             options.HidePlayableTrack);
+        Timeline? mergedTime = options.AnimateBranchPlanets || options.CameraFollow || options.FadeOnPass ||
+            branches.Any(input => input.Branch.Merge.CameraFollow || input.Branch.Merge.FadeOnPass)
+            ? ReadTimeline(ToLevel(result), "merged chart") : null;
         string prefix = ChooseTagPrefix(actions, decorations);
-        Tile[] mainTiles = ReadTiles(main, mainCount);
-        int hitsoundDelay = IsSilentHitsound(ReadHitsound(main)) ? 0 : 1;
+        Tile[] mainTiles = ReadTiles(main, mainCount, readIcons: false);
+        var placements = new Dictionary<string, BranchPlacement>(branches.Count);
         int slot = 0, generated = 0, generatedMoves = 0;
         for (int part = 0; part < branches.Count; part++)
         {
             var (branch, source, count) = branches[part];
-            Tile[] tiles = ReadTiles(source, count);
+            bool animate = options.AnimateBranchPlanets || options.CameraFollow || branch.Merge.CameraFollow;
+            bool hideOnPass = branch.Merge.FadeOnPass || options.FadeOnPass;
+            Timeline? original = animate || hideOnPass ? ReadTimeline(source, $"branch '{branch.Name}'") : null;
+            Tile[] tiles = ReadTiles(source, count, original?.Floors, compact: true);
             Point origin = mainTiles[startFloor + slot].Position;
-            string hitsound = ReadHitsound(main, source);
+            int placementFloor = floorMap[startFloor + slot];
+            BranchVisual visual = new(main, branch, origin, tiles[0].Position, placementFloor,
+                $"{prefix}planets_{part + 1}", options.CameraFollow || branch.Merge.CameraFollow);
+            placements.Add(branch.Id, new(placementFloor, origin.X, origin.Y)
+                { PlanetTag = animate ? visual.PlanetTag : null, FirstHitFloor = midspinMap[startFloor + slot] });
+            if (animate && mergedTime is not null && original is not null)
+            {
+                double[] times = new double[count];
+                for (int i = 0; i < count; i++)
+                    times[i] = mergedTime.Times[midspinMap[startFloor + slot + i]];
+                int before = decorations.Count;
+                generatedMoves += AddBranchPlanets(visual, branch, tiles, original, times, mergedTime, actions, decorations);
+                generated += decorations.Count - before;
+            }
             for (int i = 0; i < tiles.Length; i++, slot++)
             {
                 string tag = $"{prefix}{part + 1}_{i}";
                 int anchor = midspinMap[startFloor + slot];
-                decorations.Add(CreateObject(tiles[i], origin + tiles[i].Position - tiles[0].Position,
-                    anchor, tag, branch.Merge.Opacity));
+                decorations.Add(CreateBranchObject(visual, branch, tiles[i], anchor, i, tag));
                 generated++;
-                AddDelayedHitsound(actions, floorMap[startFloor + slot], hitsound, branch.HitsoundVolume, hitsoundDelay);
-                if (branch.Merge.FadeOnPass || options.FadeOnPass)
+                if (hideOnPass && mergedTime is not null && original is not null)
                 {
-                    actions.Add(VisibilityEvent(anchor, tag, 0, false));
+                    var visibility = i + 1 < tiles.Length ? (Floor: midspinMap[startFloor + slot + 1], Angle: 0d)
+                        : LocateEvent(mergedTime, BranchEndTime(mergedTime.Times[anchor], original.Bpms[i]));
+                    actions.Add(VisibilityEvent(visibility.Floor, tag, visibility.Angle, false));
                     generatedMoves++;
                 }
             }
@@ -197,7 +216,7 @@ public static class ChartComposer
 
         var anchors = new Dictionary<double, int>();
         return Result(result, floorMap, anchors, main, total,
-            total, 0, 0, generated, generatedMoves, []);
+            total * 2, 0, generated, generatedMoves, []) with { BranchPlacements = placements };
     }
 
     private static BranchCompositionResult EmptyResult(Level main)
@@ -211,14 +230,14 @@ public static class ChartComposer
 
     private static BranchCompositionResult Result(JObject chart, int[] floorMap,
         IReadOnlyDictionary<double, int> anchors, Level main, int branchFloors,
-        int insertedMidspins, int insertedContinuations, int sharedCollisions, int generated,
+        int insertedMidspins, int insertedContinuations, int generated,
         int generatedMoves, IReadOnlyList<CompositionDiagnostic> diagnostics)
     {
         int before = main.angles.Count + 1;
         int after = ((JArray)chart["angleData"]!).Count + 1;
         var stats = new CompositionStatistics(before, after,
             branchFloors, insertedMidspins, insertedContinuations,
-            Math.Max(0, after - before), sharedCollisions, main.actions.Count,
+            Math.Max(0, after - before), 0, main.actions.Count,
             main.root["decorations"] is JArray originalDecorations ? originalDecorations.Count : 0,
             CountModEvents(main.root), generated, generatedMoves);
         return new(chart, floorMap, anchors, stats, diagnostics);
@@ -231,8 +250,6 @@ public static class ChartComposer
     {
         if (options.EarliestStartFloor < 1)
             throw new ArgumentOutOfRangeException(nameof(options), "The earliest start floor must be at least 1.");
-        if (options.TimeMode == BranchTimeMode.ByFloor && options.CameraFollow)
-            throw Error("branch.option.by-floor-camera", "Camera follow cannot be used with floor-based composition.");
     }
 
     private static BranchInput[] ReadBranches(IReadOnlyList<BranchCompositionSource> branches)
@@ -250,10 +267,24 @@ public static class ChartComposer
                 throw Error("branch.anchor.detached", $"Branch '{branch.Name}' no longer has a valid main-floor anchor.", branch);
             if (!double.IsFinite(branch.Merge.Opacity) || branch.Merge.Opacity is < 0 or > 100)
                 throw Error("branch.opacity.invalid", $"Branch '{branch.Name}' has an invalid opacity.", branch);
+            if (!double.IsFinite(branch.PositionX) || !double.IsFinite(branch.PositionY))
+                throw Error("branch.position.invalid", $"Branch '{branch.Name}' has an invalid position.", branch);
+            if (!double.IsFinite(branch.Rotation))
+                throw Error("branch.rotation.invalid", $"Branch '{branch.Name}' has an invalid rotation.", branch);
+            if (branch.RelativeTo is not (null or "Tile" or "Global" or "RedPlanet" or "BluePlanet" or "GreenPlanet"
+                or "Camera" or "CameraAspect"))
+                throw Error("branch.relative-to.invalid", $"Branch '{branch.Name}' has an invalid decoration origin.", branch);
+            if (!double.IsFinite(branch.Scale) || branch.Scale is < 1 or > 1000)
+                throw Error("branch.scale.invalid", $"Branch '{branch.Name}' has an invalid scale.", branch);
+            if (!double.IsFinite(branch.Opacity) || branch.Opacity is < 0 or > 100)
+                throw Error("branch.presentation-opacity.invalid",
+                    $"Branch '{branch.Name}' has an invalid presentation opacity.", branch);
             if (branch.Source["sharpFaiBranches"] is not null || branch.Source["sharpFaiAuthoring"] is not null)
                 throw Error("branch.source.nested", $"Branch '{branch.Name}' contains nested branch data.", branch);
             Level level = ToLevel(branch.Source);
-            inputs[i] = new(branch, level, FloorCount(level));
+            int count = FloorCount(level);
+            level.PutSetting("countdownTicks", 1);
+            inputs[i] = new(branch, level, count);
         }
         return inputs;
     }
@@ -277,10 +308,11 @@ public static class ChartComposer
         return level.angles.Count + 1;
     }
 
-    private static int[] MatchMainFloors(double[] times, double[] mainTimes, bool allowExtension,
+    private static int DelayCollisions(double[] times, double[] mainTimes, bool allowExtension,
         BranchCompositionSource branch)
     {
-        var shared = new int[times.Length];
+        int delayed = 0;
+        double previousOriginal = double.NegativeInfinity;
         for (int i = 0; i < times.Length; i++)
         {
             double time = times[i];
@@ -289,11 +321,18 @@ public static class ChartComposer
                 near++;
             if (!allowExtension && time > mainTimes[^1] && !SameTime(time, mainTimes[^1]))
                 throw Error("branch.time.after-main", $"Branch '{branch.Name}' ends after the main chart.", branch);
-            shared[i] = SameTime(time, mainTimes[near]) ? near : -1;
-            if (shared[i] >= 0)
-                times[i] = mainTimes[near];
+            if (SameTime(time, mainTimes[near]))
+            {
+                times[i] = time + CollisionDelay;
+                delayed++;
+            }
+            if (i > 0 && time != previousOriginal && times[i] <= times[i - 1])
+                throw Error("branch.time.collision-order",
+                    $"The 1 ms collision delay would reorder hits in branch '{branch.Name}' at floor {i}.", branch,
+                    sourceFloor: i);
+            previousOriginal = time;
         }
-        return shared;
+        return delayed;
     }
 
     private static (JObject Result, JArray Actions, JArray Decorations, int[] FloorMap,
@@ -557,32 +596,6 @@ public static class ChartComposer
         ["eventTag"] = "",
     };
 
-    private static string ReadHitsound(Level main, Level? branch = null) =>
-        branch?.root["settings"]?.Value<string>("hitsound") ?? main.root["settings"]?.Value<string>("hitsound") ?? "Kick";
-
-    private static bool IsSilentHitsound(string hitsound) =>
-        string.Equals(hitsound, "None", StringComparison.OrdinalIgnoreCase);
-
-    private static void AddDelayedHitsound(JArray actions, int floor, string hitsound, int volume, int delay)
-    {
-        if (volume <= 0 || IsSilentHitsound(hitsound))
-            return;
-
-        // PlaySound subtracts its offset from the playback time in milliseconds.
-        actions.Add(new JObject
-        {
-            ["floor"] = floor,
-            ["eventType"] = "PlaySound",
-            ["hitsound"] = hitsound,
-            ["hitsoundVolume"] = Math.Clamp(volume, 0, 100),
-            ["offset"] = -delay,
-            ["playDuration"] = 0,
-            ["pitch"] = 100,
-            ["angleOffset"] = 0,
-            ["eventTag"] = "sharpfai_branch_hitsound",
-        });
-    }
-
     private static bool SameTime(double first, double second) => Math.Abs(first - second) <= TimeTolerance;
     private static bool SameBpm(double first, double second) => Math.Abs(first - second) <= 0.0001;
 
@@ -628,7 +641,7 @@ public static class ChartComposer
     }
 
     private static Tile[] ReadTiles(Level level, int count,
-        IReadOnlyList<FloorTimingCalculator.FloorData>? timing = null)
+        IReadOnlyList<FloorTimingCalculator.FloorData>? timing = null, bool compact = false, bool readIcons = true)
     {
         var tracks = level.actions.OfType<JObject>()
             .Where(item => item.Value<bool?>("active") != false)
@@ -651,7 +664,7 @@ public static class ChartComposer
             if (i > 0)
             {
                 double radians = incoming * Math.PI / 180;
-                double spacing = radius + holdDistance;
+                double spacing = compact ? 1 : radius + holdDistance;
                 position += new Point(Math.Cos(radians) * spacing, Math.Sin(radians) * spacing);
             }
             holdDistance = 0;
@@ -674,7 +687,22 @@ public static class ChartComposer
             incoming = outgoing;
         }
 
-        Appearance continuing = ReadAppearance((JObject)level.root["settings"]!,
+        var settings = (JObject)level.root["settings"]!;
+        List<Floor>? iconFloors = null;
+        double[]? iconBpms = null;
+        if (readIcons)
+        {
+            FloorCoreEvents coreEvents = FloorCoreEvents.Read(level);
+            timing ??= FloorTimingCalculator.Calculate(level, coreEvents);
+            double baseBpm = settings.Value<double?>("bpm") ?? 120;
+            if (!double.IsFinite(baseBpm) || baseBpm <= 0) baseBpm = 120;
+            iconBpms = timing.Select(floor => floor.Speed * baseBpm).ToArray();
+            iconFloors = level.CreatePlaybackFloors(coreEvents);
+            LevelUtils.ApplyPlaybackFloorIcons(iconFloors, coreEvents, iconBpms,
+                timing.Select(floor => floor.NumPlanets).ToArray(), baseBpm);
+        }
+
+        Appearance continuing = ReadAppearance(settings,
             new("Single", "debb7b", "ffffff", 2, "Standard"));
         Point continuingOffset = default;
         double continuingRotation = 0;
@@ -688,7 +716,6 @@ public static class ChartComposer
             double opacity = continuingOpacity;
             Appearance appearance = continuing;
             Tile tile = tiles[i];
-            string? icon = null;
             foreach (JObject item in tracks[i])
             {
                 bool onlyThis = item.Value<bool?>("justThisTile") == true;
@@ -742,34 +769,70 @@ public static class ChartComposer
                         appearance = ReadAppearance(item, appearance);
                         if (!onlyThis) continuing = ReadAppearance(item, continuing);
                         break;
-                    case "Twirl":
-                        icon = "Swirl";
-                        break;
-                    case "Checkpoint" when icon is null:
-                        icon = "Checkpoint";
-                        break;
                 }
             }
-            var (iconAngle, iconFlipped, redSwirl) = icon == "Swirl"
-                ? SwirlIcon((timing ??= FloorTimingCalculator.Calculate(level))[i], tile.Rotation)
-                : (0d, false, false);
+            // AddObject has its own enum. Only serialize icons it can represent.
+            Floor? sourceFloor = iconFloors?[i];
+            FloorIcon icon = sourceFloor?.icon ?? FloorIcon.None;
+            string? decorationIcon = icon is FloorIcon.Snail or FloorIcon.DoubleSnail or FloorIcon.Rabbit or
+                FloorIcon.DoubleRabbit or FloorIcon.Swirl or FloorIcon.Checkpoint or FloorIcon.HoldArrowShort or
+                FloorIcon.HoldArrowLong or FloorIcon.MultiPlanetTwo or FloorIcon.MultiPlanetThreeMore or FloorIcon.Portal
+                ? icon.ToString() : null;
+            // Playable tiles bake their heading into the mesh. AddObject rotates its local mesh instead.
+            // Its clockwise UV angle must compensate for that rotation to preserve the source icon's facing.
+            double sourceUvAngle = icon == FloorIcon.Swirl ? sourceFloor!.iconAngle * 180 / Math.PI : 0;
+            double iconAngle = decorationIcon is null ? 0 : Wrap(-sourceUvAngle - tile.Rotation);
             tiles[i] = tile with
             {
                 Position = tile.Position + offset,
                 Rotation = Wrap(tile.Rotation + rotation),
                 Appearance = appearance,
-                Icon = icon,
+                Icon = decorationIcon,
+                IconBpm = iconBpms?[i] ?? 100,
                 Scale = scale,
                 IconAngle = iconAngle,
-                IconFlipped = iconFlipped,
-                RedSwirl = redSwirl,
+                IconFlipped = sourceFloor?.iconFlipped == true,
+                RedSwirl = sourceFloor?.swirlRed == true,
                 Opacity = opacity,
             };
         }
         return tiles;
     }
 
-    private static JObject CreateObject(Tile tile, Point position, int floor, string tag, double opacity) => new()
+    private static JObject CreateBranchObject(BranchVisual visual, BranchCompositionSource branch, Tile tile,
+        int hitFloor, int branchFloor, string tag)
+    {
+        Point local = visual.LocalPosition(tile.Position);
+        Point position = visual.Offset + local;
+        double rotation = Wrap(tile.Rotation + branch.Rotation);
+        Point pivot = default;
+        if (visual.Screen)
+        {
+            // Keep all screen-relative tiles on one anchor, with world-unit geometry in the pivot.
+            // A shared parallax-offset event can then scroll the branch without stretching the track.
+            Point unrotated = Rotate(local, -rotation) * visual.TileSpacing;
+            double sx = tile.Scale.X * visual.MeshScale, sy = tile.Scale.Y * visual.MeshScale;
+            pivot = new(sx == 0 ? 0 : unrotated.X / sx, sy == 0 ? 0 : unrotated.Y / sy);
+            position = visual.Offset - pivot;
+            tag += " " + visual.TileTag;
+        }
+        double opacity = tile.Opacity * branch.Merge.Opacity * branch.Opacity / 10000;
+        JObject decoration = CreateObject(tile with { Rotation = rotation }, position,
+            branch.RelativeTo == "Tile" ? visual.Floor : hitFloor, tag, opacity, visual.MeshScale);
+        decoration["relativeTo"] = branch.RelativeTo ?? "Global";
+        // Earlier floors draw above later floors, including when all tiles share a decoration anchor.
+        decoration["depth"] = 50 + Math.Min(branchFloor, short.MaxValue - 50);
+        decoration["lockScale"] = visual.Screen;
+        if (visual.Screen)
+        {
+            decoration["pivotOffset"] = Vector(pivot);
+            decoration["parallax"] = new JArray(100, 100);
+        }
+        return decoration;
+    }
+
+    private static JObject CreateObject(Tile tile, Point position, int floor, string tag,
+        double opacity, double scaleFactor = 1) => new()
     {
         ["floor"] = floor,
         ["eventType"] = "AddObject",
@@ -790,7 +853,7 @@ public static class ChartComposer
         ["trackIconFlipped"] = tile.IconFlipped,
         ["trackRedSwirl"] = tile.RedSwirl,
         ["trackGraySetSpeedIcon"] = false,
-        ["trackSetSpeedIconBpm"] = 100,
+        ["trackSetSpeedIconBpm"] = tile.IconBpm,
         ["trackGlowEnabled"] = false,
         ["trackGlowColor"] = "ffffff",
         ["trackIconOutlines"] = false,
@@ -798,7 +861,7 @@ public static class ChartComposer
         ["position"] = new JArray(Math.Round(position.X, 6), Math.Round(position.Y, 6)),
         ["pivotOffset"] = new JArray(0, 0),
         ["rotation"] = tile.Rotation,
-        ["scale"] = new JArray(tile.Scale.X, tile.Scale.Y),
+        ["scale"] = new JArray(tile.Scale.X * scaleFactor, tile.Scale.Y * scaleFactor),
         ["lockRotation"] = false,
         ["lockScale"] = false,
         ["depth"] = 50,
@@ -807,20 +870,6 @@ public static class ChartComposer
         ["parallaxOffset"] = new JArray(0, 0),
         ["tag"] = tag,
     };
-
-    private static (double Angle, bool Flipped, bool Red) SwirlIcon(
-        FloorTimingCalculator.FloorData floor, double meshRotation)
-    {
-        const double radiansToDegrees = 180 / Math.PI;
-        double direction = floor.IsCCW ? -1 : 1;
-        double sweep = Wrap((floor.ExitAngle - floor.EntryAngle) * direction * radiansToDegrees);
-        if (floor.MidSpin)
-            sweep = 0;
-        else if (sweep < 0.00006)
-            sweep = 360;
-        double midpoint = floor.EntryAngle * radiansToDegrees + direction * sweep / 2;
-        return (Wrap(-midpoint - meshRotation), floor.IsCCW, sweep < 179.99995);
-    }
 
     private static Appearance ReadAppearance(JObject item, Appearance prior) => new(
         item.Value<string>("trackColorType") is "Single" or "Glow" or "Blink" or "Switch" or "Rainbow" or "Volume"
@@ -834,12 +883,18 @@ public static class ChartComposer
     private static Point ReadPoint(JArray array, Point fallback) =>
         new(array[0].Value<double?>() ?? fallback.X, array[1].Value<double?>() ?? fallback.Y);
 
+    private static Point Rotate(Point point, double degrees)
+    {
+        (double sin, double cos) = Math.SinCos(degrees * Math.PI / 180);
+        return new(point.X * cos - point.Y * sin, point.X * sin + point.Y * cos);
+    }
+
     private static double Wrap(double angle) => (angle % 360 + 360) % 360;
 
     private static CompositionException Error(string code, string message,
-        BranchCompositionSource? branch = null) => new(
+        BranchCompositionSource? branch = null, int? sourceFloor = null) => new(
     [
-        new(CompositionSeverity.Error, code, message, branch?.Id, branch?.AnchorFloor),
+        new(CompositionSeverity.Error, code, message, branch?.Id, branch?.AnchorFloor, sourceFloor),
     ]);
 
     private sealed record Timeline(IReadOnlyList<FloorTimingCalculator.FloorData> Floors,
@@ -847,7 +902,7 @@ public static class ChartComposer
 
     private readonly record struct Tile(Point Position, double Rotation, double TrackAngle, bool Midspin,
         Appearance Appearance, string? Icon, Point Scale = default, double IconAngle = 0,
-        bool IconFlipped = false, bool RedSwirl = false, double Opacity = 100);
+        bool IconFlipped = false, bool RedSwirl = false, double Opacity = 100, double IconBpm = 100);
 
     private readonly record struct Appearance(string ColorType, string Color, string SecondaryColor,
         double AnimDuration, string Style);
@@ -856,5 +911,6 @@ public static class ChartComposer
     {
         public static Point operator +(Point a, Point b) => new(a.X + b.X, a.Y + b.Y);
         public static Point operator -(Point a, Point b) => new(a.X - b.X, a.Y - b.Y);
+        public static Point operator *(Point point, double scale) => new(point.X * scale, point.Y * scale);
     }
 }

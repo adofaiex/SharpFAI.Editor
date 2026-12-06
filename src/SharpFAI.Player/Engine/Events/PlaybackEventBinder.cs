@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SharpFAI.Serialization;
+using SharpFAI.Util;
 
 namespace SharpFAI.Player.Engine.Events;
 
@@ -317,11 +318,11 @@ internal static class PlaybackEventBinder
         EventType.AutoPlayTiles => typeof(AutoPlayTilesEvent),
         EventType.Multitap => typeof(MultitapEvent),
         EventType.Checkpoint => typeof(CheckpointEvent),
+        _ when FloorTimingEvents.Contains(type) => typeof(ParsedPreviewEvent),
         EventType.None or EventType.LevelSettings or EventType.SongSettings or EventType.TrackSettings
             or EventType.BackgroundSettings or EventType.CameraSettings or EventType.MiscSettings
-            or EventType.EventSettings or EventType.DecorationSettings or EventType.SetSpeed or EventType.Twirl
-            or EventType.Bookmark or EventType.EditorComment
-            or EventType.MultiPlanet or EventType.FreeRoam or EventType.FreeRoamTwirl or EventType.FreeRoamRemove
+            or EventType.EventSettings or EventType.DecorationSettings or EventType.Bookmark or EventType.EditorComment
+            or EventType.FreeRoamTwirl or EventType.FreeRoamRemove
             or EventType.FreeRoamWarning => typeof(ParsedPreviewEvent),
         _ => typeof(ParsedRuntimeEvent),
     };

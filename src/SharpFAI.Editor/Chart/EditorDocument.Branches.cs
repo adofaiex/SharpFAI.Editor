@@ -1,10 +1,13 @@
 using Newtonsoft.Json.Linq;
+using SharpFAI.ChartComposition;
 using SharpFAI.Editor.Chart.Branches;
 
 namespace SharpFAI.Editor.Chart;
 
 internal sealed partial class EditorDocument
 {
+    internal readonly record struct BranchDraft(string Id, EditorDocument Document);
+
     internal bool HasBranchAuthoring => _branchWorkspace is not null;
     internal bool IsBranchDocument => _branchDocument;
     internal IReadOnlyList<BranchTrack> Branches =>
@@ -94,6 +97,10 @@ internal sealed partial class EditorDocument
         return true;
     }
 
+    internal bool SetBranchAnchor(string id, int floor) =>
+        floor > 0 && floor <= LastFloor && FindBranch(id) is { } branch &&
+        UpdateBranch(branch with { AnchorFloor = floor, AnchorValid = true });
+
     internal void SetBranchHitsoundVolume(string id, int volume, object group)
     {
         if (_branchWorkspace?.Branches.FindIndex(branch => branch.Id == id) is not int index || index < 0)
@@ -117,30 +124,85 @@ internal sealed partial class EditorDocument
             false, EditorOnly: true, Group: group));
     }
 
+    internal void SetBranchPresentation(string id, BranchPresentation presentation, object group)
+    {
+        if (_branchWorkspace?.Branches.FindIndex(branch => branch.Id == id) is not int index || index < 0)
+            return;
+        BranchTrack before = _branchWorkspace.Branches[index];
+        BranchPresentation next = presentation with
+        {
+            X = double.IsFinite(presentation.X) ? presentation.X : before.Presentation.X,
+            Y = double.IsFinite(presentation.Y) ? presentation.Y : before.Presentation.Y,
+            Opacity = Math.Clamp(presentation.Opacity, 0, 100),
+            Scale = Math.Clamp(presentation.Scale, 1, 1000),
+            Rotation = double.IsFinite(presentation.Rotation) ? presentation.Rotation : before.Presentation.Rotation,
+        };
+        if (before.Presentation == next)
+            return;
+        BranchTrack after = before with { Presentation = next };
+        Apply(new(
+            () =>
+            {
+                _branchWorkspace.Branches[index] = after;
+                SyncBranchAuthoring();
+            },
+            () =>
+            {
+                _branchWorkspace.Branches[index] = before;
+                SyncBranchAuthoring();
+            },
+            false, EditorOnly: true, Group: group));
+    }
+
     internal bool CommitBranchSource(string id, JObject source)
     {
         BranchTrack? branch = FindBranch(id);
         if (branch is null)
             return false;
-        var clean = (JObject)source.DeepClone();
-        clean.Remove(BranchWorkspaceData.RootKey);
-        clean.Remove("sharpFaiBranches");
-        return UpdateBranch(branch with { Revision = branch.Revision + 1, Source = clean });
+        return UpdateBranch(WithBranchSource(branch, (JObject)source.DeepClone()));
     }
 
-    internal JObject BuildRootForWrite()
+    private static BranchTrack WithBranchSource(BranchTrack branch, JObject source)
+    {
+        source.Remove(BranchWorkspaceData.RootKey);
+        source.Remove("sharpFaiBranches");
+        return branch with { Revision = branch.Revision + 1, Source = source };
+    }
+
+    internal IReadOnlyList<BranchTrack> SnapshotBranches(BranchDraft? draft)
+    {
+        var branches = Branches;
+        if (draft is not { } active) return branches;
+        return branches.Select(branch => branch.Id == active.Id
+            ? WithBranchSource(branch, active.Document.SnapshotForPlayback().root)
+            : branch).ToArray();
+    }
+
+    internal JObject BuildRootForWrite(BranchDraft? draft = null)
     {
         if (_branchWorkspace is null)
             return _level.root;
-        SyncBranchAuthoring();
-        return _branchWorkspace.BuildCompositionRoot();
+        _branchWorkspace.UpdateMainSource(_level.root);
+        return _branchWorkspace.BuildCompositionRoot(SnapshotBranches(draft));
     }
 
-    internal JObject BuildRootForBackup()
+    internal BranchCompositionResult ComposeBranches(IReadOnlyList<BranchTrack> branches)
     {
+        if (_branchWorkspace is null)
+            throw new InvalidOperationException("This chart has no branch tracks to export.");
+        _branchWorkspace.UpdateMainSource(_level.root);
+        return _branchWorkspace.Compose(branches);
+    }
+
+    internal JObject BuildRootForBackup(BranchDraft? draft = null)
+    {
+        var root = (JObject)_level.root.DeepClone();
         if (_branchWorkspace is not null)
-            SyncBranchAuthoring();
-        return (JObject)_level.root.DeepClone();
+        {
+            _branchWorkspace.UpdateMainSource(_level.root);
+            root[BranchWorkspaceData.RootKey] = _branchWorkspace.CreateJson(SnapshotBranches(draft));
+        }
+        return root;
     }
 
     internal string NextBranchName(string prefix = "分轨 ")

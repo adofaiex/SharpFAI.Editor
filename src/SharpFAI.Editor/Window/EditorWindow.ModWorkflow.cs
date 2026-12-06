@@ -35,7 +35,7 @@ internal sealed partial class EditorWindow
             string file = AbsoluteFile(path, ".adofai", ".json");
             editor.FinishNumericEdit();
             CheckRevision(revision);
-            if (editor._document.Modified && !discardUnsaved)
+            if (editor.HasUnsavedChartChanges && !discardUnsaved)
                 throw new InvalidOperationException("The open chart has unsaved changes. Save it first or explicitly allow discarding them.");
             long started = Stopwatch.GetTimestamp();
             var document = new EditorDocument(file);

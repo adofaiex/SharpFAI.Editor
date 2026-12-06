@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Presentation;
 using SharpFAI.Player.Engine;
 using SharpFAI.Serialization;
 using System.Security.Cryptography;
@@ -23,6 +24,20 @@ internal static class EditorFileStorage
 
     internal static void SaveChartWithAssets(string destination, Level level, string sourceDirectory, bool overwrite = true)
         => SaveChartWithAssets(destination, level.root, sourceDirectory, overwrite);
+
+    internal static string SaveMultiTrackOutput(string path, JObject chart, string sourcePath)
+    {
+        if (!string.Equals(Path.GetExtension(path), ".adofai", StringComparison.OrdinalIgnoreCase))
+            path += ".adofai";
+        string destination = Path.GetFullPath(path);
+        string source = Path.GetFullPath(sourcePath);
+        if (string.Equals(source, destination, OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) || File.Exists(destination))
+            throw new IOException(L.IsChinese ? "请为成品选择一个尚未存在的 .adofai 文件名。"
+                : "Choose an unused .adofai filename for the exported output.");
+        SaveChartWithAssets(destination, chart, Path.GetDirectoryName(source)!, overwrite: false);
+        return destination;
+    }
 
     internal static void SaveChartWithAssets(string destination, JObject chart, string sourceDirectory,
         bool overwrite = true)

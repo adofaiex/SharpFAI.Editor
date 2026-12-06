@@ -277,7 +277,8 @@ public sealed unsafe partial class LevelRenderer
         _audioNeedsResync = true;
     }
 
-    internal void FollowPreviewClock(double seconds, bool playing, bool discontinuity, bool runtimeTrack)
+    internal void FollowPreviewClock(double seconds, bool playing, bool discontinuity, bool runtimeTrack,
+        double? audioStartTime = null)
     {
         if (_floors.Count == 0 || IsLoading)
             return;
@@ -317,7 +318,7 @@ public sealed unsafe partial class LevelRenderer
             UpdateDecorationTriggers(manual: false);
         if (discontinuity && runtimeTrack)
             UpdateAutomaticTrail(target, rebuildHistory: true);
-        SyncAudio();
+        SyncAudioFrom(audioStartTime);
     }
 
     /// <summary>

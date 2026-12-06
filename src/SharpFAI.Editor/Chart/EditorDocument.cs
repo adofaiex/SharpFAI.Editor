@@ -7,6 +7,7 @@ using SharpFAI.Editor.Timing;
 using SharpFAI.Player.Engine;
 using SharpFAI.Player.Engine.Events;
 using SharpFAI.Serialization;
+using SharpFAI.Util;
 
 namespace SharpFAI.Editor.Chart;
 
@@ -174,9 +175,6 @@ internal sealed partial class EditorDocument
         }
     }
 
-    internal static bool IsAntennaTimingAction(string type) =>
-        type is not ("ScaleRadius" or "PlanetRadius") && LevelRenderer.EditorTimingActionTypes.Contains(type);
-
     internal bool CopyAntennaTimingActions(int floor, List<(string Type, double Duration)> actions)
     {
         actions.Clear();
@@ -197,7 +195,7 @@ internal sealed partial class EditorDocument
             }
             if (item is not JObject action) return;
             string type = Type(action);
-            if (!IsAntennaTimingAction(type) || !IsActiveFloorEvent(action)) return;
+            if (!FloorTimingEvents.Contains(type) || !IsActiveFloorEvent(action)) return;
             double duration = type == "Pause" ? 1 : 0;
             if (type is "Pause" or "Hold" && action["duration"] is JValue value)
             {
@@ -506,8 +504,11 @@ internal sealed partial class EditorDocument
             (clipboard.Angles[0] != 999 && SameDirection(clipboard.Angles[0], IncomingAngle(floor) + 180)))
             return null;
 
-        // A whole-tile paste copies the source's events as-is onto newly inserted floors.
-        JObject[] decorations = includeDecorations ? clipboard.Decorations : [];
+        // Main-track pastes retain all events; branches only add timing events to inserted floors.
+        if (IsBranchDocument)
+            clipboard = clipboard with { Actions = clipboard.Actions.Where(item =>
+                BranchEventRules.AllowsEventType(true, Type(item))).ToArray() };
+        JObject[] decorations = includeDecorations && !IsBranchDocument ? clipboard.Decorations : [];
         if (replace)
             ReplaceTiles(first, last, clipboard, decorations);
         else
@@ -721,8 +722,9 @@ internal sealed partial class EditorDocument
     }
 
     public bool CanAddEvent(int floor, string type) =>
-        EditorCatalog.ExclusiveEventSlot(type) is not { } slot ||
-        !Events(floor).Any(item => EditorCatalog.ExclusiveEventSlot(Type(item)) == slot);
+        BranchEventRules.AllowsEventType(IsBranchDocument, type) &&
+        (EditorCatalog.ExclusiveEventSlot(type) is not { } slot ||
+         !Events(floor).Any(item => EditorCatalog.ExclusiveEventSlot(Type(item)) == slot));
 
     public bool PasteTileContents(int first, int last, TileClipboard clipboard, bool includeDecorations, bool overwrite,
         EditorCatalog? catalog = null)
@@ -744,21 +746,25 @@ internal sealed partial class EditorDocument
         {
             int offset = repeat ? 0 : floor - first;
             if (!actions.Contains(offset) && !decorations.Contains(offset)) continue;
-            if (overwrite) replaced.Add(floor);
+            int before = events.Count;
             CopyPastedEvents(floor, actions[offset], events, overwrite, catalog);
-            if (includeDecorations)
+            if (overwrite && (!IsBranchDocument || events.Count != before)) replaced.Add(floor);
+            if (includeDecorations && !IsBranchDocument)
                 foreach (JObject item in decorations[offset])
                     objects.Add(CopyAtFloor(item, floor, null, LastFloor));
         }
 
         var removed = replaced.Count == 0 ? [] : _actions.Select((item, index) => (Item: item, Index: index))
-            .Where(entry => TryReadFloor(entry.Item, out int floor) && replaced.Contains(floor)).ToArray();
+            .Where(entry => TryReadFloor(entry.Item, out int floor) && replaced.Contains(floor) &&
+                BranchEventRules.AllowsEventType(IsBranchDocument, entry.Item is JObject item ? Type(item) : "Twirl")).ToArray();
         ApplyPastedItems(events, objects, removed);
         return replaced.Count != 0 || events.Count != 0 || objects.Count != 0;
     }
 
     public void PasteEvents(int floor, IEnumerable<JObject> items, bool decoration)
     {
+        if (decoration && IsBranchDocument)
+            return;
         List<JObject> events = [];
         List<JObject> objects = [];
         if (decoration)
@@ -776,8 +782,8 @@ internal sealed partial class EditorDocument
         foreach (JObject item in actions)
         {
             string type = Type(item);
-            if (floor == 0 && catalog?.Find(type)?.AllowFirstFloor == false &&
-                !BranchEventRules.AllowsFirstFloorEvent(IsBranchDocument, false, type)) continue;
+            if (!BranchEventRules.AllowsEventOnFloor(IsBranchDocument, floor,
+                    catalog?.Find(type)?.AllowFirstFloor != false, type)) continue;
             if (EditorCatalog.ExclusiveEventSlot(type) is { } slot)
             {
                 occupied ??= overwrite ? new(StringComparer.Ordinal) : Events(floor)
@@ -810,7 +816,7 @@ internal sealed partial class EditorDocument
 
     public bool Add(JObject value, bool decoration)
     {
-        if (!decoration && !CanAddEvent(Floor(value), Type(value)))
+        if (decoration ? IsBranchDocument : !CanAddEvent(Floor(value), Type(value)))
             return false;
         if (value.Parent is not null)
             value = (JObject)value.DeepClone();
@@ -898,6 +904,7 @@ internal sealed partial class EditorDocument
 
     public void PasteDecorations(IEnumerable<JObject> selection)
     {
+        if (IsBranchDocument) return;
         JObject[] copies = selection.Select(item => (JObject)item.DeepClone()).ToArray();
         if (copies.Length != 0)
             Apply(new(
@@ -907,6 +914,7 @@ internal sealed partial class EditorDocument
 
     public void PasteDecorationsOnTiles(JObject[] selection, int first, int last)
     {
+        if (IsBranchDocument) return;
         List<JObject> copies = [];
         for (int floor = first; floor <= last; floor++)
             foreach (JObject item in selection)
@@ -967,10 +975,10 @@ internal sealed partial class EditorDocument
         _savedRevision = _revision;
     }
 
-    internal IEnumerable<(string Text, bool Last)> BackupChunks()
+    internal IEnumerable<(string Text, bool Last)> BackupChunks(BranchDraft? draft = null)
     {
         const int ChunkSize = 32 * 1024;
-        JObject backupRoot = BuildRootForBackup();
+        JObject backupRoot = BuildRootForBackup(draft);
         using var text = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
         using var json = new JsonTextWriter(text);
         var buffer = text.GetStringBuilder();
@@ -1023,9 +1031,9 @@ internal sealed partial class EditorDocument
     public Level SnapshotForPlayback() => _actions.Count >= CompactPlaybackActionCount
         ? _level.CreateSnapshot(PlaybackPath, CopyPlaybackAction) : _level.CreateSnapshot(PlaybackPath);
 
-    public Level SnapshotForOutput() => _branchWorkspace is null
+    public Level SnapshotForOutput(BranchDraft? draft = null) => _branchWorkspace is null
         ? SnapshotForPlayback()
-        : ToLevel(BuildRootForWrite());
+        : ToLevel(BuildRootForWrite(draft));
 
     private static JToken CopyPlaybackAction(JToken item) => TwirlEventToken.Pack(item) ?? item.DeepClone();
 
@@ -1351,7 +1359,7 @@ internal sealed partial class EditorDocument
 
     public void PositionTiles(int first, int last, double x, double y)
     {
-        if (first < 0 || last > LastFloor || first > last || !double.IsFinite(x) || !double.IsFinite(y) ||
+        if (IsBranchDocument || first < 0 || last > LastFloor || first > last || !double.IsFinite(x) || !double.IsFinite(y) ||
             Math.Abs(x) + Math.Abs(y) < 1e-9) return;
         bool single = first == last;
         var changes = new List<(JObject Item, JObject? Before, JObject After)>();

@@ -11,11 +11,23 @@ internal static class BranchPlaybackTiming
     public static double RendererTime(double branchOrigin, double localTime) =>
         branchOrigin + Math.Max(0, localTime);
 
-    public static void NormalizePreviewOrigin(JObject settings)
+    public static (double Start, double End) SelectionWindow(double anchorTime, IReadOnlyList<double> branchEntries, int floor)
+    {
+        double start = Math.Max(0, anchorTime + branchEntries[floor] - branchEntries[0]);
+        double end = anchorTime + branchEntries[^1] - branchEntries[0];
+        // The final branch tile must still be a valid start position when it outlasts the main track.
+        return (start, Math.Max(start + .001, end));
+    }
+
+    public static void ConfigurePreviewSettings(JObject settings)
     {
         settings["offset"] = 0;
         settings["separateCountdownTime"] = false;
         settings["countdownTicks"] = 0;
+        settings.Remove("songFilename");
+        // The branch's audition slider controls its own gain, even when the main chart has no hitsound.
+        settings["hitsound"] = "Kick";
+        settings["hitsoundVolume"] = 100;
     }
 
     public static int FloorAt(IReadOnlyList<double> entryTimes, double rendererTime)

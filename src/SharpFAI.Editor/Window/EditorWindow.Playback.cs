@@ -42,6 +42,7 @@ internal sealed unsafe partial class EditorWindow
     private bool _pendingEffects;
     private double _lastPreviewEdit;
     private bool _startPlayback;
+    private (EditorDocument Document, int Floor)? _branchPlaybackStart;
     private PlaybackRate _playbackRate;
     private bool _manualPlay;
     private bool _noFail;
@@ -80,7 +81,8 @@ internal sealed unsafe partial class EditorWindow
 
     private static void InitializePlayback() => Shader.SourceResolver = ShaderLibrary.ResolveForEngine;
 
-    private void SwitchPlaybackView(PlaybackView view, PlaybackRate rate = PlaybackRate.Normal, int? startFloor = null)
+    private void SwitchPlaybackView(PlaybackView view, PlaybackRate rate = PlaybackRate.Normal, int? startFloor = null,
+        (EditorDocument Document, int Floor)? branchStart = null)
     {
         double multiplier = EditorCanvasInput.PlaybackMultiplier(_playbackSpeed, rate);
         if (view is PlaybackView.Auto or PlaybackView.Manual &&
@@ -91,11 +93,28 @@ internal sealed unsafe partial class EditorWindow
             return;
         }
         PlaybackView previous = _playbackView;
+        if (previous == PlaybackView.Manual && view != PlaybackView.Manual)
+            ReleasePlaybackInput();
+#if ANDROID
+        if (view != PlaybackView.Manual)
+        {
+            _androidSoftKeyboard = false;
+            CancelAndroidManualTouches();
+        }
+#endif
         EndTimelineRangePreview();
         StopPlaybackLoop();
         _playbackView = view;
+        if (view != PlaybackView.Edit)
+        {
+            _holdBranchEditView = false;
+            _branchExitFocusFloor = null;
+        }
         if (view != PlaybackView.Edit) _playback?.ClearEditorInsertedTrack();
         _startPlayback = view is PlaybackView.Auto or PlaybackView.Manual;
+        _branchPlaybackStart = branchStart;
+        if (view == PlaybackView.Edit || _startPlayback && (previous == PlaybackView.Edit || startFloor is not null))
+            _playback?.SetEditorPlaybackEnd(0);
         if (_startPlayback)
         {
             _playbackRate = rate;
@@ -184,9 +203,14 @@ internal sealed unsafe partial class EditorWindow
     {
         StopPlaybackLoop();
         _startPlayback = false;
+        _branchPlaybackStart = null;
         _playback?.Pause();
         _playback?.SetManualPlay(false);
         _playbackView = PlaybackView.Preview;
+#if ANDROID
+        _androidSoftKeyboard = false;
+        CancelAndroidManualTouches();
+#endif
     }
 
     private void StopPlaybackLoop()
@@ -327,7 +351,23 @@ internal sealed unsafe partial class EditorWindow
             _documentLoadStarted = 0;
         }
 
-        if (_playbackFloor is int requestedFloor)
+        if (_startPlayback && _branchPlaybackStart is { } branchStart)
+        {
+            _branchPlaybackStart = null;
+            _playbackFloor = null;
+            try
+            {
+                if (!TrySeekBranchPlaybackStart(renderer, branchStart.Document, branchStart.Floor))
+                    throw new InvalidOperationException(L.IsChinese ? "无法定位到所选分轨砖块。" : "Could not locate the selected branch tile.");
+            }
+            catch (Exception error)
+            {
+                ReturnToEdit();
+                ShowError(error);
+                return;
+            }
+        }
+        else if (_playbackFloor is int requestedFloor)
         {
             int last = renderer.FloorCount - (_startPlayback ? 2 : 1);
             if (renderer.IsPlaying)
@@ -553,6 +593,15 @@ internal sealed unsafe partial class EditorWindow
 
             DrawPlaybackImage(size);
             _playbackHovered = ImGui.IsItemHovered() != 0;
+#if ANDROID
+            if (ImGui.IsItemVisible() != 0)
+            {
+                ImVec2 canvasMin = ImGui.GetItemRectMin();
+                ImVec2 canvasMax = ImGui.GetItemRectMax();
+                _androidPlaybackCanvasMin = new Vector2(canvasMin.x, canvasMin.y);
+                _androidPlaybackCanvasMax = new Vector2(canvasMax.x, canvasMax.y);
+            }
+#endif
 
             if (ready && renderer is not null && _playbackView == PlaybackView.Preview)
                 NavigatePlaybackPreview(renderer, selectTiles: !_canvasOnly && !_playbackFramePending);
@@ -612,6 +661,9 @@ internal sealed unsafe partial class EditorWindow
                 bool noFail = _noFail;
                 if (ToolbarToggle("NoFail", ref noFail))
                     SetNoFail(noFail);
+#if ANDROID
+                DrawAndroidManualKeyboardToggle();
+#endif
             }
             else if (!_showTimeline)
             {
@@ -630,9 +682,9 @@ internal sealed unsafe partial class EditorWindow
 
     private void DrawPlaybackImage(ImVec2 size)
     {
+        DrawInteractiveCanvasImage("##playback-image", size, _playbackFrameAvailable ? _playbackTexture : 0);
         if (_playbackFrameAvailable)
         {
-            ImGui.Image(new ImTextureRef { _TexID = (uint)_playbackTexture }, size, WidgetDraw.V2(0, 1), WidgetDraw.V2(1, 0));
             if (!_canvasOnly && _modUi is not null && HasCurrentPlayback && _playback is { } renderer)
             {
                 var draw = ImGui.GetWindowDrawList();
@@ -642,10 +694,17 @@ internal sealed unsafe partial class EditorWindow
                 DrawFloorAntennas(draw, start, end, renderer);
             }
         }
-        else
-            ImGui.Dummy(size);
         if (!_canvasOnly)
             DrawSpeedIndicator(ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+    }
+
+    internal static void DrawInteractiveCanvasImage(string id, ImVec2 size, int texture)
+    {
+        // Own the mouse press over the canvas. Blank space around it remains a window drag region.
+        ImGui.InvisibleButton(id, size, (int)ImGuiButtonFlags.ImGuiButtonFlags_MouseButtonLeft);
+        if (texture != 0 && ImGui.IsItemVisible() != 0)
+            ImDrawList.AddImage(ImGui.GetWindowDrawList(), new ImTextureRef { _TexID = (uint)texture },
+                ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), WidgetDraw.V2(0, 1), WidgetDraw.V2(1, 0), uint.MaxValue);
     }
 
     private void NavigatePlaybackPreview(LevelRenderer renderer, bool selectTiles)
@@ -839,6 +898,7 @@ internal sealed unsafe partial class EditorWindow
 
         int? floor = _displayedRevision?.Document == _document && _playback is { Level: not null } renderer
             ? Math.Clamp(renderer.CurrentIndex, 0, _document.LastFloor) : null;
+        KeepBranchViewOnReturnToEdit(selectPlaybackFloor);
         SwitchPlaybackView(PlaybackView.Edit);
         if (floor is int index)
         {
@@ -854,7 +914,7 @@ internal sealed unsafe partial class EditorWindow
         if (pressed && _settingsWindow.IsOpen)
             return;
         if (_playbackView != PlaybackView.Manual || !HasCurrentPlayback || _playback is not { } renderer ||
-            args.IsRepeat || args.Key is Keys.Unknown or Keys.LeftAlt or Keys.RightAlt or
+            args.IsRepeat || args.Key is Keys.Space or Keys.Unknown or Keys.LeftAlt or Keys.RightAlt or
                 Keys.LeftControl or Keys.RightControl or Keys.LeftSuper or Keys.RightSuper ||
             pressed && ImGui.GetIO()->WantTextInput != 0)
             return;
@@ -871,11 +931,6 @@ internal sealed unsafe partial class EditorWindow
                        !renderer.IsPlaying && args.Key is Keys.Enter or Keys.KeyPadEnter))
         {
             renderer.Play();
-            return;
-        }
-        if (args.Key == Keys.Space)
-        {
-            if (pressed) renderer.TogglePlay();
             return;
         }
         renderer.PlayInput.Push(args.Key, pressed, _playbackClock.Elapsed.TotalSeconds);

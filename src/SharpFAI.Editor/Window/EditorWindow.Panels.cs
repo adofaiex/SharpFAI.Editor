@@ -7,6 +7,7 @@ using SharpFAI.Editor.Chart.Branches;
 using SharpFAI.Editor.Inspector;
 using SharpFAI.Editor.Presentation;
 using SharpFAI.Editor.Widgets;
+using SharpFAI.Util;
 using static SharpFAI.Editor.Widgets.EditorControls;
 
 namespace SharpFAI.Editor;
@@ -23,7 +24,7 @@ internal sealed unsafe partial class EditorWindow
     private string _eventSearch = "";
     private (string Query, CultureInfo Language)? _eventSearchKey;
     private string[] _eventSearchResults = [];
-    private (int Category, string Search) _eventPaletteScrollKey;
+    private (int Category, string Search, bool Branch) _eventPaletteScrollKey;
     private readonly EventPaletteIcons _eventPaletteIcons = new();
 
     private void DrawSettings()
@@ -695,7 +696,11 @@ internal sealed unsafe partial class EditorWindow
     {
         float searchWidth = Math.Clamp(ImGui.GetContentRegionAvail().x * .34f, 1,
             Math.Max(155 * _uiScale, ButtonWidth(L.T("SearchEvents"))));
-        DrawEventCategories(searchWidth);
+        bool branch = _document.IsBranchDocument;
+        if (branch)
+            ImGui.TextUnformatted(L.IsChinese ? "分轨时间事件" : "Branch timing events");
+        else
+            DrawEventCategories(searchWidth);
         ContinueToolbar(searchWidth);
         ImGui.SetNextItemWidth(Math.Clamp(ImGui.GetContentRegionAvail().x, 1, searchWidth));
         if (EditText("##event-search", L.T("SearchEvents"), _eventSearch, true) is { } search)
@@ -742,9 +747,10 @@ internal sealed unsafe partial class EditorWindow
             tileSide = eventHeight = Math.Max(tileSide, expandedSide);
         }
         int childFlags = scroll ? (int)ImGuiWindowFlags.ImGuiWindowFlags_AlwaysVerticalScrollbar : 0;
-        if (_eventPaletteScrollKey != (_category, _eventSearch) || !scroll)
+        var scrollKey = (_category, _eventSearch, branch);
+        if (_eventPaletteScrollKey != scrollKey || !scroll)
             ImGui.SetNextWindowScroll(WidgetDraw.V2(-1, 0));
-        _eventPaletteScrollKey = (_category, _eventSearch);
+        _eventPaletteScrollKey = scrollKey;
         if (ImGui.BeginChild("##event-buttons", WidgetDraw.V2(0, eventHeight), 0, childFlags) != 0)
         {
             int shortcut = 0;
@@ -760,7 +766,7 @@ internal sealed unsafe partial class EditorWindow
                 // Keep number-key positions stable when an event already occupies its slot.
                 int? key = null;
                 if (_hasFloorSelection && !_inspectDecoration && _rangeAnchor is null &&
-                    BranchEventRules.AllowsFirstFloorEvent(_document.IsBranchDocument,
+                    BranchEventRules.AllowsEventOnFloor(_document.IsBranchDocument, _floor,
                         definition?.AllowFirstFloor == true, definition?.Type ?? name) && shortcut < 10)
                 {
                     shortcut++;
@@ -829,29 +835,33 @@ internal sealed unsafe partial class EditorWindow
 
     private string[] PaletteEvents()
     {
-        if (_eventSearch.Length == 0) return _catalog.Categories[_category].Events;
-
         string query = _eventSearch;
+        if (_document.IsBranchDocument)
+            return FloorTimingEvents.Names.Where(name => _catalog.Find(name) is { Decoration: false } &&
+                (query.Length == 0 || Matches(name))).ToArray();
+        if (query.Length == 0) return _catalog.Categories[_category].Events;
+
         var key = (query, L.Language);
         if (_eventSearchKey != key)
         {
-            _eventSearchResults = _catalog.Categories.SelectMany(category => category.Events).Distinct().Where(name =>
-                name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                EditorCatalog.Name(name).Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            _eventSearchResults = _catalog.Categories.SelectMany(category => category.Events).Distinct().Where(Matches).ToArray();
             _eventSearchKey = key;
         }
         return _eventSearchResults;
+
+        bool Matches(string name) => name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            EditorCatalog.Name(name).Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
     private bool CanAddEvent(EditorEvent definition) =>
-        BranchEventRules.AllowsFirstFloorEvent(_document.IsBranchDocument,
+        BranchEventRules.AllowsEventOnFloor(_document.IsBranchDocument, _floor,
             definition.AllowFirstFloor, definition.Type) &&
         (definition.Decoration || _hasFloorSelection && _document.CanAddEvent(_floor, definition.Type));
 
     private JObject? PaletteToggleTarget(EditorEvent? definition) =>
         _hasFloorSelection && !_inspectDecoration && _rangeAnchor is null &&
         definition is { Decoration: false } &&
-        BranchEventRules.AllowsFirstFloorEvent(_document.IsBranchDocument,
+        BranchEventRules.AllowsEventOnFloor(_document.IsBranchDocument, _floor,
             definition.AllowFirstFloor, definition.Type) &&
         EditorCatalog.IsToggleableEvent(definition.Type)
             ? _document.Events(_floor).FirstOrDefault(item => EditorDocument.Type(item) == definition.Type)

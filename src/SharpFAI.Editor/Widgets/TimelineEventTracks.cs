@@ -2,6 +2,7 @@ using Newtonsoft.Json.Linq;
 using SharpFAI.Editor.Chart;
 using SharpFAI.Player.Engine;
 using SharpFAI.Serialization;
+using SharpFAI.Util;
 using System.Globalization;
 
 namespace SharpFAI.Editor.Widgets;
@@ -78,7 +79,7 @@ internal static class TimelineEventTracks
 
     private static Lane Classify(string type) => type switch
     {
-        "SetSpeed" or "Twirl" or "Pause" or "Hold" or "MultiPlanet" or "ScaleRadius" or "Bookmark" or "AutoPlayTiles" => Lane.Timing,
+        _ when FloorTimingEvents.Contains(type) => Lane.Timing,
         "MoveCamera" or "ShakeScreen" => Lane.Camera,
         "MoveDecorations" or "SetText" or "SetObject" or "SetParticle" or "EmitParticle" => Lane.Decoration,
         _ => Lane.Effects,

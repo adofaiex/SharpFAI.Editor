@@ -1,7 +1,9 @@
+using System.Globalization;
 using ImGui4NET;
 using Newtonsoft.Json.Linq;
 using SharpFAI.Editor.Chart;
 using SharpFAI.Editor.Chart.Branches;
+using SharpFAI.Editor.Inspector;
 using SharpFAI.Editor.Presentation;
 using SharpFAI.Editor.Widgets;
 
@@ -14,10 +16,16 @@ internal sealed unsafe partial class EditorWindow
     private string? _activeBranchId;
     private string? _renameBranchId;
     private string? _deleteBranchId;
+    private string _branchAnchorDraft = "";
     private readonly object _branchHitsoundEditGroup = new();
+    private readonly Dictionary<string, object> _branchPresentationEditGroups = [];
 
     private BranchTrack? ActiveBranch =>
         ((_branchMain ?? _document).FindBranch(_activeBranchId ?? ""));
+
+    private EditorDocument.BranchDraft? GetBranchDraft(EditorDocument main) =>
+        _branchMain == main && _branchEditor is { Modified: true } editor && _activeBranchId is { } id &&
+        main.FindBranch(id) is not null ? new(id, editor) : null;
 
     private bool CanCreateBranch() =>
         _playbackView == PlaybackView.Edit && !_inspectDecoration &&
@@ -171,17 +179,19 @@ internal sealed unsafe partial class EditorWindow
         string? renameId = null;
         string? deleteId = null;
         string? openId = null;
-        string? rebindId = null;
+        string editStart = L.IsChinese ? "修改起点…" : "Change start…";
         const ImGuiTableFlags branchTableFlags = ImGuiTableFlags.ImGuiTableFlags_BordersInnerH |
             ImGuiTableFlags.ImGuiTableFlags_RowBg | ImGuiTableFlags.ImGuiTableFlags_SizingStretchProp |
             ImGuiTableFlags.ImGuiTableFlags_NoSavedSettings;
         if (ImGui.BeginTable("##branch-list", 3, (int)branchTableFlags, default, 0) != 0)
         {
+            string rename = L.IsChinese ? "重命名" : "Rename";
+            string delete = L.IsChinese ? "删除" : "Delete";
             ImGui.TableSetupColumn("##actions", (int)ImGuiTableColumnFlags.ImGuiTableColumnFlags_WidthFixed,
-                126 * _uiScale);
+                ButtonWidth(rename) + ButtonWidth(delete) + ImGui.GetStyle()->ItemSpacing.x);
             ImGui.TableSetupColumn("##branch", (int)ImGuiTableColumnFlags.ImGuiTableColumnFlags_WidthStretch);
-            ImGui.TableSetupColumn("##repair", (int)ImGuiTableColumnFlags.ImGuiTableColumnFlags_WidthFixed,
-                98 * _uiScale);
+            ImGui.TableSetupColumn("##start", (int)ImGuiTableColumnFlags.ImGuiTableColumnFlags_WidthFixed,
+                ButtonWidth(editStart));
             foreach (BranchTrack branch in main.Branches)
             {
                 bool isActive = branch.Id == _activeBranchId;
@@ -189,14 +199,16 @@ internal sealed unsafe partial class EditorWindow
                     (branch.AnchorValid ? "" : L.IsChinese ? " · 失效" : " · invalid");
                 ImGui.TableNextRow();
                 ImGui.TableSetColumnIndex(0);
-                if (ImGui.SmallButton((L.IsChinese ? "重命名##" : "Rename##") + branch.Id) != 0)
+                if (ImGui.Button(rename + "##" + branch.Id, default) != 0)
                     renameId = branch.Id;
                 ImGui.SameLine();
-                if (ImGui.SmallButton((L.IsChinese ? "删除##" : "Delete##") + branch.Id) != 0)
+                if (ImGui.Button(delete + "##" + branch.Id, default) != 0)
                     deleteId = branch.Id;
 
                 ImGui.TableSetColumnIndex(1);
-                if (ImGui.Selectable(label, (byte)(isActive ? 1 : 0), 0, default) != 0)
+                ImGui.AlignTextToFramePadding();
+                if (ImGui.Selectable(label + "##" + branch.Id, (byte)(isActive ? 1 : 0), 0,
+                        WidgetDraw.V2(0, ImGui.GetFrameHeight())) != 0)
                     openId = branch.Id;
                 if (_renameBranchId == branch.Id)
                 {
@@ -211,13 +223,7 @@ internal sealed unsafe partial class EditorWindow
                 }
 
                 ImGui.TableSetColumnIndex(2);
-                if (!branch.AnchorValid)
-                {
-                    ImGui.BeginDisabled((byte)(CanCreateBranch() ? 0 : 1));
-                    if (ImGui.SmallButton((L.IsChinese ? "重新绑定##" : "Rebind##") + branch.Id) != 0)
-                        rebindId = branch.Id;
-                    ImGui.EndDisabled();
-                }
+                DrawBranchAnchorEditor(main, branch, editStart);
             }
             ImGui.EndTable();
         }
@@ -232,8 +238,6 @@ internal sealed unsafe partial class EditorWindow
             _deleteBranchId = deleteId;
             ImGui.OpenPopup(L.IsChinese ? "删除分轨###delete-branch" : "Delete branch###delete-branch");
         }
-        if (rebindId is not null)
-            main.UpdateBranch(main.FindBranch(rebindId)! with { AnchorFloor = _floor, AnchorValid = true });
         if (openId is not null)
             OpenBranch(openId);
 
@@ -242,6 +246,19 @@ internal sealed unsafe partial class EditorWindow
         {
             ImGui.TextUnformatted(activeBranch.Name);
             WidgetDraw.TextDisabled($"Floor {activeBranch.AnchorFloor} · {activeBranch.FloorCount} tiles · {activeBranch.Merge.TimeMode}");
+            if (_showMultiTrackWindow)
+                WidgetDraw.TextDisabled(L.IsChinese
+                    ? "请在“多轨成品”窗口中调整外观。"
+                    : "Adjust appearance in the Multi-track output window.");
+            else
+                DrawBranchPresentationEditor(main, activeBranch);
+            string preview = L.IsChinese ? "成品预览与导出…" : "Preview and export…";
+            ContinueToolbar(ButtonWidth(preview));
+            if (ImGui.Button(preview, default) != 0)
+            {
+                _showMultiTrackWindow = true;
+                _focusMultiTrackWindow = true;
+            }
             ImGui.TextUnformatted(L.IsChinese
                 ? "分轨窗口使用独立编辑历史；Ctrl+Z 只作用于当前分轨。"
                 : "This branch has an independent edit history. Ctrl+Z affects only this branch.");
@@ -271,5 +288,136 @@ internal sealed unsafe partial class EditorWindow
         }
 
         EndFramedSidePanel();
+    }
+
+    private bool DrawBranchAnchorEditor(EditorDocument document, BranchTrack branch, string label)
+    {
+        bool canEdit = _playbackView == PlaybackView.Edit && !_startPlayback && document.LastFloor > 0;
+        ImGui.PushID(branch.Id);
+        ImGui.BeginDisabled((byte)(canEdit ? 0 : 1));
+        bool opened = ImGui.Button(label + "###branch-anchor", default) != 0;
+        ImGui.EndDisabled();
+        if (opened)
+        {
+            _branchAnchorDraft = branch.AnchorFloor.ToString(CultureInfo.InvariantCulture);
+            ImGui.OpenPopup("##branch-anchor-popup");
+        }
+
+        bool changed = false;
+        if (ImGui.BeginPopup("##branch-anchor-popup") != 0)
+        {
+            if (!canEdit)
+                ImGui.CloseCurrentPopup();
+            else
+            {
+                ImGui.TextUnformatted(L.IsChinese ? $"主轨起点（1–{document.LastFloor}）"
+                    : $"Main track start (1–{document.LastFloor})");
+                ImGui.SetNextItemWidth(160 * _uiScale);
+                if (opened) ImGui.SetKeyboardFocusHere();
+                _branchAnchorDraft = EditText("##floor", "", _branchAnchorDraft, live: true, extraFlags:
+                    (int)(ImGuiInputTextFlags.ImGuiInputTextFlags_CharsDecimal |
+                          ImGuiInputTextFlags.ImGuiInputTextFlags_AutoSelectAll)) ?? _branchAnchorDraft;
+                bool enter = ImGui.IsItemFocused() != 0 &&
+                    (Pressed(ImGuiKey.ImGuiKey_Enter) || Pressed(ImGuiKey.ImGuiKey_KeypadEnter));
+                bool valid = int.TryParse(_branchAnchorDraft, NumberStyles.None, CultureInfo.InvariantCulture, out int floor) &&
+                    floor > 0 && floor <= document.LastFloor;
+                ImGui.BeginDisabled((byte)(valid ? 0 : 1));
+                bool apply = ImGui.Button(L.IsChinese ? "应用" : "Apply", default) != 0;
+                ImGui.EndDisabled();
+
+                bool canUseSelection = document == _document && CanCreateBranch();
+                ImGui.BeginDisabled((byte)(canUseSelection ? 0 : 1));
+                bool useSelection = ImGui.Button(L.IsChinese ? "使用主轨选中砖块" : "Use selected main tile", default) != 0;
+                ImGui.EndDisabled();
+                int target = useSelection ? _floor : floor;
+                if ((useSelection || valid && (apply || enter)) &&
+                    document.SetBranchAnchor(branch.Id, target))
+                {
+                    changed = !branch.AnchorValid || branch.AnchorFloor != target;
+                    ImGui.CloseCurrentPopup();
+                }
+            }
+            ImGui.EndPopup();
+        }
+        ImGui.PopID();
+        return changed;
+    }
+
+    private static readonly EditorField BranchRelativeToField = EditorCatalog.Infer("relativeTo", new JValue("Global"), "AddObject");
+    private static readonly string?[] BranchRelativeToOptions = [null, .. EditorCatalog.Options(BranchRelativeToField)!
+        .Where(option => option != "LastPosition")];
+
+    private static string BranchRelativeToLabel(string? option) => option is null
+        ? L.IsChinese ? "锚点偏移" : "Anchor offset"
+        : L.Option(option, BranchRelativeToField);
+
+    private void DrawBranchPresentationEditor(EditorDocument document, BranchTrack branch)
+    {
+        BranchPresentation presentation = branch.Presentation;
+        bool changed = false;
+        void Label(string text) => ImGui.TextUnformatted(text);
+        Label(L.Name("relativeTo", "AddObject"));
+        ImGui.SetNextItemWidth(-1);
+        if (ImGui.BeginCombo("##branch-relative-" + branch.Id, BranchRelativeToLabel(presentation.RelativeTo)) != 0)
+        {
+            foreach (string? option in BranchRelativeToOptions)
+            {
+                bool selected = option == presentation.RelativeTo;
+                if (ImGui.Selectable(BranchRelativeToLabel(option) + "###" + (option ?? "anchor-offset"),
+                        (byte)(selected ? 1 : 0), 0, default) != 0 && !selected)
+                {
+                    presentation = presentation with { RelativeTo = option };
+                    document.SetBranchPresentation(branch.Id, presentation, new object());
+                }
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+        Label(L.IsChinese ? "横向位置 / 纵向位置" : "X / Y position");
+        float x = (float)presentation.X;
+        ImGui.SetNextItemWidth(Math.Max(72 * _uiScale, ImGui.GetContentRegionAvail().x * .44f));
+        if (ImGui.DragFloat("##branch-x-" + branch.Id, ref x, .05f, -1000, 1000, "%.3f",
+                (int)ImGuiSliderFlags.ImGuiSliderFlags_AlwaysClamp) != 0)
+            changed = true;
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(-1);
+        float y = (float)presentation.Y;
+        if (ImGui.DragFloat("##branch-y-" + branch.Id, ref y, .05f, -1000, 1000, "%.3f",
+                (int)ImGuiSliderFlags.ImGuiSliderFlags_AlwaysClamp) != 0)
+            changed = true;
+        Label(L.IsChinese ? "缩放 / 透明度" : "Scale / opacity");
+        float scale = (float)presentation.Scale;
+        ImGui.SetNextItemWidth(Math.Max(72 * _uiScale, ImGui.GetContentRegionAvail().x * .44f));
+        if (ImGui.DragFloat("##branch-scale-" + branch.Id, ref scale, .5f, 1, 1000, "%.2f%%",
+                (int)ImGuiSliderFlags.ImGuiSliderFlags_AlwaysClamp) != 0)
+            changed = true;
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(-1);
+        float opacity = (float)presentation.Opacity;
+        if (ImGui.DragFloat("##branch-opacity-" + branch.Id, ref opacity, .5f, 0, 100, "%.2f%%",
+                (int)ImGuiSliderFlags.ImGuiSliderFlags_AlwaysClamp) != 0)
+            changed = true;
+        Label(L.IsChinese ? "旋转" : "Rotation");
+        ImGui.SetNextItemWidth(-1);
+        float rotation = (float)presentation.Rotation;
+        if (ImGui.DragFloat("##branch-rotation-" + branch.Id, ref rotation, .25f, -360, 360, "%.2f°",
+                (int)ImGuiSliderFlags.ImGuiSliderFlags_AlwaysClamp) != 0)
+            changed = true;
+        if (changed)
+        {
+            if (!_branchPresentationEditGroups.TryGetValue(branch.Id, out object? group))
+                _branchPresentationEditGroups[branch.Id] = group = new object();
+            document.SetBranchPresentation(branch.Id,
+                presentation with { X = x, Y = y, Scale = scale, Opacity = opacity, Rotation = rotation }, group);
+        }
+        else
+        {
+            _branchPresentationEditGroups.Remove(branch.Id);
+        }
+        if (ImGui.Button((L.IsChinese ? "重置外观##" : "Reset appearance##") + branch.Id, default) != 0)
+        {
+            document.SetBranchPresentation(branch.Id, new BranchPresentation(), new object());
+            _branchPresentationEditGroups.Remove(branch.Id);
+        }
     }
 }

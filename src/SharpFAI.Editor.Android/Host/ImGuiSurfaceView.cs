@@ -13,7 +13,7 @@ public sealed class ImGuiSurfaceView : SurfaceView
     private readonly Action<Keycode, int> _pressKey;
     private readonly InputMethodManager? _ime;
     private EditorConnection? _connection;
-    private bool _imeWanted, _multiline, _password;
+    private bool _imeWanted, _multiline, _password, _manualKeyboard;
     private uint _editorId;
 
     public ImGuiSurfaceView(Context context, Action<string> commitText, Action<Keycode, int> pressKey)
@@ -25,15 +25,18 @@ public sealed class ImGuiSurfaceView : SurfaceView
         Focusable = FocusableInTouchMode = true;
     }
 
-    public void SetImeWanted(bool wanted, bool multiline, bool password = false, uint editorId = 0)
+    public void SetImeWanted(bool wanted, bool multiline, bool password = false, uint editorId = 0,
+        bool manualKeyboard = false)
     {
-        if (wanted == _imeWanted && (!wanted || multiline == _multiline && password == _password && editorId == _editorId))
+        if (wanted == _imeWanted && (!wanted || multiline == _multiline && password == _password &&
+            editorId == _editorId && manualKeyboard == _manualKeyboard))
             return;
 
         _editorId = editorId;
         _imeWanted = wanted;
         _multiline = multiline;
         _password = password;
+        _manualKeyboard = manualKeyboard;
         RetireConnection();
         if (!wanted)
         {
@@ -58,8 +61,10 @@ public sealed class ImGuiSurfaceView : SurfaceView
         if (!_imeWanted || outAttrs is null)
             return null;
 
-        outAttrs.InputType = InputTypes.ClassText | (_multiline ? InputTypes.TextFlagMultiLine : 0) |
-            (_password ? InputTypes.TextVariationPassword | InputTypes.TextFlagNoSuggestions : 0);
+        outAttrs.InputType = InputTypes.ClassText |
+            (_manualKeyboard ? InputTypes.TextVariationVisiblePassword | InputTypes.TextFlagNoSuggestions :
+                (_multiline ? InputTypes.TextFlagMultiLine : 0) |
+                (_password ? InputTypes.TextVariationPassword | InputTypes.TextFlagNoSuggestions : 0));
         outAttrs.ImeOptions = ImeFlags.NoExtractUi | ImeFlags.NoFullscreen |
             (_multiline ? ImeFlags.NoEnterAction | (ImeFlags)ImeAction.None : (ImeFlags)ImeAction.Done) |
             (_password && OperatingSystem.IsAndroidVersionAtLeast(26) ? ImeFlags.NoPersonalizedLearning : 0);

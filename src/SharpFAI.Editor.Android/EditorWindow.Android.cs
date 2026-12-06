@@ -3,13 +3,21 @@ using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using SharpFAI.Editor.Chart;
 using SharpFAI.Editor.Inspector;
+using SharpFAI.Editor.Presentation;
+using SharpFAI.Editor.Widgets;
+using static SharpFAI.Editor.Widgets.EditorControls;
 
 namespace SharpFAI.Editor;
 
 internal sealed partial class EditorWindow
 {
     private Func<string?, Action<string>, bool>? _androidOpenDialog;
-    private Func<string?, Action<string>, bool>? _androidSaveDialog;
+    private Func<string?, Action<string?>, bool, bool>? _androidSaveDialog;
+    private Action? _androidClose;
+    private bool _androidSoftKeyboard;
+    private readonly HashSet<int> _androidGameplayTouches = [];
+    private Vector2 _androidPlaybackCanvasMin;
+    private Vector2 _androidPlaybackCanvasMax;
 
     internal EditorWindow(EditorCatalog catalog, EditorDocument document, string? commandLineLanguage)
         : base(null!)
@@ -34,8 +42,11 @@ internal sealed partial class EditorWindow
         FramebufferSize = new Vector2i(width, height);
     }
 
-    internal void RenderAndroid(double deltaSeconds) =>
+    internal void RenderAndroid(double deltaSeconds)
+    {
+        _androidPlaybackCanvasMin = _androidPlaybackCanvasMax = default;
         OnRenderFrame(new FrameEventArgs(deltaSeconds));
+    }
 
     internal unsafe void FocusAndroid(bool focused)
     {
@@ -50,6 +61,91 @@ internal sealed partial class EditorWindow
     }
 
     internal void CloseAndroid() => OnUnload();
+
+    internal bool AndroidWantsSoftKeyboard =>
+        _playbackView == PlaybackView.Manual && _androidSoftKeyboard;
+
+    internal void AndroidKeyDown(ImGuiKey key) => AndroidGameplayKey(key, pressed: true);
+
+    internal void AndroidKeyUp(ImGuiKey key) => AndroidGameplayKey(key, pressed: false);
+
+    internal void AndroidTextInput(uint codepoint)
+    {
+        if (codepoint == 0 || !AndroidWantsSoftKeyboard || !CanAcceptAndroidManualInput ||
+            _playback is not { } renderer || ResumeAndroidManualPlay(renderer))
+            return;
+        double now = _playbackClock.Elapsed.TotalSeconds;
+        int key = 0x10000 + (int)codepoint;
+        renderer.PlayInput.PushExternalKey(key, true, now);
+        renderer.PlayInput.PushExternalKey(key, false, now);
+    }
+
+    internal bool TryAndroidManualTouchDown(int pointerId, float x, float y)
+    {
+        if (!CanAcceptAndroidManualInput || !AndroidPointOverPlayback(x, y) ||
+            _playback is not { } renderer)
+            return false;
+        if (_androidGameplayTouches.Add(pointerId) && !ResumeAndroidManualPlay(renderer))
+            renderer.PlayInput.PushExternalTouch(pointerId, true, _playbackClock.Elapsed.TotalSeconds);
+        return true;
+    }
+
+    internal void AndroidManualTouchUp(int pointerId)
+    {
+        if (_androidGameplayTouches.Remove(pointerId))
+            _playback?.PlayInput.PushExternalTouch(pointerId, false, _playbackClock.Elapsed.TotalSeconds);
+    }
+
+    internal void CancelAndroidManualTouches()
+    {
+        double now = _playbackClock.Elapsed.TotalSeconds;
+        foreach (int pointerId in _androidGameplayTouches)
+            _playback?.PlayInput.PushExternalTouch(pointerId, false, now);
+        _androidGameplayTouches.Clear();
+    }
+
+    private unsafe bool CanAcceptAndroidManualInput =>
+        _playbackView == PlaybackView.Manual && HasCurrentPlayback && _playback?.PlayInput.Enabled == true &&
+        ImGui.GetCurrentContext() != null && !ShortcutOverlayOpen && ImGui.GetIO()->WantTextInput == 0;
+
+    private static bool ResumeAndroidManualPlay(SharpFAI.Player.Engine.LevelRenderer renderer)
+    {
+        if (renderer.IsPlaying && !renderer.PlaySession.Failed && !renderer.PlaySession.Completed)
+            return false;
+        renderer.Play();
+        return true;
+    }
+
+    private void AndroidGameplayKey(ImGuiKey key, bool pressed)
+    {
+        if (_playback is not { } renderer ||
+            key is ImGuiKey.ImGuiKey_None or ImGuiKey.ImGuiKey_Escape or ImGuiKey.ImGuiKey_Space or
+                ImGuiKey.ImGuiKey_LeftAlt or ImGuiKey.ImGuiKey_RightAlt or
+                ImGuiKey.ImGuiKey_LeftCtrl or ImGuiKey.ImGuiKey_RightCtrl or
+                ImGuiKey.ImGuiKey_LeftSuper or ImGuiKey.ImGuiKey_RightSuper)
+            return;
+        if (pressed && (!CanAcceptAndroidManualInput || ResumeAndroidManualPlay(renderer)))
+            return;
+        renderer.PlayInput.PushExternalKey((int)key, pressed, _playbackClock.Elapsed.TotalSeconds);
+    }
+
+    private bool AndroidPointOverPlayback(float x, float y) =>
+        _androidPlaybackCanvasMax.X > _androidPlaybackCanvasMin.X &&
+        _androidPlaybackCanvasMax.Y > _androidPlaybackCanvasMin.Y &&
+        x >= _androidPlaybackCanvasMin.X && x <= _androidPlaybackCanvasMax.X &&
+        y >= _androidPlaybackCanvasMin.Y && y <= _androidPlaybackCanvasMax.Y;
+
+    private void DrawAndroidManualKeyboardToggle()
+    {
+        string label = L.IsChinese ? "键盘" : "Keyboard";
+        ContinueToolbar(ButtonWidth(label));
+        if (_androidSoftKeyboard) PushSelected();
+        bool pressed = ImGui.Button(label + "###android-manual-keyboard", default) != 0;
+        if (_androidSoftKeyboard) ImGui.PopStyleColor();
+        if (pressed)
+            _androidSoftKeyboard = !_androidSoftKeyboard;
+        WidgetDraw.ItemTooltip(L.IsChinese ? "显示或隐藏手打软键盘" : "Show or hide the manual-play keyboard");
+    }
 
     internal bool HandleAndroidBack()
     {
@@ -68,9 +164,10 @@ internal sealed partial class EditorWindow
 
     internal void ConfigureAndroidFileDialogs(
         Func<string?, Action<string>, bool> open,
-        Func<string?, Action<string>, bool> save)
+        Func<string?, Action<string?>, bool, bool> save, Action close)
     {
         _androidOpenDialog = open;
         _androidSaveDialog = save;
+        _androidClose = close;
     }
 }

@@ -14,6 +14,43 @@ public sealed class TestPlaybackAudioSync
     private const int Frames = SampleRate * 8;
     private const BindingFlags PrivateInstance = BindingFlags.NonPublic | BindingFlags.Instance;
 
+    [Test, Explicit("Requires an OpenAL output device. ALSOFT_DRIVERS=null works for unattended tests.")]
+    public void DisposingAnotherRendererDoesNotBlockMainTrackPlayback()
+    {
+        Assert.That(AudioEngine.Initialize(), Is.True);
+        try
+        {
+            using var main = new LevelRenderer();
+            var music = new AudioClip();
+            SetField("_music", music);
+            Assert.That(music.LoadDecoded(new DecodedAudio
+                { Pcm = new byte[Frames * sizeof(short)], Channels = 1, SampleRate = SampleRate }), Is.True);
+            SetField("_audioAvailable", true);
+            SetField("_audioBackendReady", true);
+            SetField("_isPlaying", true);
+            SetField("_playTime", 2d);
+
+            ALContext context = ALC.GetCurrentContext();
+            using (var preview = new LevelRenderer { SkipAudio = true }) { }
+
+            Assert.That(AudioEngine.IsInitialized, Is.True);
+            Assert.That(ALC.GetCurrentContext(), Is.EqualTo(context));
+            var sync = typeof(LevelRenderer).GetMethod("SyncAudio", PrivateInstance)!;
+            // The start tick queues audio. The following tick can advance the chart clock.
+            Assert.That(sync.Invoke(main, null), Is.False);
+            Assert.That(music.IsOutputPlaying, Is.True);
+            Assert.That(sync.Invoke(main, null), Is.True);
+            Assert.That(AL.GetError(), Is.EqualTo(ALError.NoError));
+
+            void SetField(string name, object value) =>
+                typeof(LevelRenderer).GetField(name, PrivateInstance)!.SetValue(main, value);
+        }
+        finally
+        {
+            AudioEngine.Shutdown();
+        }
+    }
+
     [Test, Explicit("Requires a Windows default audio output and OpenAL Soft.")]
     public void ReopeningWindowsOutputPreservesTheContextAndAudioSources()
     {

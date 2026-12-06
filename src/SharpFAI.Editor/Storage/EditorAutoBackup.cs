@@ -11,8 +11,13 @@ internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider cl
     private static readonly StringComparison PathComparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
         ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private sealed record Target(EditorDocument Document, string? OriginalPath);
-    private sealed record Result(Target Target, int Version);
-    private sealed record Capture(int Version, IEnumerator<(string Text, bool Last)> Chunks) : IDisposable
+    private readonly record struct Revision(int Main, EditorDocument.BranchDraft? Draft, int Branch)
+    {
+        public static Revision Read(EditorDocument document, EditorDocument.BranchDraft? draft) =>
+            new(document.ChangeVersion, draft, draft?.Document.ChangeVersion ?? 0);
+    }
+    private sealed record Result(Target Target, Revision Version);
+    private sealed record Capture(Revision Version, IEnumerator<(string Text, bool Last)> Chunks) : IDisposable
     {
         public List<string> Data { get; } = [];
         public void Dispose() => Chunks.Dispose();
@@ -20,11 +25,11 @@ internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider cl
 
     private Target? _target;
     private long _lastCheck;
-    private int _backedUpVersion = -1;
+    private Revision? _backedUpVersion;
     private Task<Result?>? _write;
     private Capture? _capture;
 
-    public void Update(EditorDocument document)
+    public void Update(EditorDocument document, EditorDocument.BranchDraft? draft = null)
     {
         CompleteWrite(wait: false);
         long now = clock.GetTimestamp();
@@ -34,22 +39,24 @@ internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider cl
             DiscardCapture();
             _target = target = new Target(document, document.Path);
             _lastCheck = now;
-            _backedUpVersion = -1;
+            _backedUpVersion = null;
         }
 
         if (_write is not null)
             return;
-        if (_capture is { } capture && capture.Version != document.ChangeVersion)
+        var version = Revision.Read(document, draft);
+        if (_capture is { } capture && capture.Version != version)
             DiscardCapture();
         if (_capture is null)
         {
             if (clock.GetElapsedTime(_lastCheck, now) < Interval) return;
-            if (document.ChangeVersion == _backedUpVersion || !document.HasChangesToBackUp())
+            if (version == _backedUpVersion ||
+                !(document.HasChangesToBackUp() || draft?.Document.HasChangesToBackUp() == true))
             {
                 _lastCheck = now;
                 return;
             }
-            _capture = new(document.ChangeVersion, document.BackupChunks().GetEnumerator());
+            _capture = new(version, document.BackupChunks(draft).GetEnumerator());
         }
         CaptureSnapshot(target, CaptureBudget);
     }
@@ -58,7 +65,7 @@ internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider cl
     {
         if (wait && _capture is { } capture && _target is { } target)
         {
-            if (target.Document.ChangeVersion == capture.Version && target.Document.Path == target.OriginalPath)
+            if (Revision.Read(target.Document, capture.Version.Draft) == capture.Version && target.Document.Path == target.OriginalPath)
                 CaptureSnapshot(target, TimeSpan.MaxValue);
             else DiscardCapture();
         }
@@ -93,7 +100,7 @@ internal sealed class EditorAutoBackup(string fallbackDirectory, TimeProvider cl
         _capture = null;
     }
 
-    private Result? Write(Target target, int version, IReadOnlyList<string> snapshot)
+    private Result? Write(Target target, Revision version, IReadOnlyList<string> snapshot)
     {
         string fallback = Path.GetFullPath(Path.Combine(fallbackDirectory, FileName));
         if (fallback.Equals(target.OriginalPath, PathComparison))

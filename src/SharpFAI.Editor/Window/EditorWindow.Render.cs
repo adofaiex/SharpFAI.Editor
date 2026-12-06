@@ -45,7 +45,7 @@ internal sealed unsafe partial class EditorWindow
         try
         {
             FinishNumericEdit();
-            var snapshot = _document.SnapshotForOutput();
+            var snapshot = _document.SnapshotForOutput(GetBranchDraft(_document));
             var request = settings.CreateRequest(sourcePath, snapshot, _videoRenderRange);
             StartVideoJob(request, snapshot);
         }

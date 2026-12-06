@@ -10,7 +10,9 @@ internal sealed record BranchPresentation(
     double Opacity = 100,
     double Scale = 100,
     bool FadeOnPass = false,
-    bool CameraFollow = false);
+    bool CameraFollow = false,
+    double Rotation = 0,
+    string? RelativeTo = null);
 
 internal sealed record BranchTrack(
     string Id,
@@ -39,7 +41,9 @@ internal sealed record BranchTrack(
     }
 
     public BranchCompositionSource ToCompositionSource() =>
-        new(Id, Name, AnchorFloor, AnchorValid, Source, Merge, HitsoundVolume);
+        new(Id, Name, AnchorFloor, AnchorValid, Source, Merge, HitsoundVolume,
+            Presentation.X, Presentation.Y, Presentation.Scale, Presentation.Opacity, Presentation.Rotation,
+            Presentation.RelativeTo);
 
     public JObject ToJson() => new()
     {
@@ -57,6 +61,8 @@ internal sealed record BranchTrack(
             ["y"] = Presentation.Y,
             ["opacity"] = Presentation.Opacity,
             ["scale"] = Presentation.Scale,
+            ["rotation"] = Presentation.Rotation,
+            ["relativeTo"] = Presentation.RelativeTo,
             ["fadeOnPass"] = Presentation.FadeOnPass,
             ["cameraFollow"] = Presentation.CameraFollow,
         },
@@ -138,7 +144,9 @@ internal sealed record BranchTrack(
                 presentation.Value<double?>("opacity") ?? 100,
                 presentation.Value<double?>("scale") ?? 100,
                 presentation.Value<bool?>("fadeOnPass") ?? false,
-                presentation.Value<bool?>("cameraFollow") ?? false),
+                presentation.Value<bool?>("cameraFollow") ?? false,
+                presentation.Value<double?>("rotation") ?? 0,
+                presentation.Value<string>("relativeTo")),
             new(
                 timeMode,
                 merge.Value<bool?>("keepBpm") ?? true,

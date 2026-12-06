@@ -24,7 +24,7 @@ internal sealed unsafe partial class EditorWindow
         SharpFAI.Serialization.Level snapshot;
         try
         {
-            snapshot = _document.SnapshotForOutput();
+            snapshot = _document.SnapshotForOutput(GetBranchDraft(_document));
         }
         catch (Exception error)
         {

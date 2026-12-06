@@ -270,9 +270,13 @@ public sealed unsafe partial class LevelRenderer
     /// <summary>
     /// Fill the audio queues and tell the chart clock when it can advance.
     /// </summary>
-    private bool SyncAudio()
+    private bool SyncAudio() => SyncAudioFrom(null);
+
+    private bool SyncAudioFrom(double? audioStartTime)
     {
-        if (WaitingForSeekFrame) return false;
+        // A follower's host clock does not stop for rendering. A hidden or unready branch canvas
+        // must not hold its audio at a seek while the main track keeps playing.
+        if (WaitingForSeekFrame && !UseExternalPlaybackClock) return false;
         if (EnableAudioOutput && !_settings.SkipAudio)
         {
             if (!_audioBackendReady && _level is not null &&
@@ -293,7 +297,7 @@ public sealed unsafe partial class LevelRenderer
                 if (!connected) return true;
             }
         }
-        bool? mixedAudioReady = SyncModAudio();
+        bool? mixedAudioReady = SyncModAudio(audioStartTime ?? _playTime);
         if (mixedAudioReady.HasValue || !_audioAvailable || _progressScrubbing)
         {
             ClearNativeAudioBuffering();
@@ -333,8 +337,11 @@ public sealed unsafe partial class LevelRenderer
         {
             // Both tracks share this chart time. Starting either one before the other has decoded
             // leaves a permanent offset even once both OpenAL sources are producing samples.
-            musicClip?.PreparePlayback(musicTime);
-            hitsoundClip?.PreparePlayback(hitTime);
+            // On a natural branch entry _playTime may already be one frame past the first note.
+            // Start the clip from the boundary so the attack isn't skipped, without moving the visual clock back.
+            double start = audioStartTime is { } entry ? Math.Clamp(entry, 0, _playTime) : _playTime;
+            musicClip?.PreparePlayback(Math.Max(0, (start + AudioClockShift) / _pitch));
+            hitsoundClip?.PreparePlayback(Math.Max(0, (start + HitsoundClockShift) / _pitch));
             _bufferingNativeAudio = true;
             _bufferingMusic = musicClip;
             _bufferingHitsound = hitsoundClip;
@@ -454,7 +461,16 @@ public sealed unsafe partial class LevelRenderer
 
     internal double ExportDuration => AudioTimelineDuration(0.0, 0.0);
 
-    private void UpdateAudioDuration() => _duration = AudioTimelineDuration(AudioClockShift, HitsoundClockShift);
+    private double _editorPlaybackEnd;
+
+    internal void SetEditorPlaybackEnd(double end)
+    {
+        _editorPlaybackEnd = end;
+        UpdateAudioDuration();
+    }
+
+    private void UpdateAudioDuration() => _duration = Math.Max(_editorPlaybackEnd,
+        AudioTimelineDuration(AudioClockShift, HitsoundClockShift));
 
     private double AudioTimelineDuration(double musicShift, double hitsoundShift)
     {

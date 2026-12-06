@@ -34,6 +34,20 @@ public sealed class BranchPlaybackTimingTests
     }
 
     [Test]
+    public void SelectedBranchTileUsesItsExactSongTimeAndCanStartAtTheTail()
+    {
+        double[] branch = [-2, -1.75, -1.0];
+        var (start, end) = BranchPlaybackTiming.SelectionWindow(12.1, branch, 1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(start, Is.EqualTo(12.35).Within(1e-9));
+            Assert.That(end, Is.EqualTo(13.1).Within(1e-9));
+            Assert.That(BranchPlaybackTiming.SelectionWindow(12.1, branch, 2).End, Is.EqualTo(13.101).Within(1e-9));
+            Assert.That(BranchPlaybackTiming.SelectionWindow(-1, branch, 0).Start, Is.Zero);
+        });
+    }
+
+    [Test]
     public void FloorLookupUsesTheLastEntryAtOrBeforeTheRenderedTime()
     {
         double[] entries = [-2, -1, 0, .5, 1.5];
@@ -75,22 +89,28 @@ public sealed class BranchPlaybackTimingTests
     }
 
     [Test]
-    public void PreviewOriginRemovesIndependentCountdownAndSongOffset()
+    public void PreviewHasNoCountdownOrMusicAndUsesIndependentHitsounds()
     {
         JObject settings = new()
         {
             ["offset"] = 750,
             ["separateCountdownTime"] = true,
             ["countdownTicks"] = 4,
+            ["songFilename"] = "music.ogg",
+            ["hitsound"] = "None",
+            ["hitsoundVolume"] = 0,
         };
 
-        BranchPlaybackTiming.NormalizePreviewOrigin(settings);
+        BranchPlaybackTiming.ConfigurePreviewSettings(settings);
 
         Assert.Multiple(() =>
         {
             Assert.That(settings.Value<int>("offset"), Is.Zero);
             Assert.That(settings.Value<bool>("separateCountdownTime"), Is.False);
             Assert.That(settings.Value<int>("countdownTicks"), Is.Zero);
+            Assert.That(settings["songFilename"], Is.Null);
+            Assert.That(settings.Value<string>("hitsound"), Is.EqualTo("Kick"));
+            Assert.That(settings.Value<int>("hitsoundVolume"), Is.EqualTo(100));
         });
     }
 
@@ -103,7 +123,7 @@ public sealed class BranchPlaybackTimingTests
         ((JObject)root["settings"]!)["countdownTicks"] = 4;
         ((JObject)root["settings"]!)["separateCountdownTime"] = true;
         var level = new Level(root.ToObject<Dictionary<string, object>>()!);
-        BranchPlaybackTiming.NormalizePreviewOrigin((JObject)level.root["settings"]!);
+        BranchPlaybackTiming.ConfigurePreviewSettings((JObject)level.root["settings"]!);
 
         LevelRenderer.PlaybackTimeline timing =
             LevelRenderer.BuildTimeline(level, level.CreateFloors(), editor: true);

@@ -14,6 +14,10 @@ internal sealed class PlanetDecorationTrail
 
     internal int Frame { get; private set; }
 
+    // The model uses the planet's rendered diameter, independent of the atlas frame dimensions.
+    internal static float SizeMultiplier(Matrix4 model, Vector2 units) =>
+        Math.Min((model.Row0.Xy * units).Length, (model.Row1.Xy * units).Length) / SpriteRenderer.PlanetDiameter;
+
     internal ReadOnlySpan<PlanetTrail.Sample> Sample(ImageDecorationTimeline.Item item, ImageDecorationTimeline.Pose pose,
         double time, double lifetime, int frame, Vector2 position, Vector2 coordinateScale, bool timedEmission,
         double playbackRate, ref PlanetTrail.Sample[] samples)
