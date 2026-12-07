@@ -1,83 +1,125 @@
 using System.Text;
 using ImGui4NET;
 using SharpFAI.Editor.Android.Platform;
+using SharpFAI.Player;
 
 namespace SharpFAI.Editor.Android.Ui;
 
-internal enum FileDialogMode
+internal sealed class ImGuiFileDialog(IFileDialogStorage storage, float density)
 {
-    Open,
-    Save
-}
-
-internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
-{
-    private const string WindowId = "文件###sharpfai-file-dialog";
+    private sealed record PendingFile(FileDialogRequest Request, Action<string?> Completed, CancellationToken Cancellation);
+    private readonly Queue<PendingFile> _pending = new();
     private readonly byte[] _fileNameBuffer = new byte[512];
+    private FileDialogRequest _request = new("文件", []);
+    private CancellationToken _cancellation;
     private Action<string?>? _completed;
     private bool _openRequested;
     private bool _finishRequested;
     private string? _resultPath;
-    private FileDialogMode _mode;
+    private int _lastDrawFrame = -1;
     private string _rootPath = "";
     private string _currentDirectory = "";
     private string _selectedPath = "";
     private string? _error;
     private bool _confirmOverwrite;
-    private bool _allowOverwrite;
+    private bool _allFiles;
     private List<FileEntry> _entries = [];
 
-    public bool IsOpen => _completed is not null;
+    public bool IsOpen => _completed is not null || _pending.Count > 0;
 
-    public bool TryOpen(FileDialogMode mode, string? suggestedName, Action<string?> completed, bool allowOverwrite = true)
+    public bool TryOpen(FileDialogRequest request, Action<string?> completed, CancellationToken cancellation = default)
     {
-        if (IsOpen) return false;
+        _pending.Enqueue(new(request, completed, cancellation));
+        return true;
+    }
+
+    private void Start(PendingFile pending)
+    {
         StorageRoot root = storage.DefaultRoot;
-        _mode = mode;
-        _completed = completed;
+        _request = pending.Request;
+        _completed = pending.Completed;
+        _cancellation = pending.Cancellation;
         _rootPath = _currentDirectory = root.Path;
+        if (_request.InitialDirectory is { Length: > 0 } initial && Directory.Exists(initial) &&
+            storage.Roots.Any(candidate => IsAtOrInside(initial, candidate.Path)))
+            _currentDirectory = Path.GetFullPath(initial);
         _selectedPath = "";
         _error = null;
         _openRequested = true;
         _finishRequested = false;
         _resultPath = null;
         _confirmOverwrite = false;
-        _allowOverwrite = allowOverwrite;
-        SetFileName(suggestedName ?? (mode == FileDialogMode.Save ? "untitled.adofai" : ""));
+        _allFiles = false;
+        SetFileName(_request.SuggestedName ?? "");
         Refresh();
-        return true;
     }
 
-    public void Cancel() => Complete(null);
-    public void RestorePopup() => _openRequested = IsOpen;
+    public void Cancel()
+    {
+        if (_completed is not null) Complete(null);
+        else if (_pending.TryDequeue(out var pending)) pending.Completed(null);
+    }
+
+    public void CancelAll()
+    {
+        var pending = _pending.ToArray();
+        _pending.Clear();
+        Finish(null);
+        foreach (var item in pending) item.Completed(null);
+    }
+
+    public void RestorePopup()
+    {
+        _openRequested = _completed is not null;
+        _lastDrawFrame = -1;
+    }
 
     public unsafe void Draw()
     {
-        if (_completed is null)
+        if (_lastDrawFrame == ImGui.GetFrameCount()) return;
+        while (_completed is null && _pending.TryDequeue(out var next))
+        {
+            if (next.Cancellation.IsCancellationRequested) next.Completed(null);
+            else Start(next);
+        }
+        if (_completed is null) return;
+        _lastDrawFrame = ImGui.GetFrameCount();
+        if (_cancellation.IsCancellationRequested) Complete(null);
+        if (_openRequested && _finishRequested)
+        {
+            Finish(null);
             return;
+        }
+        string windowId = _request.Title + "###sharpfai-file-dialog";
         if (_openRequested)
         {
-            ImGui.OpenPopup(WindowId);
+            ImGui.OpenPopup(windowId);
             _openRequested = false;
         }
-        ImGuiIO* io = ImGui.GetIO();
+        var viewport = ImGui.GetMainViewport();
         ImGui.SetNextWindowPos(
-            V2(io->DisplaySize.x * .5f, io->DisplaySize.y * .5f),
+            V2(viewport->WorkPos.x + viewport->WorkSize.x * .5f, viewport->WorkPos.y + viewport->WorkSize.y * .5f),
             (int)ImGuiCond.ImGuiCond_Always,
             V2(.5f, .5f));
         ImGui.SetNextWindowSize(V2(
-            Math.Max(600, Math.Min(2100, io->DisplaySize.x * .88f)),
-            Math.Max(420, Math.Min(940, io->DisplaySize.y * .86f))),
-            (int)ImGuiCond.ImGuiCond_Appearing);
+            Math.Max(1, viewport->WorkSize.x * .94f),
+            Math.Max(1, viewport->WorkSize.y * .92f)),
+            (int)ImGuiCond.ImGuiCond_Always);
         const ImGuiWindowFlags flags = ImGuiWindowFlags.ImGuiWindowFlags_NoResize |
             ImGuiWindowFlags.ImGuiWindowFlags_NoMove |
             ImGuiWindowFlags.ImGuiWindowFlags_NoCollapse |
             ImGuiWindowFlags.ImGuiWindowFlags_NoSavedSettings |
             ImGuiWindowFlags.ImGuiWindowFlags_NoDocking;
         bool open = true;
-        if (ImGui.BeginPopupModal(WindowId, ref open, (int)flags) == 0)
+        var padding = ImGui.GetStyle()->FramePadding;
+        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_FramePadding,
+            V2(Math.Max(padding.x, 8 * density), Math.Max(padding.y, 7 * density)));
+        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_WindowRounding, Math.Max(ImGui.GetStyle()->WindowRounding, 8 * density));
+        bool visible = ImGui.BeginPopupModal(windowId, ref open, (int)flags) != 0;
+        ImGui.PopStyleVar(2);
+        if (!visible)
         {
-            if (!open)
+            if (!open || ImGui.IsPopupOpen(windowId) == 0)
                 Finish(null);
             return;
         }
@@ -89,19 +131,25 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
             return;
         }
 
-        ImGui.TextUnformatted(_mode == FileDialogMode.Open ? "打开谱面" : "保存谱面");
-        ImGui.SameLine();
-        ImGui.TextDisabled(_mode == FileDialogMode.Open ? "选择 .adofai 或 .json" :
-            _allowOverwrite ? "创建或覆盖 .adofai" : "创建新的 .adofai");
+        // Keep touch targets large without changing the surrounding settings window.
+        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_FramePadding,
+            V2(Math.Max(padding.x, 8 * density), Math.Max(padding.y, 7 * density)));
+        string formats = _request.Extensions.Length == 0 ? "所有文件" :
+            string.Join(" / ", _request.Extensions.Select(extension => "." + extension.TrimStart('*', '.')));
+        ImGui.TextWrapped((_request.Save ? "保存格式：" : "文件格式：") + formats);
+        if (_request.IncludeAllFiles && _request.Extensions.Length > 0)
+        {
+            if (ImGui.Checkbox("显示所有文件", ref _allFiles) != 0) Refresh();
+        }
         ImGui.Separator();
 
         DrawRoots();
-        ImGui.SameLine();
+        ContinueRow(72 * density);
         if (ImGui.Button("刷新", V2(72 * density, 0)) != 0)
             Refresh();
         if (!storage.HasExternalStoragePermission)
         {
-            ImGui.SameLine();
+            ContinueRow(148 * density);
             if (ImGui.Button("允许访问存储", V2(148 * density, 0)) != 0)
                 storage.RequestExternalStoragePermission();
         }
@@ -112,14 +160,17 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
 
         DrawEntries();
 
-        if (_mode == FileDialogMode.Save)
+        if (_request.Save)
         {
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted("文件名");
             ImGui.SameLine();
-            ImGui.SetNextItemWidth(Math.Max(220, ImGui.GetContentRegionAvail().x - 160 * density));
+            ImGui.SetNextItemWidth(-1);
             if (EditText("##file-name", _fileNameBuffer) != 0)
+            {
                 _error = null;
+                _confirmOverwrite = false;
+            }
         }
 
         if (_confirmOverwrite)
@@ -133,8 +184,8 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
         }
         else
         {
-            string action = _mode == FileDialogMode.Open ? "打开" : "保存";
-            bool enabled = _mode == FileDialogMode.Save
+            string action = _request.Save ? "保存" : "打开";
+            bool enabled = _request.Save
                 ? GetFileName().Length > 0
                 : _selectedPath.Length > 0 && File.Exists(_selectedPath);
             if (!enabled)
@@ -152,6 +203,7 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
             Cancel();
         if (_finishRequested)
             ImGui.CloseCurrentPopup();
+        ImGui.PopStyleVar();
         ImGui.EndPopup();
         if (_finishRequested)
             Finish(_resultPath);
@@ -164,7 +216,7 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
         {
             StorageRoot root = roots[index];
             if (index > 0)
-                ImGui.SameLine();
+                ContinueRow(84 * density);
             bool current = string.Equals(_rootPath, root.Path, StringComparison.OrdinalIgnoreCase);
             string label = root.Name switch
             {
@@ -188,18 +240,23 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
         ImGui.Separator();
     }
 
-    private void DrawEntries()
+    private unsafe void DrawEntries()
     {
-        float footer = (_mode == FileDialogMode.Save ? 76 : 42) * density;
-        if (ImGui.BeginChild("##entries", V2(0, -footer), 1) == 0)
+        float footer = (ImGui.GetFrameHeight() + ImGui.GetStyle()->ItemSpacing.y) * (_request.Save ? 2 : 1);
+        if (_confirmOverwrite) footer += ImGui.GetTextLineHeightWithSpacing();
+        if (ImGui.BeginChild("##entries", V2(0, Math.Max(1, ImGui.GetContentRegionAvail().y - footer)), 1) == 0)
+        {
+            ImGui.EndChild();
             return;
+        }
 
         foreach (FileEntry entry in _entries)
         {
             string label = entry.IsDirectory ? $"[目录] {entry.Name}" : entry.Name;
             bool selected = !entry.IsDirectory &&
                 string.Equals(entry.FullPath, _selectedPath, StringComparison.OrdinalIgnoreCase);
-            if (ImGui.Selectable(label, (byte)(selected ? 1 : 0), 0, default) == 0)
+            if (ImGui.Selectable(label, (byte)(selected ? 1 : 0), 0,
+                    V2(0, Math.Max(ImGui.GetTextLineHeight(), 40 * density))) == 0)
                 continue;
             if (entry.IsDirectory)
             {
@@ -208,13 +265,15 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
             }
 
             _selectedPath = entry.FullPath;
+            if (_request.Save) SetFileName(entry.Name);
             _error = null;
-            if (_mode == FileDialogMode.Open && ImGui.IsMouseDoubleClicked(0) != 0)
+            _confirmOverwrite = false;
+            if (!_request.Save && ImGui.IsMouseDoubleClicked(0) != 0)
                 Accept();
         }
 
         if (_entries.Count == 0)
-            ImGui.TextDisabled("此目录中没有可显示的谱面或文件夹");
+            ImGui.TextDisabled("此目录中没有匹配的文件或文件夹");
         ImGui.EndChild();
     }
 
@@ -231,6 +290,7 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
             _currentDirectory = Path.GetFullPath(path);
             _selectedPath = "";
             _error = null;
+            _confirmOverwrite = false;
             Refresh();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
@@ -284,11 +344,9 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
         try
         {
             DirectoryInfo directory = new(_currentDirectory);
-            if (!directory.Exists)
-                directory.Create();
             _entries = directory.EnumerateFileSystemInfos()
                 .Where(item => item is DirectoryInfo ||
-                    item is FileInfo file && AndroidStorage.IsSupportedFile(file.FullName))
+                    item is FileInfo file && _request.MatchesFile(file.FullName, _allFiles))
                 .Select(item => new FileEntry(item.Name, item.FullName, item is DirectoryInfo))
                 .OrderByDescending(item => item.IsDirectory)
                 .ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
@@ -303,11 +361,11 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
 
     private void Accept()
     {
-        if (_mode == FileDialogMode.Open)
+        if (!_request.Save)
         {
             if (!File.Exists(_selectedPath))
             {
-                _error = "请选择一个谱面文件。";
+                _error = "请选择一个文件。";
                 return;
             }
             Complete(_selectedPath);
@@ -319,13 +377,21 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
 
     private void CompleteSave(bool overwrite)
     {
-        string path = Path.Combine(_currentDirectory, GetFileName());
-        if (!Path.GetExtension(path).Equals(".adofai", StringComparison.OrdinalIgnoreCase) &&
-            !(_allowOverwrite && Path.GetExtension(path).Equals(".json", StringComparison.OrdinalIgnoreCase)))
-            path += ".adofai";
+        string path;
+        try { path = _request.GetSavePath(_currentDirectory, GetFileName()); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException)
+        {
+            _error = error.Message;
+            return;
+        }
+        if (Directory.Exists(path))
+        {
+            _error = "已经存在同名文件夹，请输入一个新文件名。";
+            return;
+        }
         if (File.Exists(path) && !overwrite)
         {
-            if (_allowOverwrite)
+            if (_request.AllowOverwrite)
                 _confirmOverwrite = true;
             else
                 _error = "文件已经存在，请输入一个新文件名。";
@@ -345,7 +411,15 @@ internal sealed class ImGuiFileDialog(AndroidStorage storage, float density)
         // Invoke after the popup has been closed: a successful save may now open another picker.
         Action<string?>? callback = _completed;
         _completed = null;
+        _finishRequested = false;
         callback?.Invoke(path);
+    }
+
+    private static unsafe void ContinueRow(float width)
+    {
+        float right = ImGui.GetCursorScreenPos().x + ImGui.GetContentRegionAvail().x;
+        if (right - ImGui.GetItemRectMax().x >= width + ImGui.GetStyle()->ItemSpacing.x)
+            ImGui.SameLine();
     }
 
     private string GetFileName()

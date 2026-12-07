@@ -342,6 +342,8 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
             throw new InvalidOperationException("ImGui_ImplOpenGL3.Init 失败");
 
         ImGui.StyleColorsDark();
+        _uiTheme.CaptureDefaults();
+        _settingsWindow.Theme = _uiTheme;
         ApplicationFont.LoadInterfaceFont(ImGui.GetIO(), 16f);
         if (!IsCommandLineCapture)
             _playbackPerformance.IsOpen = _imguiLayout.Load()?.Contains(SavedPerformanceWindow, StringComparison.Ordinal) == true;
@@ -513,6 +515,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
 
         ImGui_ImplOpenGL3.NewFrame();
         _settingsWindow.BeginFrame(io);
+        _uiTheme.Apply(_settingsWindow.PreviewTheme ?? _applicationSettings.Theme);
         ImGui.NewFrame();
         _modUi?.HandleShortcuts(rendering || _settingsWindow.IsOpen || _audioCalibration.IsOpen || _renderer.ManualPlayEnabled);
 

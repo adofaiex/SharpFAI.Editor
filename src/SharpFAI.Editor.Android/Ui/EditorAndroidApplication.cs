@@ -27,13 +27,17 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
         _apkInstaller.Configure();
         _editor.RestartArguments = _ => [];
         ExternalUrl.Opener = OpenExternalUrl;
+        ApplicationFileDialogs.Opener = _fileDialog.TryOpen;
+        ApplicationFileDialogs.DrawOverlay = _fileDialog.Draw;
         PlaybackAudio.Configure(typeof(EditorWindow).Assembly);
         _editor.ConfigureAndroidFileDialogs(
-            (_, completed) => _fileDialog.TryOpen(FileDialogMode.Open, null, path =>
+            (directory, completed) => _fileDialog.TryOpen(new("打开谱面", ["adofai", "json"], InitialDirectory: directory), path =>
             {
                 if (path is not null) completed(path);
             }),
-            (suggested, completed, overwrite) => _fileDialog.TryOpen(FileDialogMode.Save, suggested, completed, overwrite),
+            (suggested, completed, overwrite) => _fileDialog.TryOpen(new("保存谱面",
+                overwrite ? ["adofai", "json"] : ["adofai"], Save: true, SuggestedName: suggested,
+                AllowOverwrite: overwrite), completed),
             storage.Activity.FinishAndRemoveTask);
     }
 
@@ -119,10 +123,13 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
 
     public void Dispose()
     {
+        _fileDialog.CancelAll();
         if (_started)
             _editor.CloseAndroid();
         _started = false;
         ExternalUrl.Opener = null;
+        ApplicationFileDialogs.Opener = null;
+        ApplicationFileDialogs.DrawOverlay = null;
         _apkInstaller.Dispose();
     }
 

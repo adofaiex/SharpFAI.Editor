@@ -27,12 +27,9 @@ internal static class TimedEventSchedule
             int count = byFloor ? item.Enabled("floorCount", item.FloorCount) ?? 0
                 : item.Enabled("repetitions", item.Repetitions) ?? 0;
             double interval = byFloor ? 0 : Math.Max(0, item.Enabled("interval", item.Interval) ?? 1f);
-            if (!byFloor && interval <= 0)
-            {
-                continue;
-            }
-
-            Repetition repeat = new(count, interval, Math.Max(1, item.Enabled("gapLength", item.GapLength) ?? 1),
+            // The original selects beat scheduling only when the interval is positive.
+            // A zero interval falls back to floor steps, and a zero gap stays on the same floor.
+            Repetition repeat = new(count, interval, Math.Max(0, item.Enabled("gapLength", item.GapLength) ?? 1),
                 item.Enabled("executeOnCurrentFloor", item.ExecuteOnCurrentFloor) == true);
             foreach (string tag in SplitTags(item.Enabled("tag", item.Tag)))
             {
@@ -69,7 +66,7 @@ internal static class TimedEventSchedule
             double repeatedBeats = 0;
             for (long i = 0; i <= count; i++)
             {
-                long movedFloor = source + (repeat.Interval > 0 ? 0 : i * Math.Max(1, repeat.Stride));
+                long movedFloor = source + (repeat.Interval > 0 ? 0 : i * repeat.Stride);
                 if (movedFloor >= floors.Count)
                 {
                     break;
@@ -153,5 +150,6 @@ internal static class TimedEventSchedule
         return found.Count == replacements.Count;
     }
 
-    private static string[] SplitTags(string? text) => text?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [];
+    // Empty tokens are real repeat targets in the original, including the default untagged group.
+    private static string[] SplitTags(string? text) => (text ?? "").Split(' ');
 }

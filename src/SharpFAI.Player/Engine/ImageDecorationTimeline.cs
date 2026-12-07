@@ -231,9 +231,9 @@ internal sealed class ImageDecorationTimeline
                 Pivot = move.Pivot.Read(current.Pivot) ?? current.Pivot,
                 CropPivotOffset = IsText ? current.CropPivotOffset :
                     move.CropPivotOffset.Read(current.CropPivotOffset) ?? current.CropPivotOffset,
-                // The game names this field rotationOffset, but ffxMoveDecorationsPlus
-                // tweens each decoration to this authored angle rather than adding to it.
-                Rotation = move.Rotation ?? current.Rotation,
+                // SetRotation adds the tweened offset to the decoration's initial rotation.
+                // Each event targets that same base angle, without accumulating prior offsets.
+                Rotation = move.Rotation is { } rotation ? Initial.Rotation + rotation : current.Rotation,
                 Scale = scale is { } percent ? percent / 100f : current.Scale,
                 Tint = tint ?? current.Tint,
                 Opacity = opacity is { } percentOpacity ? ReadOpacity(percentOpacity, source) : current.Opacity,

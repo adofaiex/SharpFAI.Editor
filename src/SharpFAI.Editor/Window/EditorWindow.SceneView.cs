@@ -96,10 +96,7 @@ internal sealed unsafe partial class EditorWindow
         LevelRenderer? renderer = _playback;
         if (!ready || renderer is null)
         {
-            ImDrawList.AddRectFilled(draw, first, last, WidgetDraw.U32(23, 30, 39));
-            string status = renderer?.LoadError ?? (renderer?.IsLoading == true
-                ? L.F("SyncStage", L.LoadPhase(renderer.LoadPhase)) : L.T("Syncing"));
-            WidgetDraw.TextCentered(draw, first, last, WidgetDraw.U32(179, 192, 208), status);
+            DrawPlaybackSurface(draw, first, last);
             ImDrawList.PopClipRect(draw);
             return;
         }

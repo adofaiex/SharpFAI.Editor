@@ -11,6 +11,8 @@
     <PackageReference Include="NUnit" Version="4.5.1" />
     <PackageReference Include="NUnit3TestAdapter" Version="6.1.0" />
     <Compile Remove="Fixtures\**\*.cs" />
+    <Compile Include="..\..\src\SharpFAI.Editor.Android\Ui\ImGuiFileDialog.cs" Link="Android\ImGuiFileDialog.cs" />
+    <Compile Include="..\..\src\SharpFAI.Editor.Android\Platform\IFileDialogStorage.cs" Link="Android\IFileDialogStorage.cs" />
     <ProjectReference Include="..\..\src\SharpFAI.Editor\SharpFAI.Editor.csproj" />
     <ProjectReference Include="..\..\src\SharpFAI.ChartComposition\SharpFAI.ChartComposition.csproj" />
     <ProjectReference Include="..\..\examples\SharpFAI.ModExamples\SharpFAI.ModExamples.csproj" ReferenceOutputAssembly="false" />

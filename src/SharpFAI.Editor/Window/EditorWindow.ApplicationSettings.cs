@@ -11,6 +11,7 @@ internal sealed unsafe partial class EditorWindow
 {
     private readonly ApplicationSettingsStore _settingsStore = ApplicationSettingsStore.ForApplication(editor: true);
     private readonly ApplicationSettingsWindow _settingsWindow = new();
+    private readonly ApplicationThemeRuntime _uiTheme = new();
     private readonly AudioCalibrationWindow _audioCalibration = new();
     private readonly ApplicationWindowModeController _windowMode = new();
     private readonly DisplayFrameLimit _displayFrameLimit = new();

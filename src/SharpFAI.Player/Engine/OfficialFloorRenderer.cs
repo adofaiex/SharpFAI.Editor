@@ -21,6 +21,11 @@ internal sealed unsafe class OfficialFloorRenderer(GlMeshUploader uploader, int 
     private const int RowWidth = FloorsPerRow * TexelsPerFloor;
     private const string ShaderName = "Unity.ADOFAI_FloorMesh.2_glsl";
     private const string DefaultSlotCount = "#define FLOOR_TEXTURE_SLOTS 16";
+    private const long BuiltInPixelBudget = 64L * 1024 * 1024;
+    private static readonly object BuiltInPixelLock = new();
+    private static readonly Dictionary<(string Resource, bool Flip), ImageDecoder.RgbaImage> BuiltInPixels = [];
+    private static readonly Queue<(string Resource, bool Flip)> BuiltInPixelOrder = [];
+    private static long _builtInPixelBytes;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct FloorData
@@ -632,15 +637,39 @@ internal sealed unsafe class OfficialFloorRenderer(GlMeshUploader uploader, int 
             token.ThrowIfCancellationRequested();
             if (texture.External)
                 continue;
-            var image = DecodeBuiltInTexture(texture);
-            if (texture.FlipVertically)
-                ImageDecoder.FlipVertically(image.Pixels, image.Width, image.Height);
+            var image = PrepareBuiltInTexture(texture);
             prepared.Add(texture, image);
             bytes += image.Pixels.LongLength;
             if (bytes >= byteLimit)
                 break;
         }
         return prepared;
+    }
+
+    internal static ImageDecoder.RgbaImage PrepareBuiltInTexture(FloorTexture texture)
+    {
+        if (texture.External)
+            throw new ArgumentException("External textures must be read from disk.", nameof(texture));
+        var key = (texture.Resource, texture.FlipVertically);
+        lock (BuiltInPixelLock)
+        {
+            if (BuiltInPixels.TryGetValue(key, out var cached)) return cached;
+            var image = DecodeBuiltInTexture(texture);
+            if (texture.FlipVertically)
+                ImageDecoder.FlipVertically(image.Pixels, image.Width, image.Height);
+            // Embedded resources cannot change during the process. Reuse their final,
+            // read-only upload pixels across main/branch renderers and chart reloads.
+            long bytes = image.Pixels.LongLength;
+            if (bytes <= BuiltInPixelBudget)
+            {
+                while (_builtInPixelBytes + bytes > BuiltInPixelBudget && BuiltInPixelOrder.TryDequeue(out var oldest))
+                    if (BuiltInPixels.Remove(oldest, out var removed)) _builtInPixelBytes -= removed.Pixels.LongLength;
+                BuiltInPixels.Add(key, image);
+                BuiltInPixelOrder.Enqueue(key);
+                _builtInPixelBytes += bytes;
+            }
+            return image;
+        }
     }
 
     private static ImageDecoder.RgbaImage DecodeBuiltInTexture(FloorTexture texture)
@@ -684,7 +713,7 @@ internal sealed unsafe class OfficialFloorRenderer(GlMeshUploader uploader, int 
         }
         else
         {
-            image = DecodeBuiltInTexture(texture);
+            return UploadTexture(texture, PrepareBuiltInTexture(texture));
         }
 
         if (texture.FlipVertically)

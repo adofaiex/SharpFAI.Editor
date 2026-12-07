@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using ImGui4NET;
-using NativeFileDialog;
 using SharpFAI.ModApi;
 using ModRuntime = SharpFAI.Player.ModSupport.IModRuntime;
 
@@ -31,6 +30,8 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
     private readonly Queue<PendingDialog> _dialogs = new();
     private readonly List<string> _closingModals = [];
     private readonly AsyncLocal<Guid?> _commandDocument = new();
+    private readonly CancellationTokenSource _fileDialogLifetime = new();
+    private readonly CancellationToken _fileDialogToken;
     private readonly Func<CommandContext> _snapshot;
     private readonly Func<CommandContext> _commandSnapshot;
     private readonly Func<ChartRevision, ChartEditRequest, EditResult>? _edit;
@@ -60,6 +61,7 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
         Func<TransportAction, double, bool> transport, Func<ChartRevision, ChartEditRequest, EditResult>? edit = null,
         Func<CommandContext>? commandSnapshot = null)
     {
+        _fileDialogToken = _fileDialogLifetime.Token;
         Host = host;
         _snapshot = snapshot;
         _commandSnapshot = commandSnapshot ?? snapshot;
@@ -204,45 +206,49 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
         if (lease is null) return;
         try
         {
-            var job = entry.Value;
-            string title = entry.Text(job.Descriptor.TitleKey);
-            string extension = job.Descriptor.Extension;
-            string? output = NativeFileDialog.NativeFileDialog.GetFileDialog()?.SaveFile(title, "", "report." + extension,
-                new SaveFileFilter { Filter = new() { [title] = extension } });
-            if (string.IsNullOrWhiteSpace(output) || _commandSnapshot().Chart is not { } chart)
-            {
-                lease.Dispose();
-                return;
-            }
-            string destination = Path.GetFullPath(Path.HasExtension(output) ? output : output + "." + extension);
-            string staging = Path.Combine(Path.GetDirectoryName(destination)!,
-                $".sharpfai-mod-export-{Guid.NewGuid():N}.{extension}");
-            var cancellation = _customExportCancellation = CancellationTokenSource.CreateLinkedTokenSource(entry.Lifetime);
+            var cancellation = _customExportCancellation = CancellationTokenSource.CreateLinkedTokenSource(entry.Lifetime, _fileDialogToken);
             _exportProgress.Report(0);
-            _customExport = Task.Run(async () =>
-            {
-                using (lease)
-                {
-                    try
-                    {
-                        await job.Run(new(chart, staging, _exportProgress), cancellation.Token).ConfigureAwait(false);
-                        cancellation.Token.ThrowIfCancellationRequested();
-                        if (!File.Exists(staging)) throw new InvalidDataException("The Mod did not produce an export file.");
-                        File.Move(staging, destination, overwrite: true);
-                    }
-                    catch (Exception error) when (error is not OperationCanceledException)
-                    {
-                        entry.Report(error);
-                        throw;
-                    }
-                    finally { File.Delete(staging); }
-                }
-            });
+            _customExport = RunSelectedExport(entry, document, lease, cancellation.Token);
         }
         catch (Exception error)
         {
             lease.Dispose();
             entry.Report(error);
+        }
+    }
+
+    private async Task RunSelectedExport(ModRegistration<CustomExportJob> entry, Guid? document,
+        IDisposable lease, CancellationToken token)
+    {
+        using (lease)
+        {
+            string? staging = null;
+            try
+            {
+                var job = entry.Value;
+                string extension = job.Descriptor.Extension;
+                string? output = await ChoosePathAsync(new(entry.Text(job.Descriptor.TitleKey), [extension],
+                    Save: true, SuggestedName: "report." + extension), token).ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(output)) return;
+                ChartView? chart = await Dispatch(() => _snapshot().Chart?.Revision.Document == document
+                    ? _commandSnapshot().Chart : null, token).ConfigureAwait(false);
+                if (chart is null) return;
+                string destination = Path.GetFullPath(Path.HasExtension(output) ? output : output + "." + extension);
+                staging = Path.Combine(Path.GetDirectoryName(destination)!, $".sharpfai-mod-export-{Guid.NewGuid():N}.{extension}");
+                await Task.Run(async () =>
+                {
+                    await job.Run(new(chart, staging, _exportProgress), token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    if (!File.Exists(staging)) throw new InvalidDataException("The Mod did not produce an export file.");
+                    File.Move(staging, destination, overwrite: true);
+                }, token).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                entry.Report(error);
+                throw;
+            }
+            finally { if (staging is not null) File.Delete(staging); }
         }
     }
 
@@ -527,7 +533,14 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
                 }
                 catch (Exception error) { window.Entry.Report(error); open = false; }
             }
-            if (modal) { if (visible) ImGui.EndPopup(); }
+            if (modal)
+            {
+                if (visible)
+                {
+                    ApplicationFileDialogs.DrawOverlay?.Invoke();
+                    ImGui.EndPopup();
+                }
+            }
             else ImGui.End();
             if (!open || modal && !visible && ImGui.IsPopupOpen(label) == 0)
             {
@@ -750,6 +763,7 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
     public void Shutdown()
     {
         _shuttingDown = true;
+        _fileDialogLifetime.Cancel();
         _customExportCancellation?.Cancel();
         foreach (var key in _windows.Keys.ToArray()) Close(key, remember: false);
         while (_dialogs.TryDequeue(out var dialog)) dialog.Completion.TrySetResult(false);
@@ -757,6 +771,7 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
         while (_queue.TryDequeue(out var action)) action();
         Host.DisposeAsync().AsTask().GetAwaiter().GetResult();
         _customExportCancellation?.Dispose();
+        _fileDialogLifetime.Dispose();
     }
 
     public ValueTask<EditResult> CommitAsync(ChartRevision expected, ChartEditRequest edit, CancellationToken token) =>
@@ -783,7 +798,18 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
     }
 
     public ValueTask<string?> OpenFileAsync(string description, string extensions, CancellationToken token) =>
-        Dispatch(() => ChooseFile(description, extensions.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)), token);
+        ChoosePathAsync(new(description,
+            extensions.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)), token);
+
+    private async ValueTask<string?> ChoosePathAsync(FileDialogRequest request, CancellationToken token)
+    {
+        if (_shuttingDown) return null;
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(token, _fileDialogToken);
+        var completion = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool opened = await Dispatch(() => ApplicationFileDialogs.Show(request,
+            path => completion.TrySetResult(path), lifetime.Token), lifetime.Token).ConfigureAwait(false);
+        return opened ? await completion.Task.WaitAsync(lifetime.Token).ConfigureAwait(false) : null;
+    }
 
     private void DrawDialog()
     {
@@ -806,6 +832,7 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
             _dialog = null;
             ImGui.CloseCurrentPopup();
         }
+        ApplicationFileDialogs.DrawOverlay?.Invoke();
         ImGui.EndPopup();
     }
 
@@ -819,11 +846,11 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
         if (Host.SafeMode) ImGui.TextUnformatted(Tr("安全模式已关闭所有 Mod。", "Safe mode disables all Mods."));
         ImGui.BeginDisabled((byte)(acceptLocalInput ? 0 : 1));
         ImGui.BeginDisabled((byte)(_operation is null ? 0 : 1));
-        if (ImGui.Button(Tr("安装 Mod…", "Install Mod…"), default) != 0 && ChooseFile("SharpFAI Mod", ["sharpfaimod"]) is { } package)
-            Start(() => Host.InstallAsync(package));
+        if (ImGui.Button(Tr("安装 Mod…", "Install Mod…"), default) != 0)
+            Start(() => ChooseAndRun("SharpFAI Mod", ["sharpfaimod"], Host.InstallAsync));
         ImGui.SameLine();
-        if (ImGui.Button(Tr("添加开发版…", "Add development Mod…"), default) != 0 && ChooseFile("Mod JSON", ["json"]) is { } manifestFile)
-            Start(() => Host.AddDevelopmentAsync(manifestFile));
+        if (ImGui.Button(Tr("添加开发版…", "Add development Mod…"), default) != 0)
+            Start(() => ChooseAndRun("Mod JSON", ["json"], Host.AddDevelopmentAsync));
         ImGui.SameLine();
         if (ImGui.Button(Tr("刷新", "Refresh"), default) != 0) Start(Host.RefreshAsync);
         if (_status is { } status) ImGui.TextUnformatted(status);
@@ -1021,14 +1048,11 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
         _operation = Task.Run(run);
     }
 
-    private static string? ChooseFile(string description, string[] extensions)
+    private async Task ChooseAndRun(string description, string[] extensions, Func<string, Task> run)
     {
-        var dialog = NativeFileDialog.NativeFileDialog.GetFileDialog();
-        return dialog?.OpenFile(description, "", new OpenFileFilter
-        {
-            Filter = new() { [description] = [.. extensions] },
-            IncludeAllFiles = false,
-        })?.FirstOrDefault();
+        string? path = await ChoosePathAsync(new(description, extensions), _fileDialogToken).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(path) && !_shuttingDown)
+            await run(path).ConfigureAwait(false);
     }
 
     private string Tr(string zh, string en) => Host.Culture().TwoLetterISOLanguageName == "zh" ? zh : en;

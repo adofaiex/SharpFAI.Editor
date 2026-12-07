@@ -40,6 +40,60 @@ public sealed class EditorChartFilesTests
     }
 
     [Test]
+    public void NormalDiskLoadsKeepSimpleTwirlsCompactAndPreserveAllAuthoredFields()
+    {
+        string path = Path.Combine(_directory.FullName, "compact-by-default.adofai");
+        const string original = """
+            {"angleData":[0,45,90],"settings":{"bpm":120},"actions":[
+             {"floor":1,"eventType":"Twirl"},
+             {"eventType":"Twirl","floor":2},
+             {"floor":3,"eventType":"Twirl","active":false},
+             {"floor":3,"eventType":"Twirl","custom":{"keep":[1,null,"谱面"]}}
+            ],"decorations":[],"metadata":{"keep":true}}
+            """;
+        File.WriteAllText(path, original);
+        var document = new EditorDocument(path);
+        var snapshot = document.SnapshotForPlayback();
+        Assert.Multiple(() =>
+        {
+            Assert.That(snapshot.actions[0], Is.TypeOf<JRaw>());
+            Assert.That(snapshot.actions[1], Is.TypeOf<JRaw>());
+            Assert.That(snapshot.actions[2], Is.TypeOf<JObject>());
+            Assert.That(snapshot.actions[3], Is.TypeOf<JObject>());
+        });
+        var twirl = document.Events(1).Single();
+        document.Set(twirl, "active", false);
+        document.Undo();
+        document.Save(path);
+        Assert.That(JToken.DeepEquals(JObject.Parse(original), JObject.Parse(File.ReadAllText(path))), Is.True);
+    }
+
+    [Test]
+    public void FromRootClonesOnceWithoutMaterializingCompactTokensOrSharingEditableData()
+    {
+        var root = new JObject
+        {
+            ["settings"] = new JObject { ["bpm"] = 120 },
+            ["angleData"] = new JArray(0, 90),
+            ["actions"] = new JArray(SharpFAI.Serialization.TwirlEventToken.Create(1)),
+            ["decorations"] = new JArray(),
+            ["metadata"] = new JObject { ["keep"] = new JArray(1, "value", null) },
+        };
+        var document = EditorDocument.FromRoot(null, root);
+        Assert.That(document.SnapshotForPlayback().actions[0], Is.TypeOf<JRaw>());
+        document.Set(document.Settings, "bpm", 240);
+        document.Set(document.Events(1).Single(), "active", false);
+        var snapshot = document.SnapshotForPlayback();
+        snapshot.root["metadata"]!["keep"]![0] = 9;
+        Assert.Multiple(() =>
+        {
+            Assert.That(root["settings"]!["bpm"]!.Value<int>(), Is.EqualTo(120));
+            Assert.That(root["actions"]![0], Is.TypeOf<JRaw>());
+            Assert.That(document.SnapshotForPlayback().root["metadata"]!["keep"]![0]!.Value<int>(), Is.EqualTo(1));
+        });
+    }
+
+    [Test]
     public void FloorAntennaIncludesPackedTwirlsAndSkipsDisabledActions()
     {
         string path = Path.Combine(_directory.FullName, "antennas.adofai");

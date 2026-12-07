@@ -37,6 +37,7 @@ public sealed record ApplicationSettings
     public int FrameLimit { get; init; }
     public bool ShowFrameRate { get; init; } = true;
     public float UiScale { get; init; } = 1f;
+    public ApplicationThemeSettings Theme { get; init; } = new();
     public bool ShowTimelineTimingEvents { get; init; } = true;
     public bool ShowTimelineEffectEvents { get; init; } = true;
     public string FirePlanetColor { get; init; } = DefaultFireColor;
@@ -73,6 +74,7 @@ public sealed record ApplicationSettings
         WindowMode = WindowMode == ApplicationWindowMode.Fullscreen ? WindowMode : ApplicationWindowMode.Windowed,
         FrameLimit = FrameLimit is 30 or 60 or 120 or 144 or 240 ? FrameLimit : 0,
         UiScale = float.IsFinite(UiScale) ? Math.Clamp(UiScale, .75f, 2f) : 1f,
+        Theme = (Theme ?? new()).Normalize(),
         FirePlanetColor = TryParsePlanetColor(FirePlanetColor, out int fire) ? FormatPlanetColor(fire) : DefaultFireColor,
         IcePlanetColor = TryParsePlanetColor(IcePlanetColor, out int ice) ? FormatPlanetColor(ice) : DefaultIceColor,
         VisibleDecorations = VisibleDecorations & DecorationKinds.All,

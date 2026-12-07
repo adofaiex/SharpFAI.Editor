@@ -277,6 +277,8 @@ internal static class PlaybackEventBinder
         item.Source = source;
         if (item is AddObjectDecoration obj)
             obj.ObjectType = obj.ObjectType switch { "0" => "Floor", "1" => "Planet", "2" => "PlayerBubble", _ => obj.ObjectType };
+        if (item is RepeatEvents repeat)
+            repeat.RepeatType = repeat.RepeatType switch { "0" => "Beat", "1" => "Floor", _ => repeat.RepeatType };
         if (item is AddImageDecoration image)
             MigrateDecoration(image, sourceToken, settings);
         if (item is AddImageDecoration or MoveImageDecoration && (int?)settings?["version"] == 7 &&

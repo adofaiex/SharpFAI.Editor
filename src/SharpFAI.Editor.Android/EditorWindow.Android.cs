@@ -82,7 +82,7 @@ internal sealed partial class EditorWindow
 
     internal bool TryAndroidManualTouchDown(int pointerId, float x, float y)
     {
-        if (!CanAcceptAndroidManualInput || !AndroidPointOverPlayback(x, y) ||
+        if (!CanAcceptAndroidManualInput || !AndroidPointOverPlayback(x, y) || !PlaybackCanvasReceivesPoint(x, y) ||
             _playback is not { } renderer)
             return false;
         if (_androidGameplayTouches.Add(pointerId) && !ResumeAndroidManualPlay(renderer))
@@ -119,10 +119,7 @@ internal sealed partial class EditorWindow
     private void AndroidGameplayKey(ImGuiKey key, bool pressed)
     {
         if (_playback is not { } renderer ||
-            key is ImGuiKey.ImGuiKey_None or ImGuiKey.ImGuiKey_Escape or ImGuiKey.ImGuiKey_Space or
-                ImGuiKey.ImGuiKey_LeftAlt or ImGuiKey.ImGuiKey_RightAlt or
-                ImGuiKey.ImGuiKey_LeftCtrl or ImGuiKey.ImGuiKey_RightCtrl or
-                ImGuiKey.ImGuiKey_LeftSuper or ImGuiKey.ImGuiKey_RightSuper)
+            key is ImGuiKey.ImGuiKey_None or ImGuiKey.ImGuiKey_Escape or ImGuiKey.ImGuiKey_Space)
             return;
         if (pressed && (!CanAcceptAndroidManualInput || ResumeAndroidManualPlay(renderer)))
             return;

@@ -59,6 +59,8 @@
   <data name="CheckForUpdates" xml:space="preserve"><value>Check for Updates…</value></data>
   <data name="LoadCompletedTime" xml:space="preserve"><value>Loaded in {0:F2} s</value></data>
   <data name="PlaybackTileBpm" xml:space="preserve"><value>Tile BPM {0:G6} · Effective BPM {1:G6}</value></data>
+  <data name="PlaybackCurrentBpm" xml:space="preserve"><value>Current BPM {0:G6}</value></data>
+  <data name="PlaybackEffectiveBpm" xml:space="preserve"><value>Live BPM {0:G6}</value></data>
   <data name="PlaybackTileBpmHelp" xml:space="preserve"><value>Effective BPM is 60 divided by the playback time in seconds from this tile to the next, excluding the starting countdown.</value></data>
   <data name="SetSpeedEffectiveBpm" xml:space="preserve"><value>Effective BPM</value></data>
   <data name="SetSpeedEffectiveBpmHelp" xml:space="preserve"><value>Enter the target effective BPM at the chart's pitch to update this event's BPM or multiplier.</value></data>
@@ -831,7 +833,7 @@
   <data name="PropertyUnknownValue" xml:space="preserve"><value>Use original value</value></data>
   <data name="Timeline" xml:space="preserve"><value>Timeline</value></data>
   <data name="TimelineAndEvents" xml:space="preserve"><value>Timeline and Events</value></data>
-  <data name="TimelineFloorNumber" xml:space="preserve"><value>Tile #{0}</value></data>
+  <data name="TimelineFloorNumber" xml:space="preserve"><value>Tile #{0} / {1}</value></data>
   <data name="TimelineFloorAtTime" xml:space="preserve"><value>Tile #{0} · {1}</value></data>
   <data name="TimelineTileTrack" xml:space="preserve"><value>Tiles</value></data>
   <data name="TimelineWaveformTrack" xml:space="preserve"><value>Waveform</value></data>

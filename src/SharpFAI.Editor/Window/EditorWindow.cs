@@ -35,7 +35,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         (L.IsChinese ? "辅助铺设工具" : "Frequency Track") + "###freq-track";
     private static string BranchWindow => (L.IsChinese ? "分轨" : "Branches") + "###branches";
     private static string BranchCanvasWindow => (L.IsChinese ? "分轨画布" : "Branch canvas") + "###branch-canvas";
-    private static uint EditorDockspaceId => ImGui.GetID("##editor-dockspace");
+    private static uint EditorDockspaceId => GlassDockLayout.Id;
 
     private readonly EditorRuntimePerformance _runtimePerformance = new();
     private readonly EditorGpuTiming _gpuTiming = new();
@@ -130,13 +130,17 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         ImGuiStyle.ScaleAllSizes(style, UiScale);
 #endif
         ApplyTheme(style);
+        ApplyGlassTheme(style);
+        _uiTheme.CaptureDefaults();
+        _settingsWindow.Theme = _uiTheme;
 #if ANDROID
         ApplicationFont.LoadInterfaceFont(io, 13f * UiScale);
 #else
-        ApplicationFont.LoadInterfaceFont(io, 17f);
+        ApplicationFont.LoadInterfaceFont(io, 15f);
 #endif
         LoadApplicationSettings();
         LoadEditorLayout();
+        LoadGlassWorkspace();
         _lastChartPath = _recentChart.Read();
         RememberOpenedChart();
         InitializePlayback();
@@ -199,7 +203,11 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 #endif
         FeedRemoteInput(io);
         _settingsWindow.BeginFrame(io);
+        _uiTheme.Apply(_settingsWindow.PreviewTheme ?? _applicationSettings.Theme, UiScale * _uiScale);
+        if (!_uiTheme.Settings.Metrics.ContainsKey("ScrollbarSize")) ImGui.GetStyle()->ScrollbarSize = Math.Max(18f * UiScale * _uiScale, 18f);
+        if (!_uiTheme.Settings.Metrics.ContainsKey("GrabMinSize")) ImGui.GetStyle()->GrabMinSize = Math.Max(10f * UiScale * _uiScale, 10f);
         ImGui.NewFrame();
+        BeginGlassFrame();
         if (_closeRequested)
         {
             _closeRequested = false;
@@ -214,8 +222,6 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         else
         {
             _menuBarFrameRate.Sample(args.Time);
-            DrawMenu();
-            DrawDockspace();
         }
         KeyModifiers? spaceModifiers = _spacePressModifiers;
         _spacePressModifiers = null;
@@ -236,11 +242,26 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             DrawCanvasOnly();
         else
         {
+            if (_glassPreferences.WindowedCanvas)
+            {
+                // Submit the dock host first so the main view can use its central node.
+                DrawDockspace();
+                DrawCanvas();
+            }
+            else
+            {
+                DrawCanvas();
+                UpdateGlassBackdrop();
+                DrawDockspace();
+            }
+            DrawMenu();
             DrawSettings();
             DrawDecorations();
-            DrawCanvas();
+            // Keep Tab available for branch-editing shortcuts.
+            ImGui.PushItemFlag((int)ImGuiItemFlags.ImGuiItemFlags_NoTabStop, 1);
             DrawBranchCanvasWindow();
             DrawBranches();
+            ImGui.PopItemFlag();
         }
         _speedWheels.Clear();
         if (!_canvasOnly)
@@ -262,13 +283,14 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             DrawDialogs();
             DrawCompatibleExport();
             _settingsWindow.Draw(L.IsChinese, editor: true, SharpFAI.Player.ApplicationSettings.EditorDefaults,
-                TryApplyApplicationSettings, DrawModSettings);
+                TryApplyApplicationSettings, DrawModSettings, DrawGlassSettingsBackdrop);
             if (_playback is { } renderer)
                 _audioCalibration.Draw(renderer, L.IsChinese);
             DrawSaveNotice();
         }
         else
         {
+            DrawGlassZenExit();
             _audioMonitor.ClearSource();
             if (_multiTrackPreview?.IsPlaying == true)
                 _multiTrackPreview.Pause();
@@ -282,7 +304,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         // Ctrl+Space must reach the chart even when there is no selected tile. Text fields still own the IME.
         _inputMethod?.Update(IsFocused, !ShortcutOverlayOpen);
         UpdateTitle();
-        if (!_canvasOnly) DrawWindowBorder();
+        _glassPlacePanels = false;
+        _glassFitPanels = false;
 
 #if !ANDROID
         GL.Viewport(0, 0, FramebufferSize.X, FramebufferSize.Y);
@@ -422,6 +445,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 
     protected override void OnUnload()
     {
+        SaveGlassWorkspace();
         EndModPerformance();
 #if ANDROID
         SaveEditorLayout();
@@ -448,6 +472,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         _gpuTiming.Dispose();
         _runtimePerformance.Dispose();
         _uiShaderRenderer.Dispose();
+        _glassBackdrop.Dispose();
         #if !ANDROID
         if (_backendInitialized)
             ImGui_ImplOpenGL3.Shutdown();
@@ -461,42 +486,25 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 
     private void DrawDockspace()
     {
-        ImGuiViewport* viewport = ImGui.GetMainViewport();
-        uint dock = EditorDockspaceId;
-        var root = ImGui.DockBuilderGetNode(dock);
-        if (_resetLayout || root == null)
-            ResetDockspace(dock, viewport);
-        else if (_restoreLayoutDocks)
-            RestoreDockspaceSlots(root);
-        else
-            ResizeFooterDock();
-        ImGui.DockSpaceOverViewport(dock, viewport);
+        DrawGlassDockspace();
     }
 
     private void ResetDockspace(uint dock, ImGuiViewport* viewport)
     {
         _resetLayout = false;
         _restoreLayoutDocks = _preserveRestoredFooterSize = false;
-        ImGui.DockBuilderRemoveNode(dock);
-        ImGui.DockBuilderAddNode(dock, (int)ImGuiDockNodeFlagsPrivate.ImGuiDockNodeFlags_DockSpace);
-        ImGui.DockBuilderSetNodePos(dock, viewport->WorkPos);
-        ImGui.DockBuilderSetNodeSize(dock, viewport->WorkSize);
-        uint canvas = dock;
-        float footerHeight = Math.Max(PlaybackColumnHeight, TimelineContentHeight +
-            3 * ImGui.GetFrameHeightWithSpacing() + EventTileSide) + 2 * PanelInset;
-        float footerRatio = Math.Clamp(footerHeight / Math.Max(1, viewport->WorkSize.y), .18f, .60f);
-        uint footer = ImGui.DockBuilderSplitNode(canvas, ImGuiDir.ImGuiDir_Down, footerRatio, null, &canvas);
-        _footerDock = footer;
+        _glassPlacePanels = true;
+        var slots = GlassDockLayout.Build(GlassBounds, viewport->Pos, _glassPreferences.Docked,
+            SettingsWindow, DecorationsWindow, InspectorWindow, PaletteWindow);
+        if (_glassPreferences.WindowedCanvas)
+        {
+            ImGui.DockBuilderDockWindow(WindowedCanvasWindow, slots.Center);
+            ImGui.DockBuilderFinish(dock);
+        }
+        _footerDock = slots.Footer;
         _footerContentHeight = _appliedFooterContentHeight = null;
-        uint left = ImGui.DockBuilderSplitNode(canvas, ImGuiDir.ImGuiDir_Left, 0.22f, null, &canvas);
-        uint right = ImGui.DockBuilderSplitNode(canvas, ImGuiDir.ImGuiDir_Right, 0.30f, null, &canvas);
-        ImGui.DockBuilderDockWindow(CanvasWindow, canvas);
-        ImGui.DockBuilderDockWindow(SettingsWindow, left);
-        ImGui.DockBuilderDockWindow(DecorationsWindow, left);
-        ImGui.DockBuilderDockWindow(InspectorWindow, right);
-        ImGui.DockBuilderDockWindow(PaletteWindow, footer);
-        ImGui.DockBuilderFinish(dock);
-        _modUi?.SetDocks(left, right, footer, canvas);
+        _modUi?.SetDocks(slots.Left, slots.Right == 0 ? slots.Center : slots.Right,
+            slots.Footer == 0 ? slots.Center : slots.Footer, slots.Center);
     }
 
     private void ResizeFooterDock()
@@ -521,8 +529,21 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 
     private void DrawMenu()
     {
-        if (ImGui.BeginMainMenuBar() == 0)
+        if (!BeginGlassMenu())
             return;
+        if (!_glassCompactMenu || ImGui.BeginMenu((L.IsChinese ? "菜单" : "Menu") + "###glass-main-menu") != 0)
+        {
+            DrawMenuItems();
+            if (_glassCompactMenu) ImGui.EndMenu();
+        }
+        DrawGlassHeaderDetails();
+        DrawGlassControls();
+        EndGlassMenu();
+        if (_showArbitraryAngle) DrawGlassAngleInput();
+    }
+
+    private void DrawMenuItems()
+    {
         if (ImGui.BeginMenu(L.T("MenuFile")) != 0)
         {
             if (ImGui.MenuItem(L.T("New"), "Ctrl+N") != 0) NewLevel();
@@ -559,8 +580,9 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         {
             if (ImGui.MenuItem(L.T("Fullscreen"), "Alt+Enter", (byte)(_windowMode.IsFullscreen ? 1 : 0)) != 0)
                 _windowMode.RequestToggle();
-            if (ImGui.MenuItem(L.T("CanvasOnly"), "Alt+H") != 0)
+            if (ImGui.MenuItem(L.T("CanvasOnly"), "H / Alt+H") != 0)
                 _canvasOnlyToggleRequested = true;
+            DrawMainCanvasMenu();
             if (SceneViewAvailable && ImGui.MenuItem(L.T("SceneView3D"), null, (byte)(_showSceneView ? 1 : 0)) != 0)
                 SetSceneView(!_showSceneView);
             if (ImGui.MenuItem(L.T("AudioCalibration"), null, 0, (byte)(_videoExport?.Request is null ? 1 : 0)) != 0)
@@ -584,6 +606,9 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
                 _showFreqTrack = false;
                 _showMultiTrackWindow = false;
             }
+            ImGui.Separator();
+            DrawGlassAppearanceMenu();
+            DrawGlassLayoutMenu();
             ImGui.EndMenu();
         }
         if (ImGui.BeginMenu(L.T("Chart")) != 0)
@@ -593,6 +618,12 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
                 if (ImGui.MenuItem(L.IsChinese ? "创建分轨" : "Create branch", "Ctrl+Shift+B", 0,
                         (byte)(CanCreateBranch() ? 1 : 0)) != 0)
                     CreateBranchFromSelection();
+                if (ImGui.MenuItem(L.IsChinese ? "导入谱面为分轨…" : "Import chart as branch…", null, 0,
+                        (byte)(CanCreateBranch() ? 1 : 0)) != 0)
+                    ImportBranchChart();
+                if (ImGui.MenuItem(L.IsChinese ? "导出当前分轨谱面…" : "Export current branch chart…", null, 0,
+                        (byte)(ActiveBranch is not null ? 1 : 0)) != 0)
+                    ExportBranchChart();
                 if (ImGui.MenuItem(L.IsChinese ? "显示分轨窗口" : "Show branch window", "Ctrl+Shift+M") != 0)
                     _showBranches = true;
                 if (ImGui.MenuItem(L.IsChinese ? "显示分轨画布" : "Show branch canvas") != 0)
@@ -660,8 +691,6 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             ImGui.EndMenu();
         }
         DrawApplicationSettingsMenuItem();
-        _menuBarFrameRate.Draw(ChartFileName, _applicationSettings.ShowFrameRate, UnsavedChartMarker);
-        ImGui.EndMainMenuBar();
     }
 
     private static void ToggleMenu(string label, ref bool shown, string? shortcut = null)
@@ -725,7 +754,6 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         if (_branchMain is not null && !ReferenceEquals(document, _branchMain) &&
             !ReferenceEquals(document, _branchEditor))
             ClearBranchSession();
-        string? layout = _imguiLayout.Capture();
         float uiScale = _uiScale;
         bool showSettings = _showSettings;
         bool showDecorations = _showDecorations;
@@ -739,7 +767,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         _documentLoadStarted = loadStarted ?? System.Diagnostics.Stopwatch.GetTimestamp();
         _documentLoadSeconds = 0;
         SwitchPlaybackView(PlaybackView.Edit);
-        _playbackFrameAvailable = false;
+        // Present the last complete frame until the new document produces its first one.
         _document = document;
         if (document.HasBranchAuthoring || _branchMain?.HasBranchAuthoring == true)
             _showBranches = true;
@@ -772,10 +800,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         _playbackPerformance.IsOpen = showPerformance;
         _tilesOnly = tilesOnly;
         ApplyUiScale(uiScale);
-        if (layout is { Length: > 0 })
-            ImGui.LoadIniSettingsFromMemory(layout, 0);
-        _resetLayout = false;
-        _restoreLayoutDocks = true;
+        // Keep the live dock tree when replacing a document. Reloading its INI
+        // during a menu frame detaches panels before they are drawn as tabs.
         OpenInitialBranch();
     }
 

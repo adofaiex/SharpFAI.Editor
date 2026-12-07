@@ -40,6 +40,7 @@ $projectProperties = @(
     "-p:ArtifactsPath=$artifactsDirectory"
 )
 $concurrent = $Parallel -and $Runtime.Count -gt 1
+$processWindowOptions = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{ NoNewWindow = $true } }
 $publishArguments = @('--configuration', 'Release', '--self-contained', 'true', '--nologo', '--no-restore') +
     $projectProperties
 if ($concurrent) {
@@ -105,7 +106,11 @@ function Restore-PublishInputs {
 }
 
 function Start-Publish([string]$project, [string]$name, [string]$runtime, [string]$logDirectory) {
-    $bundleDirectory = Join-Path $artifactsDirectory "bundle/$runtime/$name"
+    $bundleRoot = [IO.Path]::GetFullPath((Join-Path $artifactsDirectory 'bundle')) + [IO.Path]::DirectorySeparatorChar
+    $bundleDirectory = [IO.Path]::GetFullPath((Join-Path $bundleRoot "$runtime/$name"))
+    if (-not $bundleDirectory.StartsWith($bundleRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "Publish output must remain inside $bundleRoot."
+    }
     if (Test-Path -LiteralPath $bundleDirectory) {
         Remove-Item -LiteralPath $bundleDirectory -Recurse -Force
     }
@@ -115,7 +120,7 @@ function Start-Publish([string]$project, [string]$name, [string]$runtime, [strin
     $log = Join-Path $logDirectory "$runtime-$name.log"
     Write-Host "Publishing $name ($runtime)…"
     $process = Start-Process -FilePath 'dotnet' -ArgumentList (ConvertTo-ArgumentString $arguments) `
-        -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+        @processWindowOptions -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
     return [pscustomobject]@{
         Process = $process
         Runtime = $runtime
@@ -182,7 +187,7 @@ function Publish-AndroidPackage([string]$logDirectory) {
 
     Write-Host "Publishing Android APK ($androidRuntime)…"
     $process = Start-Process -FilePath 'dotnet' -ArgumentList (ConvertTo-ArgumentString $arguments) `
-        -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+        @processWindowOptions -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
     $process.WaitForExit()
     if ($process.ExitCode -ne 0) {
         if (Test-Path -LiteralPath $log) {

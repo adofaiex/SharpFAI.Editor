@@ -6,39 +6,31 @@ namespace SharpFAI.Player;
 
 public static unsafe class ManualPlayHud
 {
-    private static readonly (HitMargin Margin, uint Color)[] Judgments =
+    private static readonly (HitMargin Margin, float Left, float Right)[] MeterBands =
     [
-        (HitMargin.Perfect, 0xFF80E2A2),
-        (HitMargin.EarlyPerfect, 0xFFABE6BB),
-        (HitMargin.LatePerfect, 0xFFABE6BB),
-        (HitMargin.VeryEarly, 0xFFFFD687),
-        (HitMargin.VeryLate, 0xFFFFD687),
-        (HitMargin.TooEarly, 0xFF86AFFF),
-        (HitMargin.TooLate, 0xFF86AFFF),
-        (HitMargin.Miss, 0xFF9090FF),
-        (HitMargin.Overload, 0xFF9090FF),
-        (HitMargin.Auto, 0xFFDED7CD),
+        (HitMargin.TooEarly, -1.05f, -1),
+        (HitMargin.VeryEarly, -1, -.75f),
+        (HitMargin.EarlyPerfect, -.75f, -.5f),
+        (HitMargin.Perfect, -.5f, .5f),
+        (HitMargin.LatePerfect, .5f, .75f),
+        (HitMargin.VeryLate, .75f, 1),
+        (HitMargin.TooLate, 1, 1.05f),
     ];
 
     public static void Draw(LevelRenderer renderer)
     {
         ImGuiViewport* viewport = ImGui.GetMainViewport();
         ImVec2 end = new() { x = viewport->WorkPos.x + viewport->WorkSize.x, y = viewport->WorkPos.y + viewport->WorkSize.y };
-        Draw(renderer, ImGui.GetForegroundDrawList(viewport), viewport->Pos, end, viewport->WorkPos.y, null);
+        Draw(renderer, ImGui.GetForegroundDrawList(viewport), viewport->Pos, end, null);
     }
 
     public static void Draw(LevelRenderer renderer, ImDrawList* draw, ImVec2 min, ImVec2 max, Func<string, string>? localize = null)
-        => Draw(renderer, draw, min, max, min.y, localize);
-
-    private static void Draw(LevelRenderer renderer, ImDrawList* draw, ImVec2 min, ImVec2 max, float top, Func<string, string>? localize)
     {
         PlaySession session = renderer.PlaySession;
         if (!renderer.ManualPlayEnabled || renderer.IsLoading || !session.IsTracking)
             return;
 
-        DrawJudgments(draw, max.x, top, session.Stats, localize);
-        if (renderer.IsPlaying)
-            DrawErrorMeter(draw, min, max, session.ErrorMeter, renderer.ErrorMeterTime);
+        DrawErrorMeter(draw, min, max, session.ErrorMeter, renderer.ErrorMeterTime, session.Stats, localize);
 
         ImVec2 center = new()
         {
@@ -58,7 +50,8 @@ public static unsafe class ManualPlayHud
         }
     }
 
-    private static void DrawErrorMeter(ImDrawList* draw, ImVec2 min, ImVec2 max, HitErrorMeter meter, double time)
+    private static void DrawErrorMeter(ImDrawList* draw, ImVec2 min, ImVec2 max, HitErrorMeter meter, double time,
+        HitStats stats, Func<string, string>? localize)
     {
         const float referenceWidth = 2560;
         const float halfWidth = 150;
@@ -66,20 +59,26 @@ public static unsafe class ManualPlayHud
         if (width <= 0 || height <= 0) return;
         float scale = Math.Min(width / referenceWidth, height / 680f);
         float center = (min.x + max.x) * .5f;
-        float y = max.y - 80f * scale;
+        string[] counts = MeterBands.Select(band => stats[band.Margin].ToString("N0")).ToArray();
+        float[] widths = counts.Select(text => ImGui.CalcTextSize(text).x).ToArray();
+        float requiredUnit = 0;
+        for (int i = 1; i < MeterBands.Length; i++)
+        {
+            float spacing = (MeterBands[i].Left + MeterBands[i].Right -
+                MeterBands[i - 1].Left - MeterBands[i - 1].Right) * .5f;
+            requiredUnit = Math.Max(requiredUnit, ((widths[i - 1] + widths[i]) * .5f + 6) / spacing);
+        }
+        float unit = Math.Min(Math.Max(halfWidth * scale, requiredUnit), Math.Max(1, (width - 32) / 2.3f));
+        float textScale = Math.Min(1, unit / Math.Max(1, requiredUnit));
+        float fontSize = ImGui.GetFontSize() * textScale;
+        float rowHeight = fontSize + 5;
+        float y = max.y - Math.Max(80f * scale, 19f * scale + 3 * rowHeight + 12);
         float barHalfHeight = 6f * scale;
-        float unit = halfWidth * scale;
 
         ImDrawList.AddRectFilled(draw, Point(center - 1.08f * unit, y - 10f * scale),
             Point(center + 1.08f * unit, y + 10f * scale), 0xED221F21, 4f * scale, 0);
 
-        Band(-1.05f, -1, HitMargin.TooEarly);
-        Band(-1, -.75f, HitMargin.VeryEarly);
-        Band(-.75f, -.5f, HitMargin.EarlyPerfect);
-        Band(-.5f, .5f, HitMargin.Perfect);
-        Band(.5f, .75f, HitMargin.LatePerfect);
-        Band(.75f, 1, HitMargin.VeryLate);
-        Band(1, 1.05f, HitMargin.TooLate);
+        foreach (var band in MeterBands) Band(band.Left, band.Right, band.Margin);
 
         ImDrawList.AddLine(draw, Point(center, y - barHalfHeight), Point(center, y + barHalfHeight),
             0xBFFFFFFF, Math.Max(1, 2f * scale));
@@ -97,6 +96,36 @@ public static unsafe class ManualPlayHud
         ImDrawList.AddTriangleFilled(draw, Point(hand, y + 9f * scale),
             Point(hand - 7f * scale, y + 19f * scale), Point(hand + 7f * scale, y + 19f * scale), 0xFFFCF8F5);
 
+        float textY = y + 19f * scale + 5;
+        for (int i = 0; i < MeterBands.Length; i++)
+        {
+            var band = MeterBands[i];
+            float x = center + (band.Left + band.Right) * .5f * unit;
+            CounterAt(x, textY, band.Margin);
+        }
+        textY += rowHeight;
+        CounterAt(center - unit, textY, HitMargin.Overload);
+        CounterAt(center, textY, HitMargin.Auto);
+        CounterAt(center + unit, textY, HitMargin.Miss);
+        string summary = string.Format(localize?.Invoke("HudSummary") ?? "总计 {0:N0}   {1:P2}", stats.Total, stats.Accuracy);
+        TextAt(center, textY + rowHeight, summary, 0xFFFFFFFF);
+
+        string Label(HitMargin margin) => localize?.Invoke("Hud_" + margin) ?? HitJudge.Label(margin);
+        void CounterAt(float x, float top, HitMargin margin)
+        {
+            string text = stats[margin].ToString("N0");
+            TextAt(x, top, text, margin == HitMargin.Auto ? 0xFFDED7CD : MeterColor(margin));
+            float half = ImGui.CalcTextSize(text).x * textScale * .5f;
+            if (ImGui.IsMouseHoveringRect(Point(x - half, top), Point(x + half, top + fontSize), 1) != 0)
+                ImGui.SetTooltip(Label(margin));
+        }
+        void TextAt(float x, float top, string text, uint color)
+        {
+            float textWidth = ImGui.CalcTextSize(text).x * textScale;
+            ImVec2 position = Point(Math.Clamp(x - textWidth * .5f, min.x + 4, Math.Max(min.x + 4, max.x - textWidth - 4)), top);
+            ImDrawList.AddText(draw, ImGui.GetFont(), fontSize, in position, color, text, null, 0f);
+        }
+
         void Band(float left, float right, HitMargin margin) => ImDrawList.AddRectFilled(draw,
             Point(center + left * unit, y - barHalfHeight), Point(center + right * unit, y + barHalfHeight),
             MeterColor(margin), 0, 0);
@@ -111,41 +140,6 @@ public static unsafe class ManualPlayHud
         HitMargin.VeryEarly or HitMargin.VeryLate => 0xFF6A8BF4,
         _ => 0xFF5656F3,
     };
-
-    private static void DrawJudgments(ImDrawList* draw, float rightEdge, float topEdge, HitStats stats, Func<string, string>? localize)
-    {
-        const float inset = 12f;
-        const float padding = 10f;
-        const float columnGap = 18f;
-        float rowHeight = ImGui.GetTextLineHeightWithSpacing();
-        string summary = string.Format(localize?.Invoke("HudSummary") ?? "总计 {0:N0}   {1:P2}", stats.Total, stats.Accuracy);
-        float labelWidth = 0;
-        foreach ((HitMargin margin, _) in Judgments)
-            labelWidth = Math.Max(labelWidth, ImGui.CalcTextSize(Label(margin), null, 0, -1f).x);
-        float countWidth = ImGui.CalcTextSize(stats.Total.ToString("N0"), null, 0, -1f).x;
-        float width = Math.Max(labelWidth + columnGap + countWidth,
-            ImGui.CalcTextSize(summary, null, 0, -1f).x) + padding * 2;
-        float right = rightEdge - inset;
-        float left = right - width;
-        float top = topEdge + inset;
-        float bottom = top + (Judgments.Length + 1) * rowHeight + padding * 2;
-        ImDrawList.AddRectFilled(draw, new ImVec2 { x = left, y = top }, new ImVec2 { x = right, y = bottom },
-            0xD9222020, 6f, 0);
-
-        float y = top + padding;
-        foreach ((HitMargin margin, uint color) in Judgments)
-        {
-            string count = stats[margin].ToString("N0");
-            float countX = right - padding - ImGui.CalcTextSize(count, null, 0, -1f).x;
-            ImDrawList.AddText(draw, new ImVec2 { x = left + padding, y = y }, color, Label(margin));
-            ImDrawList.AddText(draw, new ImVec2 { x = countX, y = y }, color, count);
-            y += rowHeight;
-        }
-
-        ImDrawList.AddText(draw, new ImVec2 { x = left + padding, y = y }, 0xFFFFFFFF, summary);
-
-        string Label(HitMargin margin) => localize?.Invoke("Hud_" + margin) ?? HitJudge.Label(margin);
-    }
 
     private static void DrawCentered(ImDrawList* draw, ImVec2 center, string text, float fontSize)
     {

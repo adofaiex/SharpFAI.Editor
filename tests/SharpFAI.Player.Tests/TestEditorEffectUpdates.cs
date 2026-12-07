@@ -139,20 +139,52 @@ public sealed class TestEditorEffectUpdates
         }
     }
 
-    [Test]
-    public void MoveDecorationRotationUsesTheAuthoredAbsoluteAngle()
+    [TestCase(180, 90, 270)]
+    [TestCase(-90, 0, -90)]
+    [TestCase(90, -180, -90)]
+    [TestCase(270, 90, 360)]
+    public void MoveDecorationRotationIsAnOffsetFromTheInitialAngle(float initial, float offset, float expected)
     {
         var level = Chart();
-        ((JObject)level.root["decorations"]![0]!)["rotation"] = 180;
+        ((JObject)level.root["decorations"]![0]!)["rotation"] = initial;
         level.actions.Clear();
-        level.actions.Add(JObject.Parse("""
-            {"floor":1,"eventType":"MoveDecorations","tag":"target","duration":0,"rotationOffset":90}
-            """));
+        level.actions.Add(new JObject
+        {
+            ["floor"] = 1, ["eventType"] = "MoveDecorations", ["tag"] = "target",
+            ["duration"] = 0, ["rotationOffset"] = offset,
+        });
 
         var timeline = Build(PlaybackEventBinder.BindForEditor(level));
 
-        Assert.That(timeline.Items[0].At(0).Rotation, Is.EqualTo(180f));
-        Assert.That(timeline.Items[0].At(1).Rotation, Is.EqualTo(90f));
+        Assert.That(timeline.Items[0].At(0).Rotation, Is.EqualTo(initial));
+        Assert.That(timeline.Items[0].At(1).Rotation, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void EditingInitialRotationReappliesScheduledOffsetsAndUndo()
+    {
+        var level = Chart();
+        var events = PlaybackEventBinder.BindForEditor(level);
+        var timeline = Build(events);
+        var item = timeline.Items[0];
+        var before = events.OfType<AddImageDecoration>().Single();
+        var raw = (JObject)level.root["decorations"]![0]!;
+        var original = (JObject)raw.DeepClone();
+        _ = item.At(2);
+
+        raw["rotation"] = 180;
+        var edited = (AddImageDecoration)PlaybackEventBinder.Rebind(raw, before, level.root["settings"] as JObject);
+        timeline.EditInitial(edited, decoration: true);
+        Assert.That(timeline.Items[0], Is.SameAs(item));
+        Assert.That(item.At(1.5).Rotation, Is.EqualTo(225f));
+        Assert.That(item.At(2).Rotation, Is.EqualTo(270f));
+        AssertEquivalent(timeline, Build(PlaybackEventBinder.BindForEditor(level)));
+
+        var undo = (AddImageDecoration)PlaybackEventBinder.Rebind(original, edited, level.root["settings"] as JObject);
+        timeline.EditInitial(undo, decoration: true);
+        level.root["decorations"]![0] = original;
+        Assert.That(item.At(2).Rotation, Is.EqualTo(90f));
+        AssertEquivalent(timeline, Build(PlaybackEventBinder.BindForEditor(level)));
     }
 
     [TestCase("opacity", "25")]

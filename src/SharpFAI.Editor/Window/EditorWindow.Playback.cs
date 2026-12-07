@@ -578,7 +578,7 @@ internal sealed unsafe partial class EditorWindow
     {
         bool ready = HasCurrentPlayback;
         LevelRenderer? renderer = _playback;
-        if (!_canvasOnly && !DrawPlaybackCanvasToolbar(ready, renderer))
+        if (!_canvasOnly && !_glassDrawingCanvas && !DrawPlaybackCanvasToolbar(ready, renderer))
             return;
 
         if (_showSceneView)
@@ -615,6 +615,26 @@ internal sealed unsafe partial class EditorWindow
         {
             ImVec2 min = ImGui.GetItemRectMin();
             ImVec2 max = ImGui.GetItemRectMax();
+            if (MainCanvasIsBackground)
+            {
+                var root = ImGui.DockBuilderGetNode(EditorDockspaceId);
+                var center = root == null ? null : root->CentralNode;
+                if (_glassPreferences.Docked && center != null)
+                {
+                    min.x = Math.Max(min.x, center->Pos.x);
+                    min.y = Math.Max(min.y, center->Pos.y);
+                    max.x = Math.Min(max.x, center->Pos.x + center->Size.x);
+                    max.y = Math.Min(max.y, center->Pos.y + center->Size.y);
+                }
+                else
+                {
+                    var footer = ImGui.FindWindowByName(PaletteWindow);
+                    float middle = (min.x + max.x) * .5f;
+                    if (footer != null && footer->Active != 0 && footer->Pos.x < middle &&
+                        footer->Pos.x + footer->Size.x > middle && footer->Pos.y > min.y)
+                        max.y = Math.Min(max.y, footer->Pos.y - 8 * _uiScale);
+                }
+            }
             ImDrawList* draw = ImGui.GetWindowDrawList();
             ImDrawList.PushClipRect(draw, min, max, 1);
             ManualPlayHud.Draw(renderer, draw, min, max, L.T);
@@ -649,7 +669,6 @@ internal sealed unsafe partial class EditorWindow
         {
             ToolbarReadout(L.F("TileStatus", renderer.CurrentIndex, renderer.FloorCount - 1));
             ToolbarReadout(Timeline.FormatPosition(renderer.PlayTime), accent: true);
-            if (_documentLoadSeconds > 0) ToolbarReadout(L.F("LoadCompletedTime", _documentLoadSeconds));
             if (renderer.CurrentFloorTempo is { } tempo)
             {
                 string bpm = L.F("PlaybackTileBpm", tempo.Authored, tempo.Effective is double effective ? effective : "—");
@@ -682,10 +701,20 @@ internal sealed unsafe partial class EditorWindow
 
     private void DrawPlaybackImage(ImVec2 size)
     {
-        DrawInteractiveCanvasImage("##playback-image", size, _playbackFrameAvailable ? _playbackTexture : 0);
+        DrawInteractiveCanvasImage("##playback-image", size,
+            _playbackFrameAvailable && !_glassDrawingCanvas ? _playbackTexture : 0);
+        if (ImGui.IsItemVisible() != 0)
+        {
+            _mainCanvasInputWindowId = ImGui.GetCurrentContext()->CurrentWindow->ID;
+            _mainCanvasContentMin = ImGui.GetItemRectMin();
+            _mainCanvasContentMax = ImGui.GetItemRectMax();
+        }
+        if (_glassDrawingCanvas || !_playbackFrameAvailable)
+            DrawPlaybackSurface(MainCanvasIsBackground ? ImGui.GetBackgroundDrawList(ImGui.GetMainViewport()) : ImGui.GetWindowDrawList(),
+                ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
         if (_playbackFrameAvailable)
         {
-            if (!_canvasOnly && _modUi is not null && HasCurrentPlayback && _playback is { } renderer)
+            if (!_canvasOnly && !_playbackFramePending && _modUi is not null && HasCurrentPlayback && _playback is { } renderer)
             {
                 var draw = ImGui.GetWindowDrawList();
                 var start = ImGui.GetItemRectMin();
@@ -696,6 +725,25 @@ internal sealed unsafe partial class EditorWindow
         }
         if (!_canvasOnly)
             DrawSpeedIndicator(ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+    }
+
+    private void DrawPlaybackSurface(ImDrawList* draw, ImVec2 min, ImVec2 max)
+    {
+        if (_playbackFrameAvailable)
+        {
+            if (_glassDrawingCanvas && !MainCanvasIsBackground)
+                ImDrawList.AddImageRounded(draw, new ImTextureRef { _TexID = (uint)_playbackTexture }, min, max,
+                    WidgetDraw.V2(0, 1), WidgetDraw.V2(1, 0), uint.MaxValue, ImGui.GetStyle()->FrameRounding, 0);
+            else
+                ImDrawList.AddImage(draw, new ImTextureRef { _TexID = (uint)_playbackTexture }, min, max,
+                    WidgetDraw.V2(0, 1), WidgetDraw.V2(1, 0), uint.MaxValue);
+        }
+        else
+        {
+            ImDrawList.AddRectFilled(draw, min, max, _uiTheme.Packed("CanvasBackground"));
+            WidgetDraw.TextCentered(draw, min, max, WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_TextDisabled),
+                PlaybackLoadingStatus(_playback));
+        }
     }
 
     internal static void DrawInteractiveCanvasImage(string id, ImVec2 size, int texture)
@@ -761,30 +809,14 @@ internal sealed unsafe partial class EditorWindow
         GL.GetInteger(GetPName.Viewport, viewport);
         try
         {
-            if (_playbackFbo == 0)
-            {
-                _playbackFbo = GL.GenFramebuffer();
-                _playbackTexture = GL.GenTexture();
-            }
+            bool resized = EnsurePlaybackTarget(width, height);
             GL.BindFramebuffer(FramebufferTarget.Framebuffer, _playbackFbo);
-            if (width != _playbackWidth || height != _playbackHeight)
+            if (resized)
             {
-                _playbackFrameAvailable = false;
-                GL.BindTexture(TextureTarget.Texture2D, _playbackTexture);
-                GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgb8, width, height,
-                    0, PixelFormat.Rgb, PixelType.UnsignedByte, 0);
-                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
-                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
-                GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
-                    TextureTarget.Texture2D, _playbackTexture, 0);
-                if (GL.CheckFramebufferStatus(FramebufferTarget.Framebuffer) != FramebufferErrorCode.FramebufferComplete)
-                    throw new InvalidOperationException(L.T("PreviewBufferError"));
-                _playbackWidth = width;
-                _playbackHeight = height;
                 float zoom = renderer.Camera.Zoom;
                 renderer.Resize(width, height);
                 // The edit and preview toolbars can leave different viewport heights.
-                if (_restoringEditViewport)
+                if (_restoringEditViewport || _glassPreferences.WindowedCanvas && _playbackView == PlaybackView.Edit)
                 {
                     renderer.Camera.Zoom = zoom;
                     renderer.Camera.MarkDirty();
@@ -801,7 +833,8 @@ internal sealed unsafe partial class EditorWindow
             bool editing = _playbackView == PlaybackView.Edit;
             bool tilesOnly = scene is null && editing && _tilesOnly;
             renderer.SetEditorTilesOnly(tilesOnly);
-            var background = tilesOnly ? new Vector4(.059f, .065f, .083f, 1) : renderer.BackgroundColor;
+            var canvasColor = _uiTheme.Custom("CanvasBackground");
+            var background = tilesOnly ? new Vector4(canvasColor.x, canvasColor.y, canvasColor.z, 1) : renderer.BackgroundColor;
             background.W = 1;
             renderer.ShowDecorations = !editing || (!_hideAllDecorations && !tilesOnly);
             renderer.ShowPositionTrackGuides = editing && !_canvasOnly;
@@ -831,6 +864,50 @@ internal sealed unsafe partial class EditorWindow
             GL.BindFramebuffer(FramebufferTarget.DrawFramebuffer, previousDraw);
             GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, previousRead);
             GL.Viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        }
+    }
+
+    private bool EnsurePlaybackTarget(int width, int height)
+    {
+        if (_playbackFbo != 0 && width == _playbackWidth && height == _playbackHeight) return false;
+        int framebuffer = GL.GenFramebuffer(), texture = GL.GenTexture();
+        try
+        {
+            GL.BindFramebuffer(FramebufferTarget.Framebuffer, framebuffer);
+            GL.BindTexture(TextureTarget.Texture2D, texture);
+            GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgb8, width, height,
+                0, PixelFormat.Rgb, PixelType.UnsignedByte, 0);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+            GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+            GL.FramebufferTexture2D(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
+                TextureTarget.Texture2D, texture, 0);
+            if (GL.CheckFramebufferStatus(FramebufferTarget.Framebuffer) != FramebufferErrorCode.FramebufferComplete)
+                throw new InvalidOperationException(L.T("PreviewBufferError"));
+
+            bool keepFrame = _playbackFrameAvailable && _playbackFbo != 0;
+            if (keepFrame)
+            {
+                // Resize into a new target, keeping the old scene visible even if the
+                // renderer needs more frames to finish staging the replacement scene.
+                GL.Disable(EnableCap.ScissorTest);
+                GL.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _playbackFbo);
+                GL.BlitFramebuffer(0, 0, _playbackWidth, _playbackHeight, 0, 0, width, height,
+                    ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Linear);
+            }
+            if (_playbackFbo != 0) GL.DeleteFramebuffer(_playbackFbo);
+            if (_playbackTexture != 0) GL.DeleteTexture(_playbackTexture);
+            _playbackFbo = framebuffer;
+            _playbackTexture = texture;
+            _playbackWidth = width;
+            _playbackHeight = height;
+            _playbackFrameAvailable = keepFrame;
+            framebuffer = texture = 0;
+            return true;
+        }
+        finally
+        {
+            if (framebuffer != 0) GL.DeleteFramebuffer(framebuffer);
+            if (texture != 0) GL.DeleteTexture(texture);
         }
     }
 
@@ -914,8 +991,7 @@ internal sealed unsafe partial class EditorWindow
         if (pressed && _settingsWindow.IsOpen)
             return;
         if (_playbackView != PlaybackView.Manual || !HasCurrentPlayback || _playback is not { } renderer ||
-            args.IsRepeat || args.Key is Keys.Space or Keys.Unknown or Keys.LeftAlt or Keys.RightAlt or
-                Keys.LeftControl or Keys.RightControl or Keys.LeftSuper or Keys.RightSuper ||
+            args.IsRepeat || args.Key is Keys.Space or Keys.Unknown ||
             pressed && ImGui.GetIO()->WantTextInput != 0)
             return;
         if (args.Alt && args.Key is Keys.A or Keys.N)
@@ -936,10 +1012,32 @@ internal sealed unsafe partial class EditorWindow
         renderer.PlayInput.Push(args.Key, pressed, _playbackClock.Elapsed.TotalSeconds);
     }
 
+    private bool PlaybackCanvasReceivesPoint(float x, float y)
+    {
+        if (_mainCanvasInputWindowId == 0 || x < _mainCanvasContentMin.x || y < _mainCanvasContentMin.y ||
+            x >= _mainCanvasContentMax.x || y >= _mainCanvasContentMax.y)
+            return false;
+        if (x >= _mainCanvasResizeMin.x && x < _mainCanvasResizeMax.x &&
+            y >= _mainCanvasResizeMin.y && y < _mainCanvasResizeMax.y)
+            return false;
+        ImVec2 point = WidgetDraw.V2(x, y);
+        ImGuiWindow* hovered = null;
+        ImGuiWindow* underneath = null;
+        // The glass canvas covers the viewport, including the area behind UI panels.
+        // Hit-test the native window stack at this touch, not the previous mouse position.
+        ImGui.FindHoveredWindowEx(in point, 1, &hovered, &underneath);
+        return hovered != null && hovered->ID == _mainCanvasInputWindowId;
+    }
+
     private void FeedPlaybackMouse(MouseButton button, bool pressed)
     {
+#if ANDROID
+        ImVec2 point = ImGui.GetIO()->MousePos;
+#else
+        ImVec2 point = WidgetDraw.V2(MouseState.X, MouseState.Y);
+#endif
         if (_playbackView != PlaybackView.Manual || !HasCurrentPlayback || _playback is not { } renderer ||
-            pressed && (!_playbackHovered || _settingsWindow.IsOpen ||
+            pressed && (!_playbackHovered || !PlaybackCanvasReceivesPoint(point.x, point.y) || _settingsWindow.IsOpen ||
                         _showSceneView && button is MouseButton.Left or MouseButton.Middle))
             return;
         if (pressed && renderer.PlaySession.Failed)

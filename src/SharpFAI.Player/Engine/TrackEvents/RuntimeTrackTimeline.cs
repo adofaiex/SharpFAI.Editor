@@ -343,6 +343,23 @@ internal sealed class RuntimeTrackTimeline
             motion.Rotation?.At(time) ?? basis.Transform.Rotation);
     }
 
+    internal bool TryGetStaticPlanetMotion(int floor, double until, out Vector2 offset, out float rotation)
+    {
+        offset = default;
+        rotation = 0;
+        FloorTrackState basis = _baseline[floor];
+        if (!basis.StickToFloors) return true;
+        // A due event can start a new motion inside the sampled interval. Let the
+        // ordinary pose evaluator handle that interval and all animated anchors.
+        var active = Triggers.Active;
+        if (_nextEvent < active.Count && active[_nextEvent].Timing.Start <= until) return false;
+        if (_motion.TryGetValue(floor, out Motion motion) &&
+            (motion.X.HasValue || motion.Y.HasValue || motion.Rotation.HasValue)) return false;
+        offset = basis.Transform.Offset;
+        rotation = basis.Transform.Rotation;
+        return true;
+    }
+
     public Vector4 ColorAt(int floor, double time, float volume = 0f)
     {
         Vector4 target = States[floor].EvaluateColor(floor, (float)time, volume);

@@ -7,6 +7,13 @@ namespace SharpFAI.Editor.Widgets;
 
 public sealed unsafe partial class Timeline
 {
+    private uint EventTrackColor(TimelineEventTrack track) => Theme is null ? track.Color :
+        CustomThemeColor(track.Label switch
+        {
+            "TimelineTimingEvents" => "TimelineTimingEvents", "TimelineCameraEvents" => "TimelineCameraEvents",
+            "Decorations" => "TimelineDecorations", _ => "TimelineEffects",
+        });
+
     private bool _chartGestureStartedInPlot;
     internal TimelineEventGroup? PickedEventGroup { get; private set; }
 
@@ -49,7 +56,7 @@ public sealed unsafe partial class Timeline
             ImDrawList.AddLine(draw, WidgetDraw.V2(origin.x, y), WidgetDraw.V2(end.x, y), divider, 1f);
             string label = L.T(row == 0 ? "TimelineTileTrack" : tracks[row - 1].Label);
             uint color = row == 0 ? WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_Text, .8f)
-                : tracks[row - 1].Color;
+                : EventTrackColor(tracks[row - 1]);
             ImDrawList.AddText(draw, WidgetDraw.V2(origin.x + 8, y + (TrackHeight - textHeight) * .5f), color, label);
         }
         ImDrawList.PopClipRect(draw);
@@ -65,6 +72,7 @@ public sealed unsafe partial class Timeline
         for (int row = 0; row < tracks.Length; row++)
         {
             var track = tracks[row];
+            uint trackColor = EventTrackColor(track);
             var events = track.Events;
             float y = origin.y + RulerHeight + (row + 1) * TrackHeight;
             float middle = y + TrackHeight * .5f;
@@ -84,7 +92,7 @@ public sealed unsafe partial class Timeline
                     best = distance;
                 }
 
-                uint color = marker.Enabled || next > index + 1 ? track.Color : WidgetDraw.WithAlpha(track.Color, .36f);
+                uint color = marker.Enabled || next > index + 1 ? trackColor : WidgetDraw.WithAlpha(trackColor, .36f);
                 if (next > index + 1)
                 {
                     ImDrawList.AddRectFilled(draw, WidgetDraw.V2(x - 3, middle - 6), WidgetDraw.V2(x + 3, middle + 6), color, 1);

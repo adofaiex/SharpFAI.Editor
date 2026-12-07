@@ -7,6 +7,7 @@ internal sealed unsafe partial class PlayerWindow
 {
     private readonly ApplicationSettingsStore _settingsStore = ApplicationSettingsStore.ForApplication(editor: false);
     private readonly ApplicationSettingsWindow _settingsWindow = new();
+    private readonly ApplicationThemeRuntime _uiTheme = new();
     private readonly ApplicationWindowModeController _windowMode = new();
     private readonly DisplayFrameLimit _displayFrameLimit = new();
     private ApplicationSettings _applicationSettings = ApplicationSettings.PlayerDefaults;

@@ -42,6 +42,7 @@ internal sealed unsafe partial class EditorWindow
 
     private float DrawChartTimeline(LevelRenderer? renderer, bool editing, int trackCount, float contentBottom)
     {
+        _chartTimeline.Theme = _uiTheme;
         if (!_showTimeline)
         {
             _chartTimeline.CancelFloorDrag();
@@ -98,7 +99,7 @@ internal sealed unsafe partial class EditorWindow
 
         EditorControls.Readout(Timeline.FormatPosition(position), accent: true);
         if ((uint)selectedFloor < (uint)timing.EntryTimes.Length)
-            ToolbarReadout(L.F("TimelineFloorNumber", selectedFloor));
+            ToolbarReadout(L.F("TimelineFloorNumber", selectedFloor, timing.EntryTimes.Length - 1));
         var (measure, beatInMeasure) = meters.PositionAt(beat);
         ToolbarReadout(L.F("TimelineMeasure", measure, beatInMeasure));
         string meterLabel = L.T("TimeSignature") + "###edit-time-signature";

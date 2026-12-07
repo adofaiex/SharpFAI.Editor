@@ -3,6 +3,7 @@ using ImGui4NET;
 using OpenTK.Mathematics;
 using SharpFAI.Editor.Presentation;
 using SharpFAI.Editor.Timing;
+using SharpFAI.Player;
 using SharpFAI.Player.Engine;
 
 namespace SharpFAI.Editor.Widgets;
@@ -41,6 +42,14 @@ public sealed class TimelineClip
 /// </summary>
 public sealed unsafe partial class Timeline
 {
+    public ApplicationThemeRuntime? Theme { get; set; }
+    private uint CustomThemeColor(string id)
+    {
+        if (Theme is { } theme) return theme.Packed(id);
+        var color = ApplicationThemeColors.Custom(ApplicationSettings.EditorDefaults.Theme, id);
+        return ImGui.ColorConvertFloat4ToU32(in color);
+    }
+
     internal const double MinimumViewLength = .005;
     internal float TimeRulerHeight { get; set; } = 20f;
     internal float WaveformHeight { get; set; }
@@ -349,7 +358,7 @@ public sealed unsafe partial class Timeline
         float right = origin.x + size.x;
         if (end < origin.x || start > right)
             return;
-        uint color = WidgetDraw.U32(244, 181, 81);
+        uint color = CustomThemeColor("TimelineRange");
         ImDrawList.AddRectFilled(draw, WidgetDraw.V2(Math.Max(start, origin.x), origin.y),
             WidgetDraw.V2(Math.Min(end, right), origin.y + size.y), WidgetDraw.WithAlpha(color, .21f));
         Marker(start, "A");
@@ -358,7 +367,8 @@ public sealed unsafe partial class Timeline
         void Marker(float x, string label)
         {
             if (x < origin.x || x > right) return;
-            ImDrawList.AddLine(draw, WidgetDraw.V2(x, origin.y), WidgetDraw.V2(x, origin.y + size.y), color, 2f);
+            ImDrawList.AddLine(draw, WidgetDraw.V2(x, origin.y), WidgetDraw.V2(x, origin.y + size.y), color,
+                Theme?.Size("TimelineRangeWidth", 2) ?? 2);
             ImDrawList.AddText(draw, WidgetDraw.V2(x + 3, origin.y + size.y - ImGui.GetTextLineHeight()), color, label);
         }
     }
@@ -662,10 +672,10 @@ public sealed unsafe partial class Timeline
             return;
         }
 
-        uint color = WidgetDraw.U32(1f, 0.42f, 0.42f);
+        uint color = CustomThemeColor("TimelinePlayhead");
         ImVec2 top = WidgetDraw.V2(x, origin.y);
         ImVec2 bottom = WidgetDraw.V2(x, origin.y + size.y);
-        ImDrawList.AddLine(draw, in top, in bottom, color, 1.5f);
+        ImDrawList.AddLine(draw, in top, in bottom, color, Theme?.Size("TimelinePlayheadWidth", 1.5f) ?? 1.5f);
 
         // Playhead handle
         ImVec2 a = WidgetDraw.V2(x - 5f, origin.y);

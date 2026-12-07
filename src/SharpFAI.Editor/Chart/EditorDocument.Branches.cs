@@ -178,6 +178,17 @@ internal sealed partial class EditorDocument
             : branch).ToArray();
     }
 
+    internal JObject BuildBranchRootForExport(string id, BranchDraft? draft = null)
+    {
+        BranchTrack branch = FindBranch(id) ?? throw new InvalidOperationException("The branch no longer exists.");
+        JObject root = draft is { } active && active.Id == id
+            ? (JObject)active.Document.SnapshotForPlayback().root.DeepClone()
+            : (JObject)branch.Source.DeepClone();
+        root.Remove(BranchWorkspaceData.RootKey);
+        root.Remove("sharpFaiBranches");
+        return root;
+    }
+
     internal JObject BuildRootForWrite(BranchDraft? draft = null)
     {
         if (_branchWorkspace is null)

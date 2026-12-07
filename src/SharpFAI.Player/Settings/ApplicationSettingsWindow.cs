@@ -6,20 +6,20 @@ using static ImGui4NET.ImGuiWindowFlags;
 
 namespace SharpFAI.Player;
 
-public sealed unsafe class ApplicationSettingsWindow
+public sealed unsafe partial class ApplicationSettingsWindow
 {
     private const string Popup = "###application-settings";
     private static readonly ApplicationWindowMode[] WindowModes = Enum.GetValues<ApplicationWindowMode>();
     private static readonly int[] FrameLimits = [0, 30, 60, 120, 144, 240];
     private static readonly int[] TextureScales = [100, 75, 50, 25];
     private static readonly string?[] Languages = [null, "en", "zh-Hans"];
-    private static readonly ImVec4 Accent = Color(0.62f, 0.78f, 1f);
-    private static readonly ImVec4 Muted = Color(0.66f, 0.71f, 0.79f);
-    private static readonly ImVec4 Amber = Color(1f, 0.75f, 0.42f);
+    private static ImVec4 Accent => *ImGui.GetStyleColorVec4((int)ImGuiCol_CheckMark);
+    private static ImVec4 Muted => *ImGui.GetStyleColorVec4((int)ImGuiCol_TextDisabled);
+    private ImVec4 Amber => Theme?.Custom("Warning") ?? Color(1f, 0.75f, 0.42f);
     private static readonly (ImGuiCol Role, ImVec4 Value)[] Palette =
     [
         (ImGuiCol_Text, Color(0.93f, 0.95f, 0.98f)),
-        (ImGuiCol_TextDisabled, Muted),
+        (ImGuiCol_TextDisabled, Color(0.66f, 0.71f, 0.79f)),
         (ImGuiCol_PopupBg, Color(0.08f, 0.10f, 0.14f)),
         (ImGuiCol_ChildBg, Color(0.105f, 0.13f, 0.18f)),
         (ImGuiCol_Border, Color(0.23f, 0.27f, 0.35f)),
@@ -28,8 +28,8 @@ public sealed unsafe class ApplicationSettingsWindow
         (ImGuiCol_FrameBg, Color(0.15f, 0.19f, 0.26f)),
         (ImGuiCol_FrameBgHovered, Color(0.20f, 0.27f, 0.38f)),
         (ImGuiCol_FrameBgActive, Color(0.24f, 0.34f, 0.50f)),
-        (ImGuiCol_CheckMark, Accent),
-        (ImGuiCol_SliderGrab, Accent),
+        (ImGuiCol_CheckMark, Color(0.62f, 0.78f, 1f)),
+        (ImGuiCol_SliderGrab, Color(0.62f, 0.78f, 1f)),
         (ImGuiCol_SliderGrabActive, Color(0.80f, 0.90f, 1f)),
         (ImGuiCol_Header, Color(0.20f, 0.30f, 0.46f)),
         (ImGuiCol_HeaderHovered, Color(0.23f, 0.35f, 0.52f)),
@@ -37,12 +37,12 @@ public sealed unsafe class ApplicationSettingsWindow
         (ImGuiCol_Button, Color(0.16f, 0.20f, 0.27f)),
         (ImGuiCol_ButtonHovered, Color(0.22f, 0.29f, 0.41f)),
         (ImGuiCol_ButtonActive, Color(0.26f, 0.37f, 0.53f)),
-        (ImGuiCol_NavCursor, Accent),
+        (ImGuiCol_NavCursor, Color(0.62f, 0.78f, 1f)),
     ];
 
-    private enum Page { Display, Graphics, Effects, Audio, Interface, Mods, Editing }
+    private enum Page { Display, Graphics, Effects, Audio, Interface, Mods, Editing, Theme }
     private static readonly Page[] EditorPages = Enum.GetValues<Page>();
-    private static readonly Page[] PlayerPages = [Page.Display, Page.Graphics, Page.Effects, Page.Audio, Page.Interface];
+    private static readonly Page[] PlayerPages = [Page.Display, Page.Graphics, Page.Effects, Page.Audio, Page.Interface, Page.Theme];
 
     private ApplicationSettings _original = ApplicationSettings.PlayerDefaults;
     private ApplicationSettings _draft = ApplicationSettings.PlayerDefaults;
@@ -53,9 +53,15 @@ public sealed unsafe class ApplicationSettingsWindow
     private bool _choiceOpen;
     private bool _enabledKeyboardNavigation;
     private bool _chinese;
+    private float _layoutScale = 1f;
+    private float _headingFontScale = 1f;
+    private static bool IsTouchScreen =>
+        (ImGui.GetIO()->ConfigFlags & (int)ImGuiConfigFlags.ImGuiConfigFlags_IsTouchScreen) != 0;
     private string Tr(string zh, string en) => _chinese ? zh : en;
 
     public bool IsOpen => _opening || _open;
+    public ApplicationThemeRuntime? Theme { get; set; }
+    public ApplicationThemeSettings? PreviewTheme => IsOpen ? _draft.Theme : null;
 
     public void BeginFrame(ImGuiIO* io)
     {
@@ -81,7 +87,10 @@ public sealed unsafe class ApplicationSettingsWindow
     }
 
     public void Draw(bool chinese, bool editor, ApplicationSettings defaults, Func<ApplicationSettings, bool> tryApply,
-        Action? drawMods = null)
+        Action? drawMods = null) => Draw(chinese, editor, defaults, tryApply, drawMods, drawBackdrop: null);
+
+    public void Draw(bool chinese, bool editor, ApplicationSettings defaults, Func<ApplicationSettings, bool> tryApply,
+        Action? drawMods, Action? drawBackdrop)
     {
         if (!IsOpen)
             return;
@@ -95,53 +104,66 @@ public sealed unsafe class ApplicationSettingsWindow
         }
 
         var viewport = ImGui.GetMainViewport();
+        bool touchScreen = IsTouchScreen;
+        _layoutScale = touchScreen ? Math.Max(1f, ImGui.GetFontSize() / 15f) : 1f;
+        _headingFontScale = touchScreen ? Math.Max(1f, ImGui.GetIO()->FontDefault->LegacySize / 15f) : 1f;
         ImGui.SetNextWindowPos(Vec(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
             viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), 0, Vec(0.5f, 0.5f));
-        ImGui.SetNextWindowSize(Vec(Math.Clamp(viewport->WorkSize.x - 24f, 1f, 820f),
-            Math.Clamp(viewport->WorkSize.y - 24f, 1f, 530f)));
+        // Mobile fonts are density-scaled; a desktop-sized popup clips entire categories.
+        ImGui.SetNextWindowSize(touchScreen
+            ? Vec(Math.Max(1f, Math.Min(viewport->WorkSize.x * .94f, Theme?.Size("SettingsWidth", viewport->WorkSize.x * .94f) ?? viewport->WorkSize.x * .94f)),
+                Math.Max(1f, Math.Min(viewport->WorkSize.y * .92f, Theme?.Size("SettingsHeight", viewport->WorkSize.y * .92f) ?? viewport->WorkSize.y * .92f)))
+            : Vec(Math.Clamp(Theme?.Metric("SettingsWidth") ?? 820, 1f, Math.Max(1, viewport->WorkSize.x - 24f)),
+                Math.Clamp(Theme?.Metric("SettingsHeight") ?? 530, 1f, Math.Max(1, viewport->WorkSize.y - 24f))));
 
-        PushStyle();
-        if (ImGui.BeginPopupModal(Popup, (int)(ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) != 0)
+        bool inheritTheme = drawBackdrop is not null;
+        int styleVars = PushStyle(inheritTheme, _layoutScale);
+        var flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings;
+        if (inheritTheme) flags |= ImGuiWindowFlags_NoBackground;
+        if (ImGui.BeginPopupModal(Popup, (int)flags) != 0)
         {
+            drawBackdrop?.Invoke();
             bool childHadKeyboard = _choiceOpen || ImGui.GetIO()->WantTextInput != 0;
             _choiceOpen = false;
             bool close = DrawHeader(editor);
             float available = ImGui.GetContentRegionAvail().x;
-            bool statusAbove = available < 535f;
+            bool statusAbove = available < 535f * _layoutScale;
             float footerHeight = ImGui.GetFrameHeight() + 2f * ImGui.GetStyle()->ItemSpacing.y + 2f;
             if (statusAbove)
                 footerHeight += ImGui.GetTextLineHeightWithSpacing();
             float bodyHeight = Math.Max(1f, ImGui.GetContentRegionAvail().y - footerHeight);
             Page[] pages = editor ? EditorPages : PlayerPages;
-            if (available < 610f)
+            if (available < (touchScreen ? 300f : 610f) * _layoutScale)
             {
-                int columns = available >= 340f ? 3 : 2;
+                int columns = available >= 340f * _layoutScale ? 3 : 2;
                 int rows = (pages.Length + columns - 1) / columns;
                 float gap = ImGui.GetStyle()->ItemSpacing.y;
                 float tabs = rows * ImGui.GetFrameHeight() + (rows - 1) * gap + 2f * ImGui.GetStyle()->WindowPadding.y;
+                if (touchScreen) tabs = Math.Min(tabs, bodyHeight * .45f);
                 DrawNavigation(available, tabs, pages, columns);
                 DrawPage(Math.Max(1f, bodyHeight - tabs - gap), editor, drawMods);
             }
             else
             {
-                DrawNavigation(166f, bodyHeight, pages, 1);
+                DrawNavigation(166f * _layoutScale, bodyHeight, pages, 1);
                 ImGui.SameLine();
                 DrawPage(bodyHeight, editor, drawMods);
             }
             DrawFooter(defaults, tryApply, childHadKeyboard, statusAbove, close);
+            ApplicationFileDialogs.DrawOverlay?.Invoke();
             ImGui.EndPopup();
         }
         else if (ImGui.IsPopupOpen(Popup) == 0)
             _open = false;
-        ImGui.PopStyleVar(8);
-        ImGui.PopStyleColor(Palette.Length);
+        ImGui.PopStyleVar(styleVars);
+        if (!inheritTheme) ImGui.PopStyleColor(Palette.Length);
     }
 
     private bool DrawHeader(bool editor)
     {
         float right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().x;
-        ImGui.PushFont(null, 25f);
+        ImGui.PushFont(null, 25f * _headingFontScale);
         ImGui.TextUnformatted(Tr("设置", "Settings"));
         ImGui.PopFont();
         ImGui.SameLine();
@@ -166,7 +188,7 @@ public sealed unsafe class ApplicationSettingsWindow
     {
         if (ImGui.BeginChild("##settings-categories", Vec(width, height),
                 (int)(ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding),
-                (int)ImGuiWindowFlags_NoScrollbar) != 0)
+                IsTouchScreen ? 0 : (int)ImGuiWindowFlags_NoScrollbar) != 0)
         {
             float gap = ImGui.GetStyle()->ItemSpacing.x;
             float buttonWidth = Math.Max(1f, (ImGui.GetContentRegionAvail().x - (columns - 1) * gap) / columns);
@@ -183,7 +205,7 @@ public sealed unsafe class ApplicationSettingsWindow
     private void Category(Page page, float width)
     {
         bool selected = _page == page;
-        ImGui.PushStyleColor((int)ImGuiCol_Button, selected ? Color(0.20f, 0.30f, 0.46f) : Color(0, 0, 0, 0));
+        ImGui.PushStyleColor((int)ImGuiCol_Button, selected ? *ImGui.GetStyleColorVec4((int)ImGuiCol_Header) : Color(0, 0, 0, 0));
         ImGui.PushStyleColor((int)ImGuiCol_Text, selected ? Accent : Muted);
         if (ImGui.Button($"{PageTitle(page)}###settings-page-{(int)page}", Vec(width, ImGui.GetFrameHeight())) != 0)
             _page = page;
@@ -201,6 +223,7 @@ public sealed unsafe class ApplicationSettingsWindow
         Page.Interface => Tr("界面", "Interface"),
         Page.Mods => Tr("Mod 管理", "Mods"),
         Page.Editing => Tr("轨道编辑", "Track editing"),
+        Page.Theme => Tr("主题", "Theme"),
         _ => throw new ArgumentOutOfRangeException(nameof(page)),
     };
 
@@ -324,6 +347,9 @@ public sealed unsafe class ApplicationSettingsWindow
                 case Page.Mods:
                     drawMods?.Invoke();
                     break;
+                case Page.Theme:
+                    DrawThemeOptions(editor);
+                    break;
             }
         }
         ImGui.EndChild();
@@ -376,13 +402,13 @@ public sealed unsafe class ApplicationSettingsWindow
 
     private bool BeginOptionsGrid(string id)
     {
-        int columns = ImGui.GetContentRegionAvail().x >= (_chinese ? 360f : 490f) ? 2 : 1;
+        int columns = ImGui.GetContentRegionAvail().x >= (_chinese ? 360f : 490f) * _layoutScale ? 2 : 1;
         return ImGui.BeginTable(id, columns, (int)ImGuiTableFlags.ImGuiTableFlags_SizingStretchSame, default, 0) != 0;
     }
 
-    private static void Heading(string title)
+    private void Heading(string title)
     {
-        ImGui.PushFont(null, 22f);
+        ImGui.PushFont(null, 22f * _headingFontScale);
         ImGui.TextUnformatted(title);
         ImGui.PopFont();
         ImGui.Spacing();
@@ -402,12 +428,12 @@ public sealed unsafe class ApplicationSettingsWindow
         ImGui.PopTextWrapPos();
     }
 
-    private static void Row(string label)
+    private void Row(string label)
     {
         float width = ImGui.GetContentRegionAvail().x;
-        float controlWidth = Math.Clamp(width * 0.48f, 1f, 270f);
+        float controlWidth = Math.Clamp(width * 0.48f, 1f, 270f * _layoutScale);
         float x = ImGui.GetCursorPosX();
-        if (ImGui.CalcTextSize(label, null, 0, -1f).x + 16f < width - controlWidth)
+        if (ImGui.CalcTextSize(label, null, 0, -1f).x + 16f * _layoutScale < width - controlWidth)
         {
             ImGui.AlignTextToFramePadding();
             ImGui.TextUnformatted(label);
@@ -454,7 +480,7 @@ public sealed unsafe class ApplicationSettingsWindow
         static int ToByte(float channel) => (int)MathF.Round(Math.Clamp(channel, 0f, 1f) * 255f);
     }
 
-    private static bool Percent(string id, string label, int value, int maximum, out int result)
+    private bool Percent(string id, string label, int value, int maximum, out int result)
     {
         Row(label);
         result = value;
@@ -500,8 +526,8 @@ public sealed unsafe class ApplicationSettingsWindow
         float width = ImGui.GetContentRegionAvail().x;
         float left = ImGui.GetCursorPosX();
         float gap = ImGui.GetStyle()->ItemSpacing.x;
-        float resetWidth = Math.Clamp((width - 2 * gap) / 3f, 1f, 118f);
-        float buttonWidth = Math.Min(resetWidth, 90f);
+        float resetWidth = Math.Clamp((width - 2 * gap) / 3f, 1f, 118f * _layoutScale);
+        float buttonWidth = Math.Min(resetWidth, 90f * _layoutScale);
         ImGui.BeginDisabled((byte)(_draft == defaults ? 1 : 0));
         if (ImGui.Button(Tr("恢复默认", "Reset defaults") + "###settings-reset", Vec(resetWidth, 0)) != 0)
             Change(defaults);
@@ -516,10 +542,10 @@ public sealed unsafe class ApplicationSettingsWindow
         ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX(), left + width - 2f * buttonWidth - gap));
         bool cancel = ImGui.Button(Tr("取消", "Cancel") + "###settings-cancel", Vec(buttonWidth, 0)) != 0;
         ImGui.SameLine();
-        ImGui.PushStyleColor((int)ImGuiCol_Text, Color(0.05f, 0.10f, 0.18f));
+        ImGui.PushStyleColor((int)ImGuiCol_Text, Theme?.Custom("AccentText") ?? Color(0.05f, 0.10f, 0.18f));
         ImGui.PushStyleColor((int)ImGuiCol_Button, Accent);
-        ImGui.PushStyleColor((int)ImGuiCol_ButtonHovered, Color(0.75f, 0.86f, 1f));
-        ImGui.PushStyleColor((int)ImGuiCol_ButtonActive, Color(0.46f, 0.66f, 0.96f));
+        ImGui.PushStyleColor((int)ImGuiCol_ButtonHovered, *ImGui.GetStyleColorVec4((int)ImGuiCol_SliderGrabActive));
+        ImGui.PushStyleColor((int)ImGuiCol_ButtonActive, *ImGui.GetStyleColorVec4((int)ImGuiCol_HeaderActive));
         ImGui.BeginDisabled((byte)(_draft == _original ? 1 : 0));
         bool apply = ImGui.Button(Tr("应用", "Apply") + "###settings-apply", Vec(buttonWidth, 0)) != 0;
         ImGui.EndDisabled();
@@ -541,18 +567,27 @@ public sealed unsafe class ApplicationSettingsWindow
         _saveFailed = false;
     }
 
-    private static void PushStyle()
+    private int PushStyle(bool inheritTheme, float scale)
     {
-        foreach (var (role, value) in Palette)
-            ImGui.PushStyleColor((int)role, value);
-        ImGui.PushStyleVar((int)ImGuiStyleVar_WindowPadding, Vec(18, 13));
-        ImGui.PushStyleVar((int)ImGuiStyleVar_FramePadding, Vec(11, 6));
-        ImGui.PushStyleVar((int)ImGuiStyleVar_ItemSpacing, Vec(9, 8));
-        ImGui.PushStyleVar((int)ImGuiStyleVar_WindowRounding, 8f);
-        ImGui.PushStyleVar((int)ImGuiStyleVar_PopupRounding, 8f);
-        ImGui.PushStyleVar((int)ImGuiStyleVar_ChildRounding, 5f);
-        ImGui.PushStyleVar((int)ImGuiStyleVar_FrameRounding, 4f);
-        ImGui.PushStyleVar((int)ImGuiStyleVar_GrabRounding, 3f);
+        if (!inheritTheme)
+            foreach (var (role, value) in Palette)
+                ImGui.PushStyleColor((int)role, Theme is { } theme &&
+                    (theme.Settings.Preset != "Default" || theme.Settings.Colors.ContainsKey(ApplicationThemeColors.Id(role)))
+                        ? theme.Color(role) : value);
+        ImGui.PushStyleVar((int)ImGuiStyleVar_WindowPadding,
+            Vec(Theme?.Size("WindowPaddingX", 18 * scale) ?? 18 * scale, Theme?.Size("WindowPaddingY", 13 * scale) ?? 13 * scale));
+        ImGui.PushStyleVar((int)ImGuiStyleVar_FramePadding,
+            Vec(Theme?.Size("FramePaddingX", 11 * scale) ?? 11 * scale, Theme?.Size("FramePaddingY", 6 * scale) ?? 6 * scale));
+        ImGui.PushStyleVar((int)ImGuiStyleVar_ItemSpacing,
+            Vec(Theme?.Size("ItemSpacingX", 9 * scale) ?? 9 * scale, Theme?.Size("ItemSpacingY", 8 * scale) ?? 8 * scale));
+        // A host-drawn surface uses the host palette and scaled corner radii.
+        if (inheritTheme) return 3;
+        ImGui.PushStyleVar((int)ImGuiStyleVar_WindowRounding, Theme?.Size("WindowRounding", 8) ?? 8);
+        ImGui.PushStyleVar((int)ImGuiStyleVar_PopupRounding, Theme?.Size("PopupRounding", 8) ?? 8);
+        ImGui.PushStyleVar((int)ImGuiStyleVar_ChildRounding, Theme?.Size("ChildRounding", 5) ?? 5);
+        ImGui.PushStyleVar((int)ImGuiStyleVar_FrameRounding, Theme?.Size("FrameRounding", 4) ?? 4);
+        ImGui.PushStyleVar((int)ImGuiStyleVar_GrabRounding, Theme?.Size("GrabRounding", 3) ?? 3);
+        return 8;
     }
 
     private static ImVec2 Vec(float x, float y) => new() { x = x, y = y };

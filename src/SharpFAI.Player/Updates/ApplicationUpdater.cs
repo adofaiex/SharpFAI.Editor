@@ -41,7 +41,7 @@ internal static class ApplicationUpdater
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
-        using var request = CreateRequest(new Uri($"https://api.github.com/repos/{Project}/releases/latest"));
+        using var request = CreateRequest(new Uri($"https://imstarray.cn/github/repos/{Project}/releases/latest"));
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();

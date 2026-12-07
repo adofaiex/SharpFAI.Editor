@@ -21,6 +21,15 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // Keep the workspace from the former standalone Glass build when present.
+        // Explicit profile overrides and existing main-editor data remain untouched.
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SHARPFAI_DATA_DIRECTORY")))
+        {
+            string legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "SharpFAI", "Glass");
+            if (File.Exists(Path.Combine(legacy, "glass-workspace.json")))
+                Environment.SetEnvironmentVariable("SHARPFAI_DATA_DIRECTORY", legacy);
+        }
         if (ApplicationUpdater.HandleLaunch(ref args, out int updaterExit))
             return updaterExit;
         if (args is [PlaybackAudio.ProbeArgument])

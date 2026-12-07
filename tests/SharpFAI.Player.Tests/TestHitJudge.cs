@@ -36,6 +36,31 @@ public class TestHitJudge
         Assert.That(fast.Pure, Is.EqualTo(112.5));
     }
 
+    [TestCase(120, 1, 1, 60, 45, 30)]
+    [TestCase(1000, 1, 1, 195, 90, 75)]
+    [TestCase(1000, .1, 1.5, 292.5, 135, 112.5)]
+    public void VariableWindowsKeepTheDesktopTimingFloors(double bpm, double margin, double pitch,
+        double counted, double perfect, double pure)
+    {
+        Assert.That(HitJudge.GetBoundaries(bpm, margin, pitch),
+            Is.EqualTo(new HitBoundaries(counted, perfect, pure)));
+    }
+
+    [TestCase(75, .5f, HitMargin.Perfect)]
+    [TestCase(82.5, .625f, HitMargin.LatePerfect)]
+    [TestCase(90, .75f, HitMargin.LatePerfect)]
+    [TestCase(142.5, .875f, HitMargin.VeryLate)]
+    [TestCase(-75, -.5f, HitMargin.EarlyPerfect)]
+    [TestCase(-82.5, -.625f, HitMargin.EarlyPerfect)]
+    [TestCase(-90, -.75f, HitMargin.VeryEarly)]
+    public void ErrorMeterMatchesTheActualVariableJudgmentBands(double offset, float expected, HitMargin margin)
+    {
+        var meter = new HitErrorMeter();
+        meter.Add(offset, HitJudge.GetBoundaries(1000), 0);
+        Assert.That(meter[0].Offset, Is.EqualTo(expected).Within(.00001));
+        Assert.That(meter[0].Margin, Is.EqualTo(margin));
+    }
+
     [Test]
     public void AccuracyUsesOriginalWeightsAndDeathDenominator()
     {
@@ -111,9 +136,17 @@ public class TestManualPlay
         Advance(session, .10, Press(.10));
         Assert.That(session.Failed, Is.False);
         Assert.That(session.LastHit!.Value.Margin, Is.EqualTo(HitMargin.TooEarly));
+        Assert.That(session.Stats[HitMargin.TooEarly], Is.EqualTo(1));
+        Assert.That(session.Stats[HitMargin.Overload], Is.Zero,
+            "One early press must only increment the red TooEarly counter.");
         Advance(session, .20, Press(.12), Press(.15));
         Assert.That(session.Failed, Is.True);
         Assert.That(session.LastHit!.Value.Margin, Is.EqualTo(HitMargin.Overload));
+        Assert.That(session.Stats[HitMargin.TooEarly], Is.EqualTo(2));
+        Assert.That(session.Stats[HitMargin.Overload], Is.EqualTo(1),
+            "The overload press must increment Overload rather than TooEarly again.");
+        Assert.That(session.Stats[HitMargin.Miss], Is.Zero);
+        Assert.That(session.Stats.Total, Is.EqualTo(3));
     }
 
     [Test]
@@ -126,6 +159,8 @@ public class TestManualPlay
         Assert.That(session.Failed, Is.False);
         Assert.That(session.CurrentFloor, Is.Zero);
         Assert.That(session.Stats[HitMargin.Overload], Is.EqualTo(1));
+        Assert.That(session.Stats[HitMargin.TooEarly], Is.EqualTo(2));
+        Assert.That(session.Stats[HitMargin.Miss], Is.Zero);
         Advance(session, .51, Press(.5));
         Assert.That(session.GetResult(1), Is.EqualTo(HitMargin.Perfect));
     }

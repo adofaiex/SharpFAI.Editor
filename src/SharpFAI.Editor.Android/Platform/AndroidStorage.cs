@@ -4,11 +4,8 @@ using Android.OS;
 
 namespace SharpFAI.Editor.Android.Platform;
 
-internal sealed record StorageRoot(string Name, string Path);
-
-internal sealed class AndroidStorage
+internal sealed class AndroidStorage : IFileDialogStorage
 {
-    private static readonly string[] SupportedExtensions = [".adofai", ".json"];
     private const int StoragePermissionRequest = 7001;
 
     public const int PermissionRequestCode = StoragePermissionRequest;
@@ -80,6 +77,4 @@ internal sealed class AndroidStorage
         ], StoragePermissionRequest);
     }
 
-    public static bool IsSupportedFile(string path) =>
-        SupportedExtensions.Contains(System.IO.Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 }

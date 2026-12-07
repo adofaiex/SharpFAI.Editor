@@ -15,6 +15,109 @@ namespace SharpFAI.Player.Tests;
 
 public sealed class TestPlanetTrail
 {
+    [TestCase(false, 5000)]
+    [TestCase(true, 5000)]
+    [TestCase(false, 14000)]
+    [TestCase(true, 14000)]
+    public void SmoothArcBatchMatchesTheFullPoseEvaluatorForRotatingHighBpmTracks(bool clockwise, int count)
+    {
+        var level = new Level(new Dictionary<string, object>
+        {
+            ["angleData"] = new JArray(Enumerable.Range(0, count).Select(i => i * .0879 % 360)),
+            ["settings"] = new JObject { ["bpm"] = 2640000, ["pitch"] = 100, ["countdownTicks"] = 1, ["offset"] = 0 },
+            ["actions"] = clockwise ? JArray.Parse("""[{"floor":0,"eventType":"Twirl"}]""") : new JArray(),
+        });
+        var floors = level.CreateFloors();
+        var timing = LevelRenderer.BuildTimeline(level, floors);
+        PlanetTrail.Sample[] expected = Sample(fast: false), actual = Sample(fast: true);
+        Assert.That(actual, Has.Length.EqualTo(expected.Length));
+        Assert.That(actual, Is.Not.Empty);
+        float deviation = 0;
+        for (int i = 0; i < actual.Length; i++)
+        {
+            deviation = Math.Max(deviation, (actual[i].Center - expected[i].Center).Length);
+            Assert.That(actual[i].Size, Is.EqualTo(expected[i].Size));
+            Assert.That(actual[i].Tint, Is.EqualTo(expected[i].Tint));
+        }
+        Assert.That(deviation, Is.LessThan(.001f), "Batched arc samples must preserve the original smooth path.");
+
+        PlanetTrail.Sample[] Sample(bool fast)
+        {
+            using var renderer = new LevelRenderer();
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(LevelRenderer).GetField("_floors", flags)!.SetValue(renderer, floors);
+            typeof(LevelRenderer).GetField("_runtimeTrackActive", flags)!.SetValue(renderer, true);
+            // Zero easing parts leaves the reference path linear while deliberately
+            // selecting the full evaluator instead of the linear-arc shortcut.
+            typeof(LevelRenderer).GetField("_settings", flags)!.SetValue(renderer, new LevelPlaybackSettings
+            {
+                PlanetEase = fast ? EventEnums.Ease.Linear : EventEnums.Ease.InQuad, PlanetEaseParts = 0,
+            });
+            typeof(LevelRenderer).GetMethod("SetTimelineData", flags)!.Invoke(renderer, [timing]);
+            var trail = (PlanetTrail)typeof(LevelRenderer).GetField("_trail", flags)!.GetValue(renderer)!;
+            trail.UseTimedEmission = false;
+            typeof(LevelRenderer).GetMethod("UpdateAutomaticTrail", flags)!.Invoke(renderer, [timing.EntryTimes[^2], true]);
+            return trail.Build(timing.EntryTimes[^2]).ToArray();
+        }
+    }
+
+    [TestCase(100, false)]
+    [TestCase(175, false)]
+    [TestCase(100, true)]
+    [TestCase(175, true)]
+    public void HighBpmTimedTrailKeepsItsPathAndBoundedHistoryAcrossFrameGaps(int pitch, bool thirdPlanet)
+    {
+        var level = new Level(new Dictionary<string, object>
+        {
+            ["angleData"] = new JArray(Enumerable.Repeat(0, 50000)),
+            ["settings"] = new JObject
+            {
+                ["bpm"] = 2640000, ["pitch"] = pitch, ["countdownTicks"] = 1, ["offset"] = 0,
+            },
+            ["actions"] = thirdPlanet ? JArray.Parse("""
+                [{"floor":10000,"eventType":"MultiPlanet","planets":"ThreePlanets"},
+                 {"floor":10001,"eventType":"MultiPlanet","planets":"TwoPlanets"},
+                 {"floor":10002,"eventType":"MultiPlanet","planets":"ThreePlanets"},
+                 {"floor":12000,"eventType":"MultiPlanet","planets":"TwoPlanets"},
+                 {"floor":12100,"eventType":"Twirl"}]
+                """) : new JArray(),
+        });
+        var floors = level.CreateFloors();
+        var timing = LevelRenderer.BuildTimeline(level, floors);
+        using var renderer = new LevelRenderer();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(LevelRenderer).GetField("_floors", flags)!.SetValue(renderer, floors);
+        typeof(LevelRenderer).GetMethod("SetTimelineData", flags)!.Invoke(renderer, [timing]);
+        var trail = (PlanetTrail)typeof(LevelRenderer).GetField("_trail", flags)!.GetValue(renderer)!;
+        trail.UseTimedEmission = true;
+        var update = typeof(LevelRenderer).GetMethod("UpdateAutomaticTrail", flags)!;
+        var reset = typeof(LevelRenderer).GetMethod("ResetTrail", flags)!;
+        const double end = .9;
+        update.Invoke(renderer, [end, true]);
+        var coarse = trail.Build(end / timing.Pitch).ToArray();
+        foreach (string name in new[] { "_red", "_blue", "_third" })
+        {
+            object history = typeof(PlanetTrail).GetField(name, flags)!.GetValue(trail)!;
+            var times = (double[])history.GetType().GetField("_times", flags)!.GetValue(history)!;
+            Assert.That(times.Length, Is.LessThanOrEqualTo(4096),
+                "Timed history must scale with emissions rather than crossed tile boundaries.");
+        }
+
+        reset.Invoke(renderer, null);
+        update.Invoke(renderer, [0d, true]);
+        for (int frame = 1; frame <= 900; frame++)
+            update.Invoke(renderer, [frame / 1000d, false]);
+        var fine = trail.Build(end / timing.Pitch).ToArray();
+        Assert.That(coarse, Is.Not.Empty);
+        Assert.That(fine, Has.Length.EqualTo(coarse.Length));
+        for (int i = 0; i < coarse.Length; i++)
+        {
+            Assert.That((coarse[i].Center - fine[i].Center).Length, Is.LessThan(.001f));
+            Assert.That(coarse[i].Tint, Is.EqualTo(fine[i].Tint));
+            Assert.That(coarse[i].Size, Is.EqualTo(fine[i].Size));
+        }
+    }
+
     [Test]
     public void PaletteChangesRecolorExistingTrailsWithoutChangingTheirShape()
     {
@@ -60,6 +163,38 @@ public sealed class TestPlanetTrail
             Assert.That(samples.Length, Is.Zero);
         else
             Assert.That(samples[0].Center.X, Is.EqualTo(firstPosition));
+    }
+
+    [Test]
+    public void DenseUniformRampMatchesVaryingTintPathAfterPaletteAndHistoryChanges()
+    {
+        var cached = new PlanetTrail();
+        var reference = new PlanetTrail();
+        foreach (Vector4 tint in new[] { PlanetTrail.RedTint, PlanetTrail.BlueTint })
+        {
+            cached.Clear();
+            reference.Clear();
+            // This expired point forces the reference to keep evaluating authored
+            // tints individually, while the remaining visible histories are equal.
+            reference.RecordPlanet(1, new Vector2(-1000, 0), Vector4.Zero, -2);
+            for (int i = 0; i < 2000; i++)
+            {
+                Vector2 position = new(i * 300, i % 2 * 40);
+                double time = .2 + i / 10000d;
+                cached.RecordPlanet(1, position, tint, time);
+                reference.RecordPlanet(1, position, tint, time);
+            }
+            foreach (Vector3? color in new Vector3?[] { null, new(.2f, .7f, .4f), null })
+            {
+                cached.FireColorOverride = reference.FireColorOverride = color;
+                foreach (double now in new[] { .5, .7 })
+                {
+                    PlanetTrail.Sample[] expected = reference.Build(now).ToArray();
+                    Assert.That(expected, Has.Length.EqualTo(32768));
+                    Assert.That(cached.Build(now).ToArray(), Is.EqualTo(expected));
+                }
+            }
+        }
     }
 
     [Test]

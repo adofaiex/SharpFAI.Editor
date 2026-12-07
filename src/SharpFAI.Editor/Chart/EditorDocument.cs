@@ -44,7 +44,7 @@ internal sealed partial class EditorDocument
     private int _lastFullPlaybackChange;
 
     public EditorDocument(string? path = null)
-        : this(path, path is not null && new FileInfo(path).Length >= LevelRenderer.CompactChartFileSize) { }
+        : this(path, compactTwirls: true) { }
 
     internal EditorDocument(string? path, bool compactTwirls)
         : this(path, Load(path, compactTwirls)) { }
@@ -66,8 +66,9 @@ internal sealed partial class EditorDocument
     }
 
     private static Level ToLevel(JObject root) =>
-        new(root.ToObject<Dictionary<string, object>>()
-            ?? throw new ArgumentException("The chart root could not be converted to a level."));
+        // Adding attached tokens to the new Level clones them directly, avoiding
+        // JsonSerializer's Dictionary conversion and its intermediate objects.
+        new(root.Properties().ToDictionary(field => field.Name, field => (object)field.Value));
 
     private EditorDocument(string? path, Level level, BranchWorkspaceData? branches = null,
         bool branchDocument = false)
@@ -94,10 +95,11 @@ internal sealed partial class EditorDocument
 
     internal static EditorDocument FromRoot(string? path, JObject root, bool branchDocument = false)
     {
-        JObject copy = (JObject)root.DeepClone();
-        BranchWorkspaceData? branches = BranchWorkspaceData.TryRead(copy);
+        // Both TryRead and ToLevel own their copies; cloning the outer graph here
+        // would duplicate every branch before those readers even start.
+        BranchWorkspaceData? branches = BranchWorkspaceData.TryRead(root);
         return branches is null
-            ? new(path, ToLevel(copy), null, branchDocument)
+            ? new(path, ToLevel(root), null, branchDocument)
             : new(path, ToLevel(branches.MainSource), branches, branchDocument);
     }
 

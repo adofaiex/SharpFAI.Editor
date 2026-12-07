@@ -11,6 +11,8 @@ internal sealed class MenuBarFrameRate
     private (string Name, string Suffix, float Width, float FontSize)? _lastClippedStatus;
     private string _clippedStatus = "";
 
+    public string Label => _label;
+
     public void Sample(double frameSeconds)
     {
         if (frameSeconds <= 0 || !double.IsFinite(frameSeconds))

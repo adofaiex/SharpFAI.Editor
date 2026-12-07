@@ -33,6 +33,8 @@
   <data name="CheckForUpdates" xml:space="preserve"><value>检查更新…</value></data>
   <data name="LoadCompletedTime" xml:space="preserve"><value>加载共 {0:F2} 秒</value></data>
   <data name="PlaybackTileBpm" xml:space="preserve"><value>砖块设定 BPM {0:G6} · 实时 BPM {1:G6}</value></data>
+  <data name="PlaybackCurrentBpm" xml:space="preserve"><value>当前 BPM {0:G6}</value></data>
+  <data name="PlaybackEffectiveBpm" xml:space="preserve"><value>实时 BPM {0:G6}</value></data>
   <data name="PlaybackTileBpmHelp" xml:space="preserve"><value>实时 BPM 为 60 除以当前砖块到下一块所需的播放秒数，扣除开场倒计时。</value></data>
   <data name="SetSpeedEffectiveBpm" xml:space="preserve"><value>实时 BPM</value></data>
   <data name="SetSpeedEffectiveBpmHelp" xml:space="preserve"><value>输入目标实时 BPM，按谱面音调换算此事件的 BPM 或倍频器。</value></data>
@@ -806,7 +808,7 @@
   <data name="PropertyUnknownValue" xml:space="preserve"><value>使用原始值</value></data>
   <data name="Timeline" xml:space="preserve"><value>时间轴</value></data>
   <data name="TimelineAndEvents" xml:space="preserve"><value>时间轴与事件</value></data>
-  <data name="TimelineFloorNumber" xml:space="preserve"><value>砖块 #{0}</value></data>
+  <data name="TimelineFloorNumber" xml:space="preserve"><value>砖块 #{0} / {1}</value></data>
   <data name="TimelineFloorAtTime" xml:space="preserve"><value>砖块 #{0} · {1}</value></data>
   <data name="TimelineTileTrack" xml:space="preserve"><value>砖块</value></data>
   <data name="TimelineWaveformTrack" xml:space="preserve"><value>波形</value></data>

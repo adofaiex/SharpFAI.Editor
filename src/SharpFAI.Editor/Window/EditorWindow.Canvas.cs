@@ -112,8 +112,24 @@ internal sealed unsafe partial class EditorWindow
 
     private void DrawCanvas()
     {
-        if (ImGui.Begin(CanvasWindow) != 0)
+        if (_glassPreferences.WindowedCanvas)
         {
+            DrawWindowedMainCanvas();
+            return;
+        }
+        var viewport = ImGui.GetMainViewport();
+        ImGui.SetNextWindowPos(viewport->Pos, (int)ImGuiCond.ImGuiCond_Always, default);
+        ImGui.SetNextWindowSize(viewport->Size, (int)ImGuiCond.ImGuiCond_Always);
+        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_WindowPadding, default(ImVec2));
+        const ImGuiWindowFlags flags = ImGuiWindowFlags.ImGuiWindowFlags_NoDecoration |
+            ImGuiWindowFlags.ImGuiWindowFlags_NoDocking | ImGuiWindowFlags.ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags.ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags.ImGuiWindowFlags_NoBackground |
+            ImGuiWindowFlags.ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags.ImGuiWindowFlags_NoNavFocus;
+        _glassDrawingCanvas = true;
+        bool open = true;
+        if (ImGui.Begin(CanvasWindow, ref open, (int)flags) != 0)
+        {
+            ImGui.BringWindowToDisplayBack(ImGui.GetCurrentContext()->CurrentWindow);
             ApplySpeedWheel();
             if (ImGui.IsWindowHovered(0) != 0 && ImGui.IsMouseClicked(0, 0) != 0)
                 _activeCanvasPane = CanvasPane.Main;
@@ -123,6 +139,8 @@ internal sealed unsafe partial class EditorWindow
                 DrawPlaybackCanvas();
         }
         ImGui.End();
+        ImGui.PopStyleVar();
+        _glassDrawingCanvas = false;
     }
 
     private void SetCanvasOnly(bool enabled)
@@ -273,8 +291,6 @@ internal sealed unsafe partial class EditorWindow
         }
         WidgetDraw.ItemTooltip(L.T("CenterSelection"));
         ToolbarReadout(ready ? $"{_playback!.Camera.Zoom:P0}" : PlaybackLoadingStatus(_playback), accent: ready);
-        if (ready && _documentLoadSeconds > 0)
-            ToolbarReadout(L.F("LoadCompletedTime", _documentLoadSeconds));
     }
 
     private void DrawEditCanvas()
@@ -285,7 +301,7 @@ internal sealed unsafe partial class EditorWindow
             return;
         }
         bool ready = HasCurrentPlayback;
-        if (!_canvasOnly) DrawEditCanvasToolbar(ready);
+        if (!_canvasOnly && !_glassDrawingCanvas) DrawEditCanvasToolbar(ready);
         _playbackHovered = false;
         ImVec2 size = ImGui.GetContentRegionAvail();
         size.x = Math.Max(1, size.x);

@@ -116,6 +116,13 @@ public sealed class PlanetTrail
             Track(id).Clear();
     }
 
+    internal void RecordOrbitArc(int id, Vector2 center, ReadOnlySpan<Vector2> offsets,
+        double start, double end)
+    {
+        if (ActiveLifetime > 0)
+            Track(id).RecordOrbitArc(center, offsets, start, end, ActiveLifetime);
+    }
+
     private History Track(int id) => id switch { 0 => _blue, 1 => _red, _ => _third };
 
     /// <summary>
@@ -151,17 +158,45 @@ public sealed class PlanetTrail
             samples = new Sample[Math.Max(needed, samples.Length * 2)];
     }
 
+    private readonly record struct RampSample(float Size, Vector4 Tint);
+
     internal sealed class History(int capacity)
     {
         private Vector2[] _positions = [];
         private double[] _times = [];
         private Vector4[] _tints = [];
+        private float[] _segmentLengths = [];
+        private float _totalLength;
+        private Vector4 _uniformTint;
+        private bool _mixedTints;
+        private RampSample[]? _maximumDensityRamp;
+        private Vector3? _rampOverride;
+        private Vector4 _rampTint;
         private int _head, _count;
 
-        internal void Clear() => _count = 0;
+        internal void Clear()
+        {
+            _count = 0;
+            _uniformTint = default;
+            _mixedTints = false;
+        }
 
         internal void Record(Vector2 position, Vector4 tint, double now, double lifetime, bool preserveHistory,
             bool timedEmission)
+        {
+            Initialize();
+            if (_count == 0)
+            {
+                _uniformTint = tint;
+                _mixedTints = false;
+            }
+            else if (_uniformTint != tint)
+                _mixedTints = true;
+            Push(ref _positions, ref _times, ref _tints, ref _head, ref _count, position, tint, now, lifetime,
+                preserveHistory, timedEmission);
+        }
+
+        private void Initialize()
         {
             if (_positions.Length == 0)
             {
@@ -169,8 +204,55 @@ public sealed class PlanetTrail
                 _times = new double[capacity];
                 _tints = new Vector4[capacity];
             }
-            Push(ref _positions, ref _times, ref _tints, ref _head, ref _count, position, tint, now, lifetime,
-                preserveHistory, timedEmission);
+        }
+
+        internal void RecordOrbitArc(Vector2 center, ReadOnlySpan<Vector2> offsets,
+            double start, double end, double lifetime)
+        {
+            Initialize();
+            int steps = offsets.Length + 1;
+            Vector4 tint = _count > 0 ? _tints[(_head - 1) & (_tints.Length - 1)] : default;
+            Vector2[] positions = _positions;
+            double[] times = _times;
+            Vector4[] tints = _tints;
+            int head = _head, count = _count, mask = positions.Length - 1;
+            for (int step = 1; step < steps; step++)
+            {
+                Vector2 offset = offsets[step - 1];
+                Vector2 point = new(center.X + offset.X, center.Y + offset.Y);
+                double now = start + (end - start) * (step / (double)steps);
+                if (count > 0)
+                {
+                    int last = (head - 1) & mask;
+                    float dx = positions[last].X - point.X, dy = positions[last].Y - point.Y;
+                    if (dx * dx + dy * dy < DuplicateEpsilonSquared)
+                    {
+                        times[last] = now;
+                        continue;
+                    }
+                }
+                if (count == positions.Length)
+                {
+                    // A saturated high-BPM history often has no expired point. Avoid
+                    // re-entering the general trimming routine for every arc vertex.
+                    if (now - times[head] > lifetime)
+                        PlanetTrail.Trim(times, head, now, lifetime, ref count, keepBoundary: false);
+                    if (count == positions.Length && positions.Length < MaximumHistoryCapacity)
+                    {
+                        positions = GrowRing(positions, head);
+                        times = GrowRing(times, head);
+                        tints = GrowRing(tints, head);
+                        head = count;
+                        mask = positions.Length - 1;
+                    }
+                }
+                positions[head] = point;
+                times[head] = now;
+                tints[head] = tint;
+                head = (head + 1) & mask;
+                if (count < positions.Length) count++;
+            }
+            (_positions, _times, _tints, _head, _count) = (positions, times, tints, head, count);
         }
 
         internal void Trim(double now, double lifetime, bool timedEmission) =>
@@ -179,15 +261,62 @@ public sealed class PlanetTrail
         internal int Estimate(double lifetime, bool timedEmission)
         {
             if (_count < 2) return 0;
-            return timedEmission ? (int)Math.Min(Math.Ceiling(lifetime * EmissionsPerSecond) + 1, MaximumSamplesPerPlanet)
-                : EstimateCount(_positions, _head, _count);
+            if (timedEmission)
+                return (int)Math.Min(Math.Ceiling(lifetime * EmissionsPerSecond) + 1, MaximumSamplesPerPlanet);
+
+            if (_segmentLengths.Length < _count - 1)
+                _segmentLengths = new float[_positions.Length];
+            // Share the exact segment lengths between sizing and resampling. In dense
+            // smooth trails both otherwise scan the same ring, then resampling computes
+            // every distance for a third time. Preserve the original summation order.
+            float length = 0;
+            int mask = _positions.Length - 1;
+            int previous = (_head - _count) & mask;
+            for (int i = 0; i < _count - 1; i++)
+            {
+                int next = (previous + 1) & mask;
+                float segment = Vector2.Distance(_positions[previous], _positions[next]);
+                _segmentLengths[i] = segment;
+                length += segment;
+                previous = next;
+            }
+            _totalLength = length;
+            return (int)MathF.Min(length / SpacingArc + 2f, MaximumSamplesPerPlanet);
         }
 
         internal int Resample(double now, double lifetime, Sample[] output, int offset,
-            FloorRegion? view, Vector3? colorOverride, bool timedEmission) => timedEmission
-            ? ResampleByTime(now, lifetime, output, offset, view, colorOverride)
-            : PlanetTrail.Resample(_positions, _times, _tints, _head, _count, now,
-                lifetime, output, offset, view, colorOverride);
+            FloorRegion? view, Vector3? colorOverride, bool timedEmission)
+        {
+            if (timedEmission)
+                return ResampleByTime(now, lifetime, output, offset, view, colorOverride);
+            RampSample[]? ramp = null;
+            // At the density cap, size and color depend only on particle index.
+            // Keep those exact values across frames; age still scales alpha below.
+            if (_count >= 2 && !_mixedTints && _totalLength / SpacingArc + 1f >= MaximumSamplesPerPlanet)
+            {
+                if (_maximumDensityRamp is null || _rampOverride != colorOverride || _rampTint != _uniformTint)
+                {
+                    _maximumDensityRamp ??= new RampSample[MaximumSamplesPerPlanet];
+                    Vector3 color = colorOverride ?? _uniformTint.Xyz;
+                    Vector3 endColor = (colorOverride ?? Vector3.UnitX) * RampEndIntensity;
+                    float[] fades = MaximumDensityFade.Value;
+                    for (int i = 0; i < _maximumDensityRamp.Length; i++)
+                    {
+                        float t = i / (float)(MaximumSamplesPerPlanet - 1);
+                        float fade = fades[i];
+                        _maximumDensityRamp[i] = new RampSample(fade * StartSize * WorldScale, new Vector4(
+                            float.Lerp(color.X, endColor.X, 1f - t),
+                            float.Lerp(color.Y, endColor.Y, 1f - t),
+                            float.Lerp(color.Z, endColor.Z, 1f - t), _uniformTint.W * fade));
+                    }
+                    _rampOverride = colorOverride;
+                    _rampTint = _uniformTint;
+                }
+                ramp = _maximumDensityRamp;
+            }
+            return PlanetTrail.Resample(_positions, _times, _tints, _segmentLengths, _totalLength, _head, _count, now,
+                lifetime, output, offset, view, colorOverride, ramp);
+        }
 
         internal ReadOnlySpan<Sample> Build(double now, double lifetime, Vector3? colorOverride, bool timedEmission,
             ref Sample[] output)
@@ -260,51 +389,21 @@ public sealed class PlanetTrail
         }
     }
 
-    /// <summary>Estimate how many samples a history yields.</summary>
-    private static int EstimateCount(Vector2[] positions, int head, int count)
-    {
-        if (count < 2)
-        {
-            return 0;
-        }
-
-        float length = 0f;
-        int mask = positions.Length - 1;
-
-        for (int i = 1; i < count; i++)
-        {
-            int a = Index(head, count, i - 1, mask);
-            int b = Index(head, count, i, mask);
-            length += Vector2.Distance(positions[a], positions[b]);
-        }
-
-        return (int)MathF.Min(length / SpacingArc + 2f, MaximumSamplesPerPlanet);
-    }
-
     /// <summary>
     /// Resample one history at equal arc-length intervals. Positions interpolate between neighbouring
     /// history points; the spacing is small enough that the polyline error is invisible.
     /// </summary>
     private static int Resample(
-        Vector2[] positions, double[] times, Vector4[] tints,
+        Vector2[] positions, double[] times, Vector4[] tints, float[] segmentLengths, float totalLength,
         int head, int count, double now, double lifetime, Sample[] output, int offset, FloorRegion? view,
-        Vector3? colorOverride)
+        Vector3? colorOverride, RampSample[]? ramp)
     {
         if (count < 2)
         {
             return 0;
         }
 
-        // Total arc length
-        float totalLength = 0f;
         int mask = positions.Length - 1;
-
-        for (int i = 1; i < count; i++)
-        {
-            totalLength += Vector2.Distance(
-                positions[Index(head, count, i - 1, mask)],
-                positions[Index(head, count, i, mask)]);
-        }
 
         if (totalLength <= 1e-4f)
         {
@@ -317,13 +416,17 @@ public sealed class PlanetTrail
 
         int segment = 0;
         float segmentStart = 0f;
-        float segmentLength = Vector2.Distance(
-            positions[Index(head, count, 0, mask)],
-            positions[Index(head, count, 1, mask)]);
+        float segmentLength = segmentLengths[0];
 
         int written = 0;
+        int first = (head - count) & mask;
+        bool clip = view.HasValue;
+        FloorRegion bounds = view.GetValueOrDefault();
+        float minX = bounds.Min.X, minY = bounds.Min.Y, maxX = bounds.Max.X, maxY = bounds.Max.Y;
+        bool overrideColor = colorOverride.HasValue;
+        Vector3 palette = colorOverride.GetValueOrDefault();
 
-        double age = now - times[Index(head, count, count - 1, mask)];
+        double age = now - times[(head - 1) & mask];
         float activity = (float)Math.Clamp(1.0 - age / lifetime, 0.0, 1.0) * MathF.Min(1f, totalLength / SpacingArc);
         // Use the current palette for the whole trail so changing it does not discard history.
         Vector3 endColor = (colorOverride ?? Vector3.UnitX) * RampEndIntensity;
@@ -335,13 +438,11 @@ public sealed class PlanetTrail
             {
                 segmentStart += segmentLength;
                 segment++;
-                segmentLength = Vector2.Distance(
-                    positions[Index(head, count, segment, mask)],
-                    positions[Index(head, count, segment + 1, mask)]);
+                segmentLength = segmentLengths[segment];
             }
 
-            int a = Index(head, count, segment, mask);
-            int b = Index(head, count, segment + 1, mask);
+            int a = (first + segment) & mask;
+            int b = (a + 1) & mask;
 
             float local = segmentLength > 1e-4f
                 ? Math.Clamp((target - segmentStart) / segmentLength, 0f, 1f)
@@ -349,20 +450,36 @@ public sealed class PlanetTrail
 
             Vector2 position = Vector2.Lerp(positions[a], positions[b], local);
             // The oldest sample has t = 0 and the one nearest the planet has t = 1.
-            float t = i / (float)(points - 1);
-            float fade = fades?[i] ?? MathF.Pow(t, 1.8f);
-            float size = fade * StartSize * WorldScale;
-            Vector2 halfSize = new(size * .5f);
-            if (view is { } bounds && !bounds.Intersects(new FloorRegion(position - halfSize, position + halfSize)))
+            float t = 0, fade = 0, size;
+            if (ramp is not null)
+                size = ramp[i].Size;
+            else
+            {
+                t = i / (float)(points - 1);
+                fade = fades?[i] ?? MathF.Pow(t, 1.8f);
+                size = fade * StartSize * WorldScale;
+            }
+            float halfSize = size * .5f;
+            if (clip && !(minX <= position.X + halfSize && maxX >= position.X - halfSize &&
+                minY <= position.Y + halfSize && maxY >= position.Y - halfSize))
                 continue;
 
-            Vector4 baseTint = tints[a];
-            Vector3 color = colorOverride ?? baseTint.Xyz;
-            Vector4 tint = new(
-                float.Lerp(color.X, endColor.X, 1f - t),
-                float.Lerp(color.Y, endColor.Y, 1f - t),
-                float.Lerp(color.Z, endColor.Z, 1f - t),
-                baseTint.W * fade * activity);
+            Vector4 tint;
+            if (ramp is not null)
+            {
+                tint = ramp[i].Tint;
+                tint.W *= activity;
+            }
+            else
+            {
+                Vector4 baseTint = tints[a];
+                Vector3 color = overrideColor ? palette : baseTint.Xyz;
+                tint = new Vector4(
+                    float.Lerp(color.X, endColor.X, 1f - t),
+                    float.Lerp(color.Y, endColor.Y, 1f - t),
+                    float.Lerp(color.Z, endColor.Z, 1f - t),
+                    baseTint.W * fade * activity);
+            }
 
             output[offset + written] = new Sample(position, size, tint);
             written++;

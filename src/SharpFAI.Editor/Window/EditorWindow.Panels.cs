@@ -111,7 +111,7 @@ internal sealed unsafe partial class EditorWindow
                 string delete = L.T("DeleteEvent");
                 float width = ImGui.GetContentRegionAvail().x, gap = ImGui.GetStyle()->ItemSpacing.x;
                 ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_FramePadding,
-                    WidgetDraw.V2(ImGui.GetStyle()->FramePadding.x, 2 * _uiScale));
+                    WidgetDraw.V2(ImGui.GetStyle()->FramePadding.x, _uiTheme.Size("FramePaddingY", 2 * _uiScale)));
                 float fullActionsWidth = 3 * IconButtonWidth + 2 * gap;
                 float typeWidth = ImGui.CalcTextSize(L.T("DecorationTypeOther")).x;
                 foreach (string type in EditorCatalog.DecorationTypes)
@@ -518,8 +518,9 @@ internal sealed unsafe partial class EditorWindow
     private uint _footerDock;
     private float? _footerContentHeight;
     private float? _appliedFooterContentHeight;
-    private int PlaybackColumnRows => _showTimeline ? 8 : 5;
-    private float PlaybackColumnHeight => PlaybackColumnRows * CompactPlaybackRowHeight + 2 * PanelContentInset;
+    private int PlaybackColumnRows => _showTimeline ? 5 : 3;
+    private static float PlaybackTempoHeight => 2 * ImGui.GetFrameHeightWithSpacing();
+    private float PlaybackColumnHeight => PlaybackColumnRows * CompactPlaybackRowHeight + PlaybackTempoHeight + 2 * PanelContentInset;
     private static float PanelInset => ImGui.GetStyle()->WindowPadding.x;
     private static float PanelContentInset => ImGui.GetStyle()->CellPadding.x;
     private static float CompactPlaybackRowHeight =>
@@ -540,9 +541,12 @@ internal sealed unsafe partial class EditorWindow
         if (BeginInsetPanel(PaletteWindow, ref open))
         {
             ImVec2 available = ImGui.GetContentRegionAvail();
-            float transportWidth = Math.Max(102 * _uiScale, Math.Max(
-                Math.Max(ActionWidth(L.T("Play")), ActionWidth(L.T("Pause"))),
-                Math.Max(ButtonWidth(L.T("Manual")), ButtonWidth(L.T("NoFail")))));
+            float gap = ImGui.GetStyle()->ItemSpacing.x;
+            float transportWidth = Math.Max(168 * _uiScale, Math.Max(
+                IconButtonWidth + gap + Math.Max(ActionWidth(L.T("Play")), ActionWidth(L.T("Pause"))),
+                2 * Math.Max(ButtonWidth(L.T("Manual")), ButtonWidth(L.T("NoFail"))) + gap));
+            var (currentTempo, effectiveTempo) = PlaybackTempoLabels();
+            transportWidth = Math.Max(transportWidth, Math.Max(ReadoutWidth(currentTempo), ReadoutWidth(effectiveTempo)));
             if (_showTimeline)
                 transportWidth = Math.Max(transportWidth, Math.Max(ActionWidth(L.T("Metronome")),
                     Math.Max(ActionWidth(L.T("TimelineFit")),
@@ -558,8 +562,8 @@ internal sealed unsafe partial class EditorWindow
                 ImGui.TableSetupColumn("##events-and-timeline", (int)ImGuiTableColumnFlags.ImGuiTableColumnFlags_WidthStretch);
                 ImGui.TableNextColumn();
                 // Measure the compact rows so stretching the controls doesn't grow the dock again.
-                float transportBottom = ImGui.GetCursorPosY() + PlaybackColumnRows * CompactPlaybackRowHeight;
-                DrawPlaybackColumn(contentBottom);
+                float transportBottom = ImGui.GetCursorPosY() + PlaybackColumnRows * CompactPlaybackRowHeight + PlaybackTempoHeight;
+                DrawGlassPlaybackColumn(contentBottom);
                 ImGui.TableNextColumn();
                 float contentHeightAdjustment = DrawPaletteContents(contentBottom, out bool timelineReady);
                 float eventsBottom = ImGui.GetCursorPosY() + contentHeightAdjustment;
@@ -972,7 +976,7 @@ internal sealed unsafe partial class EditorWindow
         bool richText = InspectorFields.UsesRichLevelText(owner, key);
         string[]? choices = EditorCatalog.Options(field);
         if (owner == "PlaySound" && key == "hitsound")
-            updated = DrawSoundChoice(field, value, choices ?? []);
+            updated = DrawSoundChoice(target, field, value, choices ?? []);
         else if (choices is { Length: > 0 })
             updated = DrawPropertyChoice("##value", field, value, choices);
         else if (choices is { Length: 0 })
@@ -1010,7 +1014,7 @@ internal sealed unsafe partial class EditorWindow
         else if (InspectorFields.IsMultiline(field) && value?.Type is null or JTokenType.Null or JTokenType.String)
             updated = DrawMultilineField(target, field, value, richText);
         else if (InspectorFields.AssetType(field) is { } assetType)
-            updated = DrawAssetField(field, value, assetType);
+            updated = DrawAssetField(target, field, value, assetType);
         else if (field.Type == "String" && value?.Type is null or JTokenType.Null or JTokenType.String)
         {
             if (InspectorFields.TagSource(owner, key) is { } tagSource)
@@ -1075,18 +1079,36 @@ internal sealed unsafe partial class EditorWindow
 
     private static bool Toggle(string label, ref bool value) => ImGui.Checkbox(label, ref value) != 0;
 
-    private static bool BeginPanel(string title, ref bool open) => ImGui.Begin(title, ref open) != 0;
+    private bool BeginPanel(string title, ref bool open)
+    {
+        PrepareGlassPanel(title);
+        int flags = (int)ImGuiWindowFlags.ImGuiWindowFlags_NoBackground;
+        if (_glassPreferences.LockLayout)
+            flags |= (int)(ImGuiWindowFlags.ImGuiWindowFlags_NoMove | ImGuiWindowFlags.ImGuiWindowFlags_NoResize);
+        // Native docking backgrounds are square. Keep native tabs and input,
+        // while the shared glass renderer supplies the rounded panel surface.
+        if (!_glassPreferences.WindowedCanvas)
+        {
+            ImGui.PushStyleColor((int)ImGuiCol.ImGuiCol_TitleBg, default(ImVec4));
+            ImGui.PushStyleColor((int)ImGuiCol.ImGuiCol_TitleBgActive, default(ImVec4));
+            ImGui.PushStyleColor((int)ImGuiCol.ImGuiCol_TitleBgCollapsed, default(ImVec4));
+        }
+        bool visible = ImGui.Begin(title, ref open, flags) != 0;
+        if (!_glassPreferences.WindowedCanvas) ImGui.PopStyleColor(3);
+        if (visible) DrawGlassPanelBackdrop();
+        return visible;
+    }
 
-    private static bool BeginInsetPanel(string title, ref bool open)
+    private bool BeginInsetPanel(string title, ref bool open)
     {
         float inset = PanelInset;
-        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_WindowPadding, WidgetDraw.V2(inset, inset));
+        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_WindowPadding, WidgetDraw.V2(inset, _uiTheme.Size("WindowPaddingY", inset)));
         bool visible = BeginPanel(title, ref open);
         ImGui.PopStyleVar();
         return visible;
     }
 
-    private static bool BeginFramedSidePanel(string title, ref bool open)
+    private bool BeginFramedSidePanel(string title, ref bool open)
     {
         if (!BeginInsetPanel(title, ref open))
         {
@@ -1095,8 +1117,8 @@ internal sealed unsafe partial class EditorWindow
         }
 
         float inset = PanelContentInset;
-        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_WindowPadding, WidgetDraw.V2(inset, inset));
-        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_ChildRounding, 0f);
+        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_WindowPadding, WidgetDraw.V2(inset, _uiTheme.Size("CellPaddingY", inset)));
+        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_ChildRounding, _uiTheme.Size("ChildRounding", 0f));
         ImGui.PushStyleColor((int)ImGuiCol.ImGuiCol_ChildBg, default(ImVec4));
         ImGui.PushStyleColor((int)ImGuiCol.ImGuiCol_Border,
             *ImGui.GetStyleColorVec4((int)ImGuiCol.ImGuiCol_TableBorderStrong));

@@ -37,7 +37,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
     private bool _resumed, _framePosted;
     private int _width, _height, _notifiedWidth, _notifiedHeight;
     private int _pointer = -1;
-    private bool _manualTouchGesture;
+    private readonly HashSet<int> _manualTouchPointers = [];
     private bool _pinching;
     private float _pinchDistance;
     private readonly HashSet<ImGuiKey> _pressedKeys = new();
@@ -290,10 +290,10 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
         _longPressStart = 0;
         _pinching = false;
         _pinchDistance = 0;
-        if (_manualTouchGesture)
+        if (_manualTouchPointers.Count > 0)
         {
-            _manualTouchGesture = false;
             _app.CancelManualTouches();
+            _manualTouchPointers.Clear();
         }
         if (_pointer == -1)
             return;
@@ -312,49 +312,39 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
 
         int actionIndex = e.ActionIndex;
         if (e.ActionMasked == MotionEventActions.Down)
-        {
             CancelTouch();
+        // Route each pointer separately so a held gameplay touch can coexist with
+        // another finger operating a menu or transport control.
+        if (e.ActionMasked is MotionEventActions.Down or MotionEventActions.PointerDown)
+        {
             if (_app.TryManualTouchDown(e.GetPointerId(actionIndex), e.GetX(actionIndex), e.GetY(actionIndex)))
             {
-                _manualTouchGesture = true;
+                _manualTouchPointers.Add(e.GetPointerId(actionIndex));
                 return true;
             }
         }
-        if (_manualTouchGesture)
+        if (e.ActionMasked is MotionEventActions.Up or MotionEventActions.PointerUp &&
+            _manualTouchPointers.Remove(e.GetPointerId(actionIndex)))
         {
-            // This gesture belongs to the chart, not ImGui: a second finger is another hit, not a pinch.
-            switch (e.ActionMasked)
-            {
-                case MotionEventActions.PointerDown:
-                    _app.TryManualTouchDown(e.GetPointerId(actionIndex), e.GetX(actionIndex), e.GetY(actionIndex));
-                    break;
-                case MotionEventActions.PointerUp:
-                    _app.ManualTouchUp(e.GetPointerId(actionIndex));
-                    break;
-                case MotionEventActions.Up:
-                    _app.ManualTouchUp(e.GetPointerId(actionIndex));
-                    CancelTouch();
-                    break;
-                case MotionEventActions.Cancel:
-                    CancelTouch();
-                    break;
-            }
+            _app.ManualTouchUp(e.GetPointerId(actionIndex));
+            if (e.ActionMasked == MotionEventActions.Up) CancelTouch();
             return true;
         }
         switch (e.ActionMasked)
         {
             case MotionEventActions.Down:
+            case MotionEventActions.PointerDown when _manualTouchPointers.Count > 0 && _pointer == -1:
                 _pointer = e.GetPointerId(actionIndex);
                 _touchX = e.GetX(actionIndex);
                 _touchY = e.GetY(actionIndex);
                 _longPressStart = Stopwatch.GetTimestamp();
                 Touch(actionIndex, true);
                 break;
-            case MotionEventActions.PointerDown when e.PointerCount >= 2:
+            case MotionEventActions.PointerDown when _manualTouchPointers.Count == 0 && e.PointerCount >= 2:
                 BeginPinch(e, session);
                 break;
             case MotionEventActions.Move:
-                if (_pinching || e.PointerCount >= 2)
+                if (_manualTouchPointers.Count == 0 && (_pinching || e.PointerCount >= 2))
                 {
                     UpdatePinch(e, session);
                     break;

@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SharpFAI.Editor.Chart;
+using SharpFAI.Editor.Chart.Branches;
 using SharpFAI.Editor.Presentation;
 using SharpFAI.Player.Engine;
 using SharpFAI.Serialization;
@@ -26,6 +27,12 @@ internal static class EditorFileStorage
         => SaveChartWithAssets(destination, level.root, sourceDirectory, overwrite);
 
     internal static string SaveMultiTrackOutput(string path, JObject chart, string sourcePath)
+        => SaveNewChartOutput(path, chart, sourcePath);
+
+    internal static string SaveBranchOutput(string path, JObject chart, string sourcePath)
+        => SaveNewChartOutput(path, chart, sourcePath);
+
+    private static string SaveNewChartOutput(string path, JObject chart, string sourcePath)
     {
         if (!string.Equals(Path.GetExtension(path), ".adofai", StringComparison.OrdinalIgnoreCase))
             path += ".adofai";
@@ -33,7 +40,7 @@ internal static class EditorFileStorage
         string source = Path.GetFullPath(sourcePath);
         if (string.Equals(source, destination, OperatingSystem.IsWindows()
                 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) || File.Exists(destination))
-            throw new IOException(L.IsChinese ? "请为成品选择一个尚未存在的 .adofai 文件名。"
+            throw new IOException(L.IsChinese ? "请选择一个尚未存在的 .adofai 导出文件名。"
                 : "Choose an unused .adofai filename for the exported output.");
         SaveChartWithAssets(destination, chart, Path.GetDirectoryName(source)!, overwrite: false);
         return destination;
@@ -84,13 +91,43 @@ internal static class EditorFileStorage
 
     private static IEnumerable<string> ReferencedAssets(JObject root, string directory)
     {
-        var settings = (JObject)root["settings"]!;
+        foreach (JObject chart in AssetChartRoots(root))
+        {
+            foreach (JValue reference in AssetReferences(chart))
+                if (Resolve(reference) is { } path) yield return path;
+            if (chart["settings"]?["songFilename"] is JValue { Value: string song } && !Path.IsPathRooted(song) &&
+                LevelAudioLocator.Find(new Level(chart.ToObject<Dictionary<string, object>>()!),
+                    Path.Combine(directory, "level.adofai")) is { } actual)
+                yield return Path.GetFullPath(actual);
+        }
+
+        string? Resolve(JToken? value)
+        {
+            if (value is not JValue { Value: string name } || string.IsNullOrWhiteSpace(name) || Path.IsPathRooted(name))
+                return null;
+            try
+            {
+                string path = Path.GetFullPath(name, directory);
+                return File.Exists(path) ? path : null;
+            }
+            catch (ArgumentException) { return null; }
+        }
+    }
+
+    private static IEnumerable<JObject> AssetChartRoots(JObject root)
+    {
+        yield return root;
+        if (root[BranchWorkspaceData.RootKey] is not JObject authoring) yield break;
+        if (authoring["main"] is JObject main) yield return main;
+        if (authoring["branches"] is JArray branches)
+            foreach (JObject branch in branches.OfType<JObject>())
+                if (branch["source"] is JObject source) yield return source;
+    }
+
+    internal static IEnumerable<JValue> AssetReferences(JObject root)
+    {
         foreach (string key in new[] { "songFilename", "bgImage", "bgVideo", "previewImage", "trackTexture" })
-            if (Resolve(settings[key]) is { } path) yield return path;
-        if (settings["songFilename"] is JValue { Value: string song } && !Path.IsPathRooted(song) &&
-            LevelAudioLocator.Find(new Level(root.ToObject<Dictionary<string, object>>()!),
-                Path.Combine(directory, "level.adofai")) is { } actual)
-            yield return Path.GetFullPath(actual);
+            if (root["settings"]?[key] is JValue value) yield return value;
 
         foreach (var list in new[] { root["actions"] as JArray, root["decorations"] as JArray })
         {
@@ -104,21 +141,9 @@ internal static class EditorFileStorage
                     "CustomBackground" => item["bgImage"],
                     _ => null,
                 };
-                if (Resolve(image) is { } path) yield return path;
-                if (Resolve(item["trackTexture"]) is { } texture) yield return texture;
+                if (image is JValue value) yield return value;
+                if (item["trackTexture"] is JValue texture) yield return texture;
             }
-        }
-
-        string? Resolve(JToken? value)
-        {
-            if (value is not JValue { Value: string name } || string.IsNullOrWhiteSpace(name) || Path.IsPathRooted(name))
-                return null;
-            try
-            {
-                string path = Path.GetFullPath(name, directory);
-                return File.Exists(path) ? path : null;
-            }
-            catch (ArgumentException) { return null; }
         }
     }
 

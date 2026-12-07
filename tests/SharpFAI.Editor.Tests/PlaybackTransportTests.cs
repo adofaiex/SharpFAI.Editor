@@ -22,6 +22,43 @@ public sealed class PlaybackTransportTests
 {
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 
+    [TestCase(Keys.LeftShift)]
+    [TestCase(Keys.RightShift)]
+    [TestCase(Keys.LeftControl)]
+    [TestCase(Keys.RightControl)]
+    [TestCase(Keys.LeftAlt)]
+    [TestCase(Keys.RightAlt)]
+    [TestCase(Keys.LeftSuper)]
+    [TestCase(Keys.Tab)]
+    [TestCase(Keys.F1)]
+    public unsafe void ManualPlayRoutesFunctionKeysAndTheirReleases(Keys key)
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            var document = new EditorDocument();
+            document.InsertTiles(0, new double[8]);
+            using var renderer = PrepareRenderer(document, out _);
+            var editor = (EditorWindow)RuntimeHelpers.GetUninitializedObject(typeof(EditorWindow));
+            Set(editor, "_document", document);
+            Set(editor, "_settingsWindow", new ApplicationSettingsWindow());
+            Set(editor, "_playback", renderer);
+            Set(editor, "_applicationSettings", ApplicationSettings.EditorDefaults);
+            Set(editor, "_playbackClock", Stopwatch.StartNew());
+            var view = typeof(EditorWindow).GetField("_playbackView", PrivateInstance)!;
+            view.SetValue(editor, Enum.Parse(view.FieldType, "Manual"));
+            Set(editor, "_displayedRevision", typeof(EditorWindow).GetProperty("CurrentPlaybackRevision", PrivateInstance)!.GetValue(editor));
+            renderer.SetManualPlay(true);
+            renderer.Play();
+            var args = new OpenTK.Windowing.Common.KeyboardKeyEventArgs(key, 0, 0, false);
+            Call(editor, "FeedPlaybackKey", args, true);
+            Call(editor, "FeedPlaybackKey", args, false);
+            Assert.That(renderer.PlayInput.Pending.ToArray().Select(e => (e.Code, e.Pressed)),
+                Is.EqualTo(new[] { ((int)key, true), ((int)key, false) }));
+        }
+        finally { ImGui.DestroyContext(context); }
+    }
+
     [TestCase(false, false, false)]
     [TestCase(false, true, false)]
     [TestCase(false, true, true)]

@@ -28,7 +28,14 @@ internal sealed class HitErrorMeter
         if (!double.IsFinite(offset) || !double.IsFinite(bounds.Counted) || bounds.Counted <= 0)
             return;
 
-        float normalized = (float)(offset / bounds.Counted);
+        // Time-based minimums change the ratios between judgment windows at high BPM.
+        // Map each real boundary to its matching color band instead of dividing all
+        // offsets by Counted (which can put an early/late tick in the green band).
+        double distance = Math.Abs(offset);
+        double position = distance <= bounds.Pure ? .5 * distance / Math.Max(double.Epsilon, bounds.Pure)
+            : distance <= bounds.Perfect ? .5 + .25 * (distance - bounds.Pure) / (bounds.Perfect - bounds.Pure)
+            : .75 + .25 * (distance - bounds.Perfect) / Math.Max(double.Epsilon, bounds.Counted - bounds.Perfect);
+        float normalized = (float)Math.CopySign(position, offset);
         if (Math.Abs(normalized) > 1)
             normalized = MathF.CopySign(1.00001f + .05f * Random.Shared.NextSingle(), normalized);
         _handFrom = HandAt(now);

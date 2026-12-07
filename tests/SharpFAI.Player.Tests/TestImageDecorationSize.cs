@@ -1011,6 +1011,47 @@ public sealed class TestImageDecorationSize
     }
 
     [Test]
+    public void FloorDecorationRotationOffsetsStayRelativeToTheInitialAngleAcrossTweensAndSeeks()
+    {
+        var timeline = BuildTimeline("""
+            {"floor":0,"eventType":"AddObject","objectType":"Floor","tag":"track","rotation":270,"trackAngle":270}
+            """, moves: JArray.Parse("""
+            [
+              {"floor":1,"eventType":"MoveDecorations","tag":"track","rotationOffset":90,"duration":2,"ease":"Linear"},
+              {"floor":2,"eventType":"MoveDecorations","tag":"track","opacity":50},
+              {"floor":3,"eventType":"MoveDecorations","tag":"track","rotationOffset":-45,"duration":2,"ease":"Linear"}
+            ]
+            """), version: 19, floorCount: 4)!;
+        var item = timeline.Items.Single();
+
+        foreach (var (time, expected) in new[]
+                 {
+                     (0d, 270f), (.75, 292.5f), (1, 315f), (1.5, 360f), (2, 292.5f), (2.5, 225f),
+                     (1, 315f), (0, 270f), (2.5, 225f),
+                 })
+            Assert.That(item.At(time).Rotation, Is.EqualTo(expected).Within(.0001f), $"at {time}");
+    }
+
+    [Test]
+    public void DisabledAndOmittedRotationOffsetsPreserveThePreviousOffset()
+    {
+        var timeline = BuildTimeline("""
+            {"floor":0,"eventType":"AddObject","objectType":"Floor","tag":"track","rotation":-90}
+            """, moves: JArray.Parse("""
+            [
+              {"floor":0,"eventType":"MoveDecorations","tag":"track","rotationOffset":30},
+              {"floor":1,"eventType":"MoveDecorations","tag":"track","rotationOffset":0,"disabled":{"rotationOffset":true}},
+              {"floor":2,"eventType":"MoveDecorations","tag":"track","opacity":50}
+            ]
+            """), version: 19, floorCount: 3)!;
+        var item = timeline.Items.Single();
+
+        Assert.That(item.At(0).Rotation, Is.EqualTo(-60f));
+        Assert.That(item.At(1).Rotation, Is.EqualTo(-60f));
+        Assert.That(item.At(.5).Rotation, Is.EqualTo(-60f));
+    }
+
+    [Test]
     public void FloorObjectFieldsAndOverlappingSetObjectEventsAreSeekable()
     {
         var timeline = BuildTimeline("""

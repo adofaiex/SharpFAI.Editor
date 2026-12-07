@@ -1,4 +1,5 @@
 using ImGui4NET;
+using SharpFAI.Editor.Presentation;
 using static ImGui4NET.ImGuiCol;
 
 namespace SharpFAI.Editor.Widgets;
@@ -15,6 +16,35 @@ internal static unsafe class EditorControls
     internal static float ActionWidth(string text) =>
         ImGui.CalcTextSize(text).x + ImGui.GetFrameHeight() + ImGui.GetStyle()->FramePadding.x;
 
+    internal static bool AnimatedButton(string label, ImVec2 size = default)
+    {
+        uint id = ImGui.GetID(label);
+        var context = ImGui.GetCurrentContext();
+        ImGuiStorage* storage = ImGui.GetStateStorage();
+        float Motion(uint salt, bool target)
+        {
+            uint key = id ^ salt;
+            float next = UiMotion.Approach(ImGuiStorage.GetFloat(storage, key, 0), target ? 1 : 0,
+                ImGui.GetIO()->DeltaTime, 22);
+            ImGuiStorage.SetFloat(storage, key, next);
+            return next;
+        }
+        float hover = Motion(0xA57D4291, context->HoveredIdPreviousFrame == id);
+        float active = Motion(0xB291E35D, context->ActiveId == id);
+        ImVec4 Mix(ImVec4 a, ImVec4 b, float t) => WidgetDraw.V4(
+            a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
+            a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
+        ImVec4 color = Mix(Mix(*ImGui.GetStyleColorVec4((int)ImGuiCol_Button),
+            *ImGui.GetStyleColorVec4((int)ImGuiCol_ButtonHovered), hover),
+            *ImGui.GetStyleColorVec4((int)ImGuiCol_ButtonActive), active);
+        ImGui.PushStyleColor((int)ImGuiCol_Button, color);
+        ImGui.PushStyleColor((int)ImGuiCol_ButtonHovered, color);
+        ImGui.PushStyleColor((int)ImGuiCol_ButtonActive, color);
+        bool pressed = ImGui.Button(label, size) != 0;
+        ImGui.PopStyleColor(3);
+        return pressed;
+    }
+
     internal static bool Action(string id, ControlIcon icon, string? text = null, bool emphasized = false,
         bool stretch = false)
     {
@@ -23,7 +53,7 @@ internal static unsafe class EditorControls
         float available = Math.Max(1, ImGui.GetContentRegionAvail().x);
         float width = stretch ? available : Math.Min(desiredWidth, available);
         if (emphasized) PushSelected();
-        bool pressed = ImGui.Button("###" + id, WidgetDraw.V2(width, height)) != 0;
+        bool pressed = AnimatedButton("###" + id, WidgetDraw.V2(width, height));
         if (emphasized) ImGui.PopStyleColor();
         if (ImGui.IsItemVisible() == 0) return pressed;
 
@@ -46,7 +76,7 @@ internal static unsafe class EditorControls
     internal static bool Toggle(string label, ref bool value, bool stretch = false)
     {
         if (value) PushSelected();
-        bool pressed = ImGui.Button(label, stretch ? WidgetDraw.V2(-1, 0) : default) != 0;
+        bool pressed = AnimatedButton(label, stretch ? WidgetDraw.V2(-1, 0) : default);
         if (value) ImGui.PopStyleColor();
         if (pressed) value = !value;
         return pressed;
@@ -75,7 +105,7 @@ internal static unsafe class EditorControls
     internal static bool EventTile(string id, string text, EventPaletteIcons.Icon? icon, bool selected, float side)
     {
         if (selected) PushSelected();
-        bool pressed = ImGui.Button("###" + id, WidgetDraw.V2(side, side)) != 0;
+        bool pressed = AnimatedButton("###" + id, WidgetDraw.V2(side, side));
         if (selected) ImGui.PopStyleColor();
         if (ImGui.IsItemVisible() == 0) return pressed;
 

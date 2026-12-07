@@ -61,7 +61,7 @@ internal sealed unsafe partial class EditorWindow
     private void RestoreDockspaceSlots(ImGuiDockNode* root)
     {
         _restoreLayoutDocks = false;
-        uint center = SavedDockId(CanvasWindow);
+        uint center = SavedDockId(_glassPreferences.WindowedCanvas ? WindowedCanvasWindow : CanvasWindow);
         if (center == 0) center = root->CentralNode == null ? root->ID : root->CentralNode->ID;
         uint left = SavedDockId(SettingsWindow);
         if (left == 0) left = SavedDockId(DecorationsWindow);

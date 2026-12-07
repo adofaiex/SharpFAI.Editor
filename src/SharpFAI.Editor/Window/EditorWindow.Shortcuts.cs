@@ -36,6 +36,7 @@ internal sealed unsafe partial class EditorWindow
 
     private void ApplyViewShortcuts()
     {
+        ApplyGlassShortcuts();
         if (_canvasOnlyToggleRequested)
         {
             _canvasOnlyToggleRequested = false;

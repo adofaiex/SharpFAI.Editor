@@ -27,6 +27,8 @@ cd SharpFAI.Editor
 
 编辑器的窗口分部类集中在 `Window/`，谱面文档、节拍时间轴、属性检查器和文件存取分别位于 `Chart/`、`Timing/`、`Inspector/` 和 `Storage/`。播放器的启动和窗口代码位于 `Hosting/`，桌面工具、音频输出、捕获导出和更新分别位于 `Desktop/`、`AudioOutput/`、`Capture/` 和 `Updates/`。公开类型、窗口分部类和程序入口保留原有命名空间。
 
+原 Glass 界面与停靠实现现已并入 `src/SharpFAI.Editor`，对应测试并入 `tests/SharpFAI.Editor.Tests`，无需单独的 Glass 项目。已有的启动与发布命令会使用新界面。首次运行会初始化旧主编辑器布局；检测到 `%LOCALAPPDATA%\SharpFAI\Glass\glass-workspace.json` 时则直接沿用旧 Glass 工作区，显式的 `SHARPFAI_DATA_DIRECTORY` 优先。
+
 ## 2. 准备原版游戏资源
 
 基础构建可跳过此步，但会使用占位贴图并缺少部分砖块图标。要使用原版滤镜、砖块贴图和图标，在仓库根目录运行下列命令，选择游戏安装目录或它的 `*_Data` 目录。
@@ -146,7 +148,7 @@ pwsh -NoProfile -File .\publish.ps1 -Runtime linux-x64,osx-arm64
 
 本机 8 核实测：四个平台 + ZIP 约 **100 秒**（改动前约 4–5 分钟）；`-Runtime win-x64 -SkipZip` 热缓存约 **27 秒**。
 
-维护者可在仓库根目录使用未纳入版本控制的本地 `release.ps1`。先提交并推送对应版本的源码。脚本从 Git 凭据助手读取 GitHub 登录凭据，从本地脚本配置读取 ATL 登录信息。已核对的本地版本调用一次 `publish.ps1`，GitHub Releases 附件包含各桌面平台可执行文件、Android APK、MCP、彩虹 UI 和 Web 镜像。MultiPlatforms ZIP 严格校验时不包含 Android APK 和彩虹 UI，再上传到 ATL；使用新的附件或 ZIP 前，需核对并调整本地脚本的校验清单。打包产物不等于自动上传的附件。需要预览操作时加 `-WhatIf`。
+维护者可在仓库根目录使用未纳入版本控制的本地 `release.ps1`。先提交并推送对应版本的源码。脚本从 Git 凭据助手读取 GitHub 登录凭据，从本地脚本配置读取 ATL 登录信息。已核对的本地版本调用一次 `publish.ps1`，GitHub Releases 附件包含各桌面平台可执行文件、Android APK、MCP、彩虹 UI 和 Web 镜像。MultiPlatforms ZIP 包含桌面可执行文件、字体许可证及三个 Mod，不包含 Android APK；严格校验后上传到 ATL。使用新的附件或 ZIP 前，需核对并调整本地脚本的校验清单。打包产物不等于自动上传的附件。需要预览操作时加 `-WhatIf`。
 
 ```powershell
 pwsh -NoProfile -File .\release.ps1 -Tag stable -Changelog "中文更新说明"

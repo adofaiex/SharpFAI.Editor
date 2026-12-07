@@ -114,6 +114,7 @@ internal sealed unsafe partial class EditorWindow
         _activeCanvasPane = CanvasPane.Main;
         _renameBranchId = null;
         _deleteBranchId = null;
+        _branchFileStatus = null;
         _showBranchCanvas = false;
     }
 
@@ -144,6 +145,17 @@ internal sealed unsafe partial class EditorWindow
     {
         if (!_showBranches)
             return;
+        var bounds = GlassBounds;
+        var origin = ImGui.GetMainViewport()->Pos;
+        float width = Math.Min(520 * _uiScale, bounds.ContentWidth);
+        var previous = ImGui.FindWindowByName(BranchWindow);
+        // Older sessions could save this child-only panel at ImGui's 32 px minimum.
+        var placement = previous != null && previous->DockId == 0 && previous->Size.x < 100 * _uiScale
+            ? ImGuiCond.ImGuiCond_Always : ImGuiCond.ImGuiCond_FirstUseEver;
+        ImGui.SetNextWindowSize(WidgetDraw.V2(width, Math.Min(620 * _uiScale, bounds.ContentHeight)),
+            (int)placement);
+        ImGui.SetNextWindowPos(WidgetDraw.V2(origin.x + bounds.Width - bounds.Margin - width,
+            origin.y + bounds.ContentTop), (int)placement, default);
         if (!BeginFramedSidePanel(BranchWindow, ref _showBranches))
             return;
 
@@ -172,6 +184,14 @@ internal sealed unsafe partial class EditorWindow
                     ? "在主轨单选一个非首砖后才能创建分轨。"
                     : "Select one non-first main tile to create a branch.");
         }
+
+        ImGui.BeginDisabled((byte)(CanCreateBranch() ? 0 : 1));
+        if (EditorControls.AnimatedButton(L.IsChinese ? "导入谱面为分轨…" : "Import chart as branch…"))
+            ImportBranchChart();
+        ImGui.EndDisabled();
+        WidgetDraw.ItemTooltip(L.IsChinese ? "以主轨选中的非首砖为起点，导入 .adofai / .json 谱面。"
+            : "Import an .adofai / .json chart at the selected non-first main tile.");
+        if (_branchFileStatus is { } status) ImGui.TextWrapped(status);
 
         foreach (string diagnostic in main.BranchDiagnostics)
             ImGui.TextWrapped(diagnostic);
@@ -245,6 +265,10 @@ internal sealed unsafe partial class EditorWindow
         if (ActiveBranch is { } activeBranch)
         {
             ImGui.TextUnformatted(activeBranch.Name);
+            if (EditorControls.AnimatedButton(L.IsChinese ? "导出当前分轨谱面…" : "Export current branch chart…"))
+                ExportBranchChart();
+            WidgetDraw.ItemTooltip(L.IsChinese ? "将当前分轨（含未保存的编辑）和引用素材导出为独立谱面副本。"
+                : "Export this branch, including unsaved edits and referenced assets, as a standalone chart copy.");
             WidgetDraw.TextDisabled($"Floor {activeBranch.AnchorFloor} · {activeBranch.FloorCount} tiles · {activeBranch.Merge.TimeMode}");
             if (_showMultiTrackWindow)
                 WidgetDraw.TextDisabled(L.IsChinese

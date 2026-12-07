@@ -1,10 +1,13 @@
 using ImGui4NET;
+#if !ANDROID
 using NativeFileDialog;
+#endif
 using SharpFAI.Editor.Mods;
 using SharpFAI.Editor.Presentation;
 using SharpFAI.Editor.Storage;
 using SharpFAI.ModApi;
 using SharpFAI.Player.ModSupport;
+using SharpFAI.Player;
 
 namespace SharpFAI.Editor;
 
@@ -14,6 +17,7 @@ internal sealed unsafe partial class EditorWindow
     private CancellationTokenSource? _compatibilityCancellation;
     private CompatibleChart? _compatibleChart;
     private bool _openCompatibleExport;
+    private bool _closeCompatibleExport;
     private string? _compatibilitySource;
     private const string CompatiblePopup = "###compatible-chart";
 
@@ -46,6 +50,7 @@ internal sealed unsafe partial class EditorWindow
         _compatibilityTask = null;
         _compatibilityCancellation = null;
         _compatibleChart = null;
+        _closeCompatibleExport = false;
         if (cancellation is null) return;
         cancellation.Cancel();
         if (task is null) cancellation.Dispose();
@@ -73,6 +78,13 @@ internal sealed unsafe partial class EditorWindow
             ImGui.OpenPopup(title);
         }
         if (ImGui.BeginPopupModal(title, 0) == 0) return;
+        if (_closeCompatibleExport)
+        {
+            _closeCompatibleExport = false;
+            ImGui.CloseCurrentPopup();
+            ImGui.EndPopup();
+            return;
+        }
         if (_compatibilityTask is not null)
             ImGui.TextUnformatted(L.IsChinese ? "正在转换 Mod 事件…" : "Converting Mod events…");
         else if (_compatibleChart is { } result)
@@ -97,6 +109,7 @@ internal sealed unsafe partial class EditorWindow
             CancelCompatibleExport();
             ImGui.CloseCurrentPopup();
         }
+        ApplicationFileDialogs.DrawOverlay?.Invoke();
         ImGui.EndPopup();
     }
 
@@ -105,10 +118,35 @@ internal sealed unsafe partial class EditorWindow
         try
         {
             string source = Path.GetFullPath(_compatibilitySource!);
+#if ANDROID
+            if (!ApplicationFileDialogs.Show(new(L.IsChinese ? "保存原版兼容副本" : "Save vanilla-compatible copy",
+                    ["adofai"], Save: true, InitialDirectory: Path.GetDirectoryName(source),
+                    SuggestedName: Path.GetFileNameWithoutExtension(source) + "-vanilla.adofai"), file =>
+                {
+                    if (string.IsNullOrWhiteSpace(file)) return;
+                    if (WriteCompatibleChartFile(result, source, file))
+                    {
+                        _compatibleChart = null;
+                        _closeCompatibleExport = true;
+                    }
+                }))
+                throw new InvalidOperationException("Android file dialog is unavailable.");
+            return false;
+#else
             string? file = NativeFileDialog.NativeFileDialog.GetFileDialog()?.SaveFile(L.IsChinese ? "保存原版兼容副本" : "Save vanilla-compatible copy",
                 Path.GetDirectoryName(source)!, Path.GetFileNameWithoutExtension(source) + "-vanilla.adofai",
                 new SaveFileFilter { Filter = new() { ["ADOFAI"] = "adofai" } });
             if (string.IsNullOrWhiteSpace(file)) return false;
+            return WriteCompatibleChartFile(result, source, file);
+#endif
+        }
+        catch (Exception error) { ShowError(error); return false; }
+    }
+
+    private bool WriteCompatibleChartFile(CompatibleChart result, string source, string file)
+    {
+        try
+        {
             if (!Path.HasExtension(file)) file += ".adofai";
             string destination = Path.GetFullPath(file);
             if (string.Equals(source, destination, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))

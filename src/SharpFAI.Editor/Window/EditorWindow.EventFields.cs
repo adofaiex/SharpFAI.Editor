@@ -1,6 +1,8 @@
 using System.Text;
 using ImGui4NET;
+#if !ANDROID
 using NativeFileDialog;
+#endif
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SharpFAI.Editor.Chart;
@@ -8,6 +10,7 @@ using SharpFAI.Editor.Inspector;
 using SharpFAI.Editor.Presentation;
 using SharpFAI.Editor.Widgets;
 using SharpFAI.Player.Engine;
+using SharpFAI.Player;
 
 namespace SharpFAI.Editor;
 
@@ -70,13 +73,13 @@ internal sealed unsafe partial class EditorWindow
         }
     }
 
-    private JToken? DrawSoundChoice(EditorField field, JToken? value, string[] options)
+    private JToken? DrawSoundChoice(JObject target, EditorField field, JToken? value, string[] options)
     {
         JValue? choice = options.Length > 0 ? DrawPropertyChoice("##sound", field, value, options) : null;
-        return DrawAssetField(field, choice ?? value, "Audio") ?? choice;
+        return DrawAssetField(target, field, choice ?? value, "Audio") ?? choice;
     }
 
-    private JToken? DrawAssetField(EditorField field, JToken? value, string assetType)
+    private JToken? DrawAssetField(JObject target, EditorField field, JToken? value, string assetType)
     {
         const string browse = "...##browse";
         bool beside = ReserveFieldButton(browse);
@@ -101,12 +104,36 @@ internal sealed unsafe partial class EditorWindow
                 };
                 string? basePath = Path.GetDirectoryName(_document.Path);
                 string title = L.T("ChooseAsset");
+#if ANDROID
+                FinishNumericEdit();
+                if (updated is not null)
+                {
+                    SetProperty(target, field.Key, updated);
+                    updated = null;
+                }
+                var binding = EditorPropertyEdit.Capture(_document, target, field.Key);
+                int version = _document.ChangeVersion;
+                if (!ApplicationFileDialogs.Show(new(title, [.. extensions], InitialDirectory: basePath,
+                        IncludeAllFiles: true), path =>
+                    {
+                        if (path is null || _document != binding.Document || _document.ChangeVersion != version) return;
+                        try
+                        {
+                            string asset = field.Key == "decorationImage" ? _document.ImportDecorationImage(path) :
+                                basePath is not null ? Path.GetRelativePath(basePath, path) : path;
+                            CommitProperty(binding, new JValue(asset));
+                        }
+                        catch (Exception error) { ShowError(error); }
+                    }))
+                    throw new InvalidOperationException("Android file dialog is unavailable.");
+#else
                 var filter = new OpenFileFilter { IncludeAllFiles = true, Filter = [] };
                 if (extensions.Count > 0) filter.Filter.Add(title, extensions);
                 string[]? paths = NativeFileDialog.NativeFileDialog.GetFileDialog()?.OpenFile(title, basePath ?? "", filter);
                 if (paths is { Length: > 0 })
                     updated = new JValue(field.Key == "decorationImage" ? _document.ImportDecorationImage(paths[0]) :
                         basePath is not null ? Path.GetRelativePath(basePath, paths[0]) : paths[0]);
+#endif
             }
             catch (Exception error) { ShowError(error); }
         }
