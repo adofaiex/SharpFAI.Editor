@@ -733,8 +733,11 @@ internal sealed unsafe partial class EditorWindow
         ImGuiIO* io = ImGui.GetIO();
         ImVec2 origin = ImGui.GetCursorScreenPos();
         Vector2 pointer = new(io->MousePos.x - origin.x, io->MousePos.y - origin.y);
+        // While confirming, the canvas image is the active item and blocks the default
+        // window-hover query until its release is submitted later in this frame.
+        int hoverFlags = _freeAngle ? (int)ImGuiHoveredFlags.ImGuiHoveredFlags_AllowWhenBlockedByActiveItem : 0;
         bool hovered = pointer.X >= 0 && pointer.X < size.x && pointer.Y >= 0 && pointer.Y < size.y &&
-            ImGui.IsWindowHovered(0) != 0;
+            ImGui.IsWindowHovered(hoverFlags) != 0;
         bool allowed = !_pathLocked && _hasFloorSelection && _rangeAnchor is null && !_inspectDecoration &&
             _dragDecoration is null && _trackGestureDocument is null && !ShortcutContextBlocked;
         if (!_freeAngle)
@@ -762,8 +765,10 @@ internal sealed unsafe partial class EditorWindow
         double angle = vector.LengthSquared > .000001f
             ? EditorCanvasInput.Rotation(vector.X, vector.Y, io->KeyShift != 0)
             : 90;
-        if (ImGui.IsMouseClicked(left, 0) != 0) _freeAngleClick = hovered;
-        if (_freeAngleClick && ImGui.IsMouseReleased(left) != 0)
+        // Match the canvas image's mouse owner while its press is still active.
+        uint canvas = ImGui.GetID("##playback-image");
+        if (ImGui.IsMouseClicked(left, 0, canvas) != 0) _freeAngleClick = hovered;
+        if (_freeAngleClick && ImGui.IsMouseReleased(left, canvas) != 0)
         {
             _freeAngleClick = false;
             if (hovered)

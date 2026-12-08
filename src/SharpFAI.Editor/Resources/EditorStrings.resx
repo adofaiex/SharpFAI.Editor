@@ -172,6 +172,14 @@
   <data name="EventCategory" xml:space="preserve"><value>Event category</value></data>
   <data name="OtherFields" xml:space="preserve"><value>Other properties</value></data>
   <data name="ChooseAsset" xml:space="preserve"><value>Choose asset</value></data>
+  <data name="MissingMusicTitle" xml:space="preserve"><value>Music file not found</value></data>
+  <data name="MissingMusicMessage" xml:space="preserve"><value>The chart's music file could not be found: {0}</value></data>
+  <data name="MissingMusicSearching" xml:space="preserve"><value>Searching the chart folder and its subfolders for music…</value></data>
+  <data name="MissingMusicCandidates" xml:space="preserve"><value>Choose a music file found in the chart folder:</value></data>
+  <data name="MissingMusicNoCandidates" xml:space="preserve"><value>No music files were found in the chart folder or its subfolders.</value></data>
+  <data name="MissingMusicUseSelected" xml:space="preserve"><value>Use selected music</value></data>
+  <data name="MissingMusicBrowse" xml:space="preserve"><value>Browse for other music…</value></data>
+  <data name="FileDialogUnavailable" xml:space="preserve"><value>The file picker is currently unavailable.</value></data>
   <data name="Syncing" xml:space="preserve"><value>Syncing chart…</value></data>
   <data name="SyncStage" xml:space="preserve"><value>Syncing chart · {0}</value></data>
   <data name="TileStatus" xml:space="preserve"><value>Tile {0} / {1}</value></data>

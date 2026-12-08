@@ -99,7 +99,7 @@ public static partial class ChartComposer
                     MovePlanet(color, start, start, sample[color]);
                 if (visible[color] != show)
                 {
-                    // Show the stationary pair on the first tile just before the first hit removes it.
+                    // Show the stationary pair just before the branch begins moving from its starting pivot.
                     var at = LocateEvent(merged, k == 0 ? start - .01 : start);
                     actions.Add(VisibilityEvent(at.Floor, tag, at.Angle, show));
                     visible[color] = show;

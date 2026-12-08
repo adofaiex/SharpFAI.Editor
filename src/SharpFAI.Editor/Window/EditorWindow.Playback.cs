@@ -344,6 +344,7 @@ internal sealed unsafe partial class EditorWindow
     PlaybackReady:
         if (!HasCurrentPlayback)
             return;
+        CheckMissingMusic(_document, renderer);
         UpdateEditorMetronome(renderer);
         if (_documentLoadStarted != 0)
         {

@@ -8,8 +8,25 @@ namespace SharpFAI.Editor;
 
 internal sealed unsafe partial class EditorWindow
 {
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _externalOpenRequests = new();
     private LevelArchive? _archiveChoices;
     private bool _openArchivePicker;
+
+    internal void QueueOpenLevel(string path) => _externalOpenRequests.Enqueue(path);
+
+    private void ProcessExternalOpenRequests()
+    {
+        if (ShortcutOverlayOpen || _archiveChoices is not null ||
+            _videoExport?.Request is not null || _modFrameJob is not null || !_externalOpenRequests.TryDequeue(out string? path))
+            return;
+        SetCanvasOnly(false);
+        FinishNumericEdit();
+        Confirm(() =>
+        {
+            try { OpenLevelPath(path); }
+            catch (Exception error) { ShowError(error); }
+        });
+    }
 
     private void OpenLevelPath(string path)
     {

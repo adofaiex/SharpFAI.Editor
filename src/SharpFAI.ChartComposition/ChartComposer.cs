@@ -75,7 +75,9 @@ public static partial class ChartComposer
         }
 
         double firstSource = prepared.Min(item => item.Times[0]);
-        double[] hitTimes = prepared.SelectMany(item => item.Times).Distinct()
+        // Floor zero is the branch's starting pivot, just like the main chart's floor zero.
+        // Keep its visual timestamp, but never insert a gameplay input for it.
+        double[] hitTimes = prepared.SelectMany(item => item.Times.Skip(1)).Distinct()
             .Where(time => time >= mainTime.Times[options.EarliestStartFloor] - TimeTolerance)
             .Order().ToArray();
 
@@ -117,7 +119,7 @@ public static partial class ChartComposer
             BranchVisual visual = new(main, branch, origin, tiles[0].Position, placementFloor,
                 $"{prefix}planets_{part + 1}", options.CameraFollow || branch.Merge.CameraFollow);
             placements.Add(branch.Id, new(placementFloor, origin.X, origin.Y)
-                { PlanetTag = animate ? visual.PlanetTag : null, FirstHitFloor = HitLocation(0).Floor });
+                { PlanetTag = animate ? visual.PlanetTag : null, FirstHitFloor = times.Length > 1 ? HitLocation(1).Floor : -1 });
             for (int i = 0; i < tiles.Length; i++)
             {
                 double time = times[i];
@@ -166,7 +168,13 @@ public static partial class ChartComposer
                 $"The branches need {total} floors, but only {slots} main floors remain from floor {startFloor}.");
 
         bool[] insert = new bool[mainCount];
-        Array.Fill(insert, true, startFloor, total);
+        int inputSlot = startFloor;
+        foreach (var input in branches)
+        {
+            // Keep each branch's existing slots and timing. Its first slot shows the pivot only.
+            Array.Fill(insert, true, inputSlot + 1, input.FloorCount - 1);
+            inputSlot += input.FloorCount;
+        }
         var (result, actions, decorations, floorMap, midspinMap) = BuildFloorResult(main, insert,
             options.HidePlayableTrack);
         Timeline? mergedTime = options.AnimateBranchPlanets || options.CameraFollow || options.FadeOnPass ||
@@ -188,12 +196,12 @@ public static partial class ChartComposer
             BranchVisual visual = new(main, branch, origin, tiles[0].Position, placementFloor,
                 $"{prefix}planets_{part + 1}", options.CameraFollow || branch.Merge.CameraFollow);
             placements.Add(branch.Id, new(placementFloor, origin.X, origin.Y)
-                { PlanetTag = animate ? visual.PlanetTag : null, FirstHitFloor = midspinMap[startFloor + slot] });
+                { PlanetTag = animate ? visual.PlanetTag : null, FirstHitFloor = count > 1 ? midspinMap[startFloor + slot + 1] : -1 });
             if (animate && mergedTime is not null && original is not null)
             {
                 double[] times = new double[count];
                 for (int i = 0; i < count; i++)
-                    times[i] = mergedTime.Times[midspinMap[startFloor + slot + i]];
+                    times[i] = mergedTime.Times[i == 0 ? placementFloor : midspinMap[startFloor + slot + i]];
                 int before = decorations.Count;
                 generatedMoves += AddBranchPlanets(visual, branch, tiles, original, times, mergedTime, actions, decorations);
                 generated += decorations.Count - before;
@@ -201,7 +209,7 @@ public static partial class ChartComposer
             for (int i = 0; i < tiles.Length; i++, slot++)
             {
                 string tag = $"{prefix}{part + 1}_{i}";
-                int anchor = midspinMap[startFloor + slot];
+                int anchor = i == 0 ? placementFloor : midspinMap[startFloor + slot];
                 decorations.Add(CreateBranchObject(visual, branch, tiles[i], anchor, i, tag));
                 generated++;
                 if (hideOnPass && mergedTime is not null && original is not null)
@@ -216,7 +224,7 @@ public static partial class ChartComposer
 
         var anchors = new Dictionary<double, int>();
         return Result(result, floorMap, anchors, main, total,
-            total * 2, 0, generated, generatedMoves, []) with { BranchPlacements = placements };
+            (total - branches.Count) * 2, 0, generated, generatedMoves, []) with { BranchPlacements = placements };
     }
 
     private static BranchCompositionResult EmptyResult(Level main)
@@ -313,7 +321,7 @@ public static partial class ChartComposer
     {
         int delayed = 0;
         double previousOriginal = double.NegativeInfinity;
-        for (int i = 0; i < times.Length; i++)
+        for (int i = 1; i < times.Length; i++)
         {
             double time = times[i];
             int near = AtOrBefore(mainTimes, time);

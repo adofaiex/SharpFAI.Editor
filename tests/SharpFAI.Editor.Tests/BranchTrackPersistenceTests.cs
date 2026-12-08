@@ -141,7 +141,8 @@ public sealed class BranchTrackPersistenceTests
             Assert.That((placement.EntryFloor, placement.AnchorX, placement.AnchorY),
                 Is.EqualTo((result.MainFloorMap[3], 3d, 0d)));
             Assert.That(placement.FirstHitFloor, Is.EqualTo(result.TimeAnchors.Values.Min()));
-            Assert.That(timings[placement.FirstHitFloor].EntryTime, Is.EqualTo(1.501).Within(.00002));
+            Assert.That(timings[placement.EntryFloor].EntryTime, Is.EqualTo(1.5).Within(.00002));
+            Assert.That(timings[placement.FirstHitFloor].EntryTime, Is.EqualTo(2.001).Within(.00002));
         });
     }
 

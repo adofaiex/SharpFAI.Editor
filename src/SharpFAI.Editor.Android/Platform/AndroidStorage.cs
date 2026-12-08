@@ -30,6 +30,10 @@ internal sealed class AndroidStorage : IFileDialogStorage
         Directory.CreateDirectory(Path.Combine(SharedDirectory, "Mods"));
     }
 
+    // Document-provider imports must remain writable even without shared-storage permission.
+    internal string ImportsDirectory => Path.Combine(Activity.GetExternalFilesDir(null)?.AbsolutePath ??
+        Activity.FilesDir?.AbsolutePath ?? throw new IOException("应用文件目录不可用。"), "Imports");
+
     public IReadOnlyList<StorageRoot> Roots
     {
         get

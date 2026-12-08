@@ -208,6 +208,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         if (!_uiTheme.Settings.Metrics.ContainsKey("GrabMinSize")) ImGui.GetStyle()->GrabMinSize = Math.Max(10f * UiScale * _uiScale, 10f);
         ImGui.NewFrame();
         BeginGlassFrame();
+        ProcessExternalOpenRequests();
         if (_closeRequested)
         {
             _closeRequested = false;
@@ -454,6 +455,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             SaveEditorLayout();
 #endif
         _applicationUpdate?.Dispose();
+        CancelMissingMusicSearch();
         CancelCompatibleExport();
         _autoBackup.CompleteWrite(wait: true);
         _displayFrameLimit.Dispose();
@@ -580,7 +582,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         {
             if (ImGui.MenuItem(L.T("Fullscreen"), "Alt+Enter", (byte)(_windowMode.IsFullscreen ? 1 : 0)) != 0)
                 _windowMode.RequestToggle();
-            if (ImGui.MenuItem(L.T("CanvasOnly"), "H / Alt+H") != 0)
+            if (ImGui.MenuItem(L.T("CanvasOnly"), "Alt+H") != 0)
                 _canvasOnlyToggleRequested = true;
             DrawMainCanvasMenu();
             if (SceneViewAvailable && ImGui.MenuItem(L.T("SceneView3D"), null, (byte)(_showSceneView ? 1 : 0)) != 0)
@@ -946,6 +948,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
     private void DrawDialogs()
     {
         DrawArchivePicker();
+        DrawMissingMusicPrompt();
         if (_openFindFloor)
         {
             ImGui.OpenPopup(L.T("FindFloor"));

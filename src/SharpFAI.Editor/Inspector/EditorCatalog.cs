@@ -28,17 +28,20 @@ internal sealed class EditorCatalog
 
     public static readonly string[] DecorationTypes = ["AddDecoration", "AddText", "AddObject", "AddParticle"];
 
-    private static readonly string[] PlanetEvents = ["MultiPlanet", "Hold", "ScaleRadius"];
     private static readonly string[] ExistingAudioEvents = ["SetHitsound", "PlaySound"];
 
     public (string Key, string[] Events)[] Categories { get; private set; } =
     [
-        ("Gameplay", ["SetSpeed", "Twirl", "Pause", .. PlanetEvents, "Bookmark"]),
-        ("TrackFx", ["PositionTrack", "ColorTrack", "AnimateTrack", "MoveTrack", "RecolorTrack"]),
-        ("DecorationFx", ["MoveDecorations", "SetObject", "SetText", "SetParticle", "EmitParticle"]),
-        ("VisualFx", ["CustomBackground", "MoveCamera", "Flash", "SetFilter", "SetFilterAdvanced", "Bloom", "HallOfMirrors", "ScreenTile"]),
-        ("FxModifiers", ["RepeatEvents"]),
-        ("Conveniences", ["EditorComment"])
+        ("Gameplay", ["SetSpeed", "Twirl", "Checkpoint", "SetPlanetRotation", "AutoPlayTiles", "Pause", "ScalePlanets"]),
+        ("TrackFx", ["ColorTrack", "AnimateTrack", "RecolorTrack", "MoveTrack", "PositionTrack"]),
+        ("DecorationFx", ["AddDecoration", "AddText", "MoveDecorations", "SetText", "AddObject", "SetObject",
+            "SetDefaultText", "SetParticle", "EmitParticle"]),
+        ("VisualFx", ["CustomBackground", "Flash", "MoveCamera", "SetFilter", "SetFilterAdvanced", "HallOfMirrors",
+            "ShakeScreen", "Bloom", "ScreenTile", "ScreenScroll", "SetFrameRate"]),
+        ("FxModifiers", ["RepeatEvents", "SetConditionalEvents", "SetInputEvent"]),
+        ("Jank", ["Hold", "SetHoldSound", "MultiPlanet", "ScaleMargin", "ScaleRadius", "FreeRoam", "FreeRoamTwirl",
+            "FreeRoamRemove", "FreeRoamWarning", "Hide"]),
+        ("Conveniences", ["EditorComment", "Bookmark"])
     ];
 
     public string[] SettingsTabs { get; private set; } =
@@ -107,6 +110,13 @@ internal sealed class EditorCatalog
              "velocityLimitOverLifetime":[0,0],"rotationOverTime":[0,0],"colorOverLifetime":"ffffff","sizeOverLifetime":[100,100],
              "arc":360.0,"arcMode":"Random"}
             """);
+
+        foreach (JObject item in JArray.Parse(EditorEventMetadata.Json).OfType<JObject>())
+        {
+            string name = item.Value<string>("name")!;
+            _events[name] = new(name, item.Value<bool?>("isDecoration") == true,
+                item.Value<bool?>("allowFirstFloor") != false, ReadFields(item));
+        }
 
         JObject defaults = (JObject)Level.CreateNewLevel().root["settings"]!;
         AddSettings("SongSettings", "songFilename", "bpm", "volume", "offset", "pitch", "hitsound", "hitsoundVolume", "countdownTicks");
@@ -237,7 +247,8 @@ internal sealed class EditorCatalog
             schema["settings"] is not JArray settings)
             throw new InvalidDataException(L.T("MalformedSchema"));
 
-        var builtInEvents = PlanetEvents.Concat(ExistingAudioEvents).Select(name => _events[name]).ToArray();
+        var builtInEvents = _events.Values.ToArray();
+        var builtInCategories = Categories;
         _events.Clear();
         foreach (JObject item in events.OfType<JObject>().Where(item => item.Value<bool?>("pro") != true))
         {
@@ -252,18 +263,25 @@ internal sealed class EditorCatalog
         {
             string key = category.Value<string>("name")!;
             var names = category["events"]!.Values<string>().OfType<string>()
-                .Where(name => Find(name) is { Decoration: false } && name != "ChangeTrack" &&
-                    !ExistingAudioEvents.Contains(name));
-            names = key == "Gameplay"
-                ? names.Concat(PlanetEvents).Distinct(StringComparer.Ordinal)
-                : names.Except(PlanetEvents, StringComparer.Ordinal);
+                .Where(name => Find(name) is not null && !ExistingAudioEvents.Contains(name));
             return (Key: key, Events: names.ToArray());
         }).ToList();
         if (loadedCategories.Count == 0)
             throw new InvalidDataException(L.T("EmptySchema"));
         if (!loadedCategories.Any(category => category.Key == "Gameplay"))
-            loadedCategories.Insert(0, ("Gameplay", PlanetEvents));
-        Categories = loadedCategories.Where(category => category.Events.Length > 0).ToArray();
+            loadedCategories.Insert(0, ("Gameplay", []));
+        var canonicalEvents = builtInCategories.SelectMany(category => category.Events)
+            .ToHashSet(StringComparer.Ordinal);
+        var orderedCategories = new List<(string Key, string[] Events)>(builtInCategories.Length + loadedCategories.Count);
+        foreach (var category in builtInCategories)
+        {
+            string[] extraEvents = loadedCategories.Where(item => item.Key == category.Key)
+                .SelectMany(item => item.Events).Where(name => !canonicalEvents.Contains(name))
+                .Distinct(StringComparer.Ordinal).ToArray();
+            orderedCategories.Add((category.Key, [.. category.Events, .. extraEvents]));
+        }
+        orderedCategories.AddRange(loadedCategories.Where(item => !builtInCategories.Any(category => category.Key == item.Key)));
+        Categories = orderedCategories.Where(category => category.Events.Length > 0).ToArray();
 
         foreach (JObject item in settings.OfType<JObject>())
         {

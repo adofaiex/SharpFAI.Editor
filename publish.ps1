@@ -165,6 +165,11 @@ function Move-PublishedFile([string]$stagedExe, [string]$fileName, [string]$runt
     }
 
     Write-Host "Published $publishedExe"
+    if ($runtime -eq 'win-x64') {
+        $latestExe = Join-Path $publishDirectory "SharpFAI.Editor-$runtime-latest.exe"
+        Copy-Item -LiteralPath $publishedExe -Destination $latestExe -Force
+        Write-Host "Copied $latestExe"
+    }
     return [pscustomobject]@{
         Path = $publishedExe
         FileName = $fileName

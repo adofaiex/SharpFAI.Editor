@@ -14,7 +14,7 @@ public sealed class EventStackingRegressionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void GameplayPaletteOffersPlanetEventsAndKeepsExistingAudioInspectable(bool externalSchema)
+    public void OriginalJankCategoryOffersPlanetEventsAndKeepsExistingAudioInspectable(bool externalSchema)
     {
         EditorCatalog catalog = externalSchema ? EditorCatalog.FromSchema(JObject.Parse("""
             {
@@ -36,8 +36,9 @@ public sealed class EventStackingRegressionTests
             }
             """)) : new EditorCatalog(null);
 
-        string[] planetEvents = ["MultiPlanet", "Hold", "ScaleRadius"];
+        string[] planetEvents = ["Hold", "MultiPlanet", "ScaleRadius"];
         var gameplay = catalog.Categories.Single(category => category.Key == "Gameplay");
+        var jank = catalog.Categories.Single(category => category.Key == "Jank");
         string[] palette = catalog.Categories.SelectMany(category => category.Events).ToArray();
         var planets = catalog.Find("MultiPlanet")!.Fields.Single(field => field.Key == "planets");
         var hold = catalog.Find("Hold")!.Fields;
@@ -47,7 +48,8 @@ public sealed class EventStackingRegressionTests
         {
             foreach (string type in planetEvents)
             {
-                Assert.That(gameplay.Events, Does.Contain(type));
+                Assert.That(gameplay.Events, Does.Not.Contain(type));
+                Assert.That(jank.Events, Does.Contain(type));
                 Assert.That(palette.Count(name => name == type), Is.EqualTo(1));
             }
             foreach (string type in new[] { "SetHitsound", "PlaySound" })

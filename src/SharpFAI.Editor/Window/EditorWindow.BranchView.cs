@@ -162,7 +162,6 @@ internal sealed unsafe partial class EditorWindow
         _branchPlayback ??= new LevelRenderer
         {
             ModTarget = SharpFAI.ModApi.UiHost.Editor,
-            IncludeFirstFloorHit = true,
             UseExternalPlaybackClock = true,
         };
         LevelRenderer renderer = _branchPlayback;

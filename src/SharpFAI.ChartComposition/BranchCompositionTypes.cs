@@ -72,6 +72,7 @@ public sealed record CompositionDiagnostic(
 public readonly record struct BranchPlacement(int EntryFloor, double AnchorX, double AnchorY)
 {
     public string? PlanetTag { get; init; }
+    /// <summary>The first required branch input, or -1 when the branch contains only its starting pivot.</summary>
     public int FirstHitFloor { get; init; } = EntryFloor;
 }
 

@@ -1152,7 +1152,9 @@ internal sealed partial class EditorDocument
                 _effectChanges.Remove(item);
     }
 
-    public string ImportDecorationImage(string sourcePath)
+    public string ImportDecorationImage(string sourcePath) => ImportAsset(sourcePath);
+
+    public string ImportAsset(string sourcePath)
     {
         string folder = System.IO.Path.GetDirectoryName(PlaybackPath)!;
         string relative = System.IO.Path.GetRelativePath(folder, sourcePath);

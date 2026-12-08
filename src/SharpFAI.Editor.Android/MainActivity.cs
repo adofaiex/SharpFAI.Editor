@@ -1,5 +1,6 @@
 using System.Text;
 using Android.App;
+using Android.Content;
 using Android.Content.PM;
 using Android.Graphics;
 using Android.OS;
@@ -18,15 +19,32 @@ namespace SharpFAI.Editor.Android;
     Name = "com.sharpfai.editor.MainActivity",
     MainLauncher = true,
     Exported = true,
+    LaunchMode = LaunchMode.SingleTask,
     ScreenOrientation = ScreenOrientation.SensorLandscape,
     Theme = "@style/SharpFaiTheme",
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize |
                            ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden)]
+[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable],
+    DataSchemes = ["content", "file"],
+    DataMimeTypes = ["application/zip", "application/x-zip", "application/x-zip-compressed",
+        "application/adofai", "application/x-adofai", "application/octet-stream", "application/json", "text/plain"])]
+[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable],
+    DataSchemes = ["content", "file"], DataHosts = ["*"], DataMimeType = "*/*",
+    DataPathPatterns = [@".*\.adofai", @".*\..*\.adofai", @".*\..*\..*\.adofai",
+        @".*\.zip", @".*\..*\.zip", @".*\..*\..*\.zip", @".*\.ADOFAI", @".*\.ZIP"])]
+[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable],
+    DataSchemes = ["content", "file"], DataHosts = ["*"],
+    DataPathPatterns = [@".*\.adofai", @".*\..*\.adofai", @".*\..*\..*\.adofai",
+        @".*\.zip", @".*\..*\.zip", @".*\..*\..*\.zip", @".*\.ADOFAI", @".*\.ZIP"])]
 public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreographer.IFrameCallback,
     View.IOnTouchListener, View.IOnGenericMotionListener, View.IOnFocusChangeListener
 {
     private const string LogTag = "SharpFAIAndroid";
     private EditorAndroidApplication _app = null!;
+    private AndroidLevelOpener _levelOpener = null!;
+    private readonly CancellationTokenSource _openCancellation = new();
+    private readonly SemaphoreSlim _openSerial = new(1);
+    private string? _openedUri, _openedPath;
     private ImGuiSurfaceView? _view;
     private TextSelectionMenu? _textMenu;
     private long _longPressStart;
@@ -65,8 +83,57 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
             storage.RequestExternalStoragePermission();
         _app = new EditorAndroidApplication(storage, Resources?.DisplayMetrics?.Density ?? 1f);
         _app.Create();
+        _levelOpener = new AndroidLevelOpener(storage);
         ApplyImmersiveMode();
         StartRenderer();
+        _openedUri = savedInstanceState?.GetString("opened-level-uri");
+        _openedPath = savedInstanceState?.GetString("opened-level-path");
+        if (_openedUri == Intent?.DataString && _openedPath is not null && File.Exists(_openedPath))
+            _app.OpenLevel(_openedPath);
+        else
+            OpenLevelIntent(Intent);
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        Intent = intent;
+        OpenLevelIntent(intent);
+    }
+
+    protected override void OnSaveInstanceState(Bundle outState)
+    {
+        outState.PutString("opened-level-uri", _openedUri);
+        outState.PutString("opened-level-path", _openedPath);
+        base.OnSaveInstanceState(outState);
+    }
+
+    private async void OpenLevelIntent(Intent? intent)
+    {
+        if (intent?.Action != Intent.ActionView || intent.Data is not { } uri) return;
+        CancellationToken token = _openCancellation.Token;
+        try
+        {
+            await _openSerial.WaitAsync(token);
+            try
+            {
+                Toast.MakeText(this, "正在打开谱面…", ToastLength.Short)?.Show();
+                string? mimeType = intent.Type;
+                string path = await Task.Run(() => _levelOpener.OpenAsync(uri, mimeType, token), token);
+                token.ThrowIfCancellationRequested();
+                _app.OpenLevel(path);
+                _openedUri = uri.ToString();
+                _openedPath = path;
+            }
+            finally { _openSerial.Release(); }
+        }
+        catch (System.OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            Log.Warn(LogTag, error.ToString());
+            if (!token.IsCancellationRequested)
+                Toast.MakeText(this, $"无法打开谱面：{error.Message}", ToastLength.Long)?.Show();
+        }
     }
 
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions,
@@ -96,6 +163,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
 
     protected override void OnDestroy()
     {
+        _openCancellation.Cancel();
         try
         {
             try { DetachSurface(); }

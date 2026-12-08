@@ -36,7 +36,15 @@ internal sealed unsafe partial class EditorWindow
 
     private void ApplyViewShortcuts()
     {
-        ApplyGlassShortcuts();
+#if ANDROID
+        // Android hardware keys arrive through the ImGui backend, bypassing FeedEditorKey.
+        var io = ImGui.GetIO();
+        if (io->KeyAlt != 0 && io->KeyCtrl == 0 && io->KeySuper == 0 && Pressed(ImGuiKey.ImGuiKey_H))
+        {
+            if (io->KeyShift != 0) _shortcutsToggleRequested = true;
+            else _canvasOnlyToggleRequested = true;
+        }
+#endif
         if (_canvasOnlyToggleRequested)
         {
             _canvasOnlyToggleRequested = false;

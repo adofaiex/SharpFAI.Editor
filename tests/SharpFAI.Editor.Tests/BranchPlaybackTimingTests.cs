@@ -69,8 +69,8 @@ public sealed class BranchPlaybackTimingTests
         Assert.Multiple(() =>
         {
             Assert.That(BranchPlaybackTiming.FindCoincidentHits(branch, main, .25), Is.Empty);
-            Assert.That(BranchPlaybackTiming.FindCoincidentHits(branch, main, .5), Is.EqualTo(new[] { 0, 1, 2 }));
-            Assert.That(BranchPlaybackTiming.FindCoincidentHits(branch, main, .499999), Is.EqualTo(new[] { 0, 1, 2 }));
+            Assert.That(BranchPlaybackTiming.FindCoincidentHits(branch, main, .5), Is.EqualTo(new[] { 1, 2 }));
+            Assert.That(BranchPlaybackTiming.FindCoincidentHits(branch, main, .499999), Is.EqualTo(new[] { 1, 2 }));
         });
     }
 
@@ -78,9 +78,8 @@ public sealed class BranchPlaybackTimingTests
     public void DelayMovesOnlyTheSelectedAudioHitsByOneMillisecondAtPlaybackSpeed()
     {
         double[] floors = [0, .5, 1];
-        var preview = HitsoundSynth.SynthesizeTimeline(floors, 2, includeFirstFloorHit: true,
-            delayedFloors: new HashSet<int> { 0, 2 });
-        var expected = HitsoundSynth.SynthesizeTimeline([.002, .5, 1.002], 2, includeFirstFloorHit: true);
+        var preview = HitsoundSynth.SynthesizeTimeline(floors, 2, delayedFloors: new HashSet<int> { 2 });
+        var expected = HitsoundSynth.SynthesizeTimeline([0, .5, 1.002], 2);
         Assert.Multiple(() =>
         {
             Assert.That(preview!.Pcm, Is.EqualTo(expected!.Pcm));
@@ -132,25 +131,23 @@ public sealed class BranchPlaybackTimingTests
     }
 
     [Test]
-    public void BranchHitSynthesisCanIncludeTheFirstFloor()
+    public void BranchHitSynthesisStartsAtFloorOne()
     {
         double[] entries = [0, .5, 1];
 
         Assert.Multiple(() =>
         {
             Assert.That(HitsoundSynth.HitsoundTimes(entries), Is.EqualTo(new[] { .5, 1 }));
-            Assert.That(HitsoundSynth.HitsoundTimes(entries, includeFirstFloorHit: true),
-                Is.EqualTo(new[] { 0, .5, 1 }));
         });
     }
 
     [Test]
-    public void AOneTileBranchStillProducesItsFloorZeroHit()
+    public void AOneTileBranchHasNoHitsOrCoincidentHitDelays()
     {
         Assert.Multiple(() =>
         {
             Assert.That(HitsoundSynth.SynthesizeTimeline([0], 1), Is.Null);
-            Assert.That(HitsoundSynth.SynthesizeTimeline([0], 1, includeFirstFloorHit: true), Is.Not.Null);
+            Assert.That(BranchPlaybackTiming.FindCoincidentHits([0], [0, .5, 1], .5), Is.Empty);
         });
     }
 }

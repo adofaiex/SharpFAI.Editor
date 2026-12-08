@@ -15,8 +15,7 @@ namespace SharpFAI.Editor;
 
 internal static class Program
 {
-    private const string Usage =
-        "SharpFAI.Editor [level.adofai | levels.zip] [--properties LevelEditorProperties.txt] [--language en|zh-Hans] [--no-audio] [--no-mods]";
+    private const string Usage = EditorLaunchOptions.Usage;
 
     [STAThread]
     private static int Main(string[] args)
@@ -57,29 +56,15 @@ internal static class Program
 
     private static int RunEditor(string[] args)
     {
-        string? levelPath = null;
-        string? propertiesPath = null;
-        string? language = null;
-        bool noAudio = false;
-        bool noMods = false;
-        for (int i = 0; i < args.Length; i++)
+        EditorLaunchOptions options;
+        try { options = EditorLaunchOptions.Parse(args); }
+        catch (ArgumentException error)
         {
-            if (args[i] == "--properties" && i + 1 < args.Length)
-                propertiesPath = args[++i];
-            else if (args[i] == "--language" && i + 1 < args.Length)
-                language = args[++i];
-            else if (args[i] == "--no-audio")
-                noAudio = true;
-            else if (args[i] == "--no-mods")
-                noMods = true;
-            else if (!args[i].StartsWith('-') && levelPath is null)
-                levelPath = args[i];
-            else
-            {
-                Console.Error.WriteLine(Usage);
-                return 2;
-            }
+            Console.Error.WriteLine(error.Message);
+            Console.Error.WriteLine(Usage);
+            return 2;
         }
+        var (levelPath, propertiesPath, language, noAudio, noMods) = options;
 
         PlaybackAudio.Configure(typeof(Program).Assembly, noAudio);
         // Favor background collections when large charts keep many objects live.

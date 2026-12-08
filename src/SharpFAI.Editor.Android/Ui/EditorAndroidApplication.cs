@@ -17,6 +17,7 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
         "zh-Hans");
     private readonly ImGuiFileDialog _fileDialog = new(storage, density);
     private readonly AndroidApkInstaller _apkInstaller = new(storage.Activity);
+    private readonly Queue<string> _pendingLevels = new();
     private bool _started;
     private int _width = 1;
     private int _height = 1;
@@ -31,7 +32,7 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
         ApplicationFileDialogs.DrawOverlay = _fileDialog.Draw;
         PlaybackAudio.Configure(typeof(EditorWindow).Assembly);
         _editor.ConfigureAndroidFileDialogs(
-            (directory, completed) => _fileDialog.TryOpen(new("打开谱面", ["adofai", "json"], InitialDirectory: directory), path =>
+            (directory, completed) => _fileDialog.TryOpen(new("打开谱面", ["adofai", "json", "zip"], InitialDirectory: directory), path =>
             {
                 if (path is not null) completed(path);
             }),
@@ -50,6 +51,8 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
     }
 
     public void OnResume() => _apkInstaller.OnResume();
+
+    internal void OpenLevel(string path) => _pendingLevels.Enqueue(path);
 
     public void GraphicsCreated(in GraphicsContext context)
     {
@@ -74,6 +77,9 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
 
     public void Render(double deltaSeconds)
     {
+        // Let an active open/save picker finish before processing another document.
+        if (!_fileDialog.IsOpen && _pendingLevels.TryDequeue(out string? path))
+            _editor.QueueOpenLevel(path);
         _editor.RenderAndroid(deltaSeconds);
         _fileDialog.Draw();
     }

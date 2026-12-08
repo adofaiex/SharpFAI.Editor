@@ -585,20 +585,11 @@ internal sealed unsafe partial class EditorWindow
         SaveGlassWorkspace();
     }
 
-    private void ApplyGlassShortcuts()
-    {
-        var io = ImGui.GetIO();
-        if (_playbackView == PlaybackView.Manual || ShortcutOverlayOpen || WidgetOwnsKeyboard() ||
-            io->KeyCtrl != 0 || io->KeyAlt != 0 || io->KeySuper != 0 || io->KeyShift != 0) return;
-        if (Pressed(ImGuiKey.ImGuiKey_H))
-            _canvasOnlyToggleRequested = true;
-    }
-
     private void DrawGlassZenExit()
     {
         var b = GlassBounds;
         var origin = ImGui.GetMainViewport()->Pos;
-        string label = L.IsChinese ? "退出无UI模式 (H)" : "Exit No-UI Mode (H)";
+        string label = L.IsChinese ? "退出无UI模式 (Alt+H)" : "Exit No-UI Mode (Alt+H)";
         float height = Math.Max(b.HeaderHeight, ImGui.GetFrameHeight() + 2 * ImGui.GetStyle()->WindowPadding.y);
         float width = Math.Max(180 * _uiScale, ButtonWidth(label) + 2 * ImGui.GetStyle()->WindowPadding.x);
         ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_Alpha, ImGui.GetStyle()->Alpha * .1f);

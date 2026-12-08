@@ -56,7 +56,7 @@ internal sealed unsafe partial class EditorWindow
     private sealed record MultiTrackRevision(EditorDocument Document, int Version, string SourcePath,
         EditorDocument.BranchDraft? Draft, int BranchVersion, bool SkipAudio);
 
-    private readonly record struct MultiTrackStart(int AnchorFloor, int HitFloor, Vector2 Anchor, Vector2 Offset, string Name, string? RelativeTo,
+    private readonly record struct MultiTrackStart(int AnchorFloor, Vector2 Anchor, Vector2 Offset, string Name, string? RelativeTo,
         string? PlanetTag)
     {
         public bool IsScreenRelative => RelativeTo is "Camera" or "CameraAspect";
@@ -193,13 +193,13 @@ internal sealed unsafe partial class EditorWindow
                 string? branchId = _multiTrackJumpBranch;
                 _multiTrackJumpBranch = null;
                 if (branchId is null && _multiTrackPreviewTime is null)
-                    branchId = snapshot.Starts.MinBy(pair => pair.Value.HitFloor).Key;
+                    branchId = snapshot.Starts.MinBy(pair => pair.Value.AnchorFloor).Key;
                 if (branchId is not null && snapshot.Starts.TryGetValue(branchId, out var start) &&
-                    renderer.EditorTiming?.EntryTimes is { } entries && (uint)start.HitFloor < (uint)entries.Length)
+                    renderer.EditorTiming?.EntryTimes is { } entries && (uint)start.AnchorFloor < (uint)entries.Length)
                 {
                     _multiTrackCamera = null;
-                    // Keep the first tile visible for placement before the hit hides it.
-                    SeekMultiTrack(renderer, entries[start.HitFloor] - .001);
+                    // Jump to the starting pivot, before the branch begins moving toward floor one.
+                    SeekMultiTrack(renderer, entries[start.AnchorFloor] - .001);
                     _multiTrackGridBranch = branchId;
                     _multiTrackFrameBranch = start;
                 }
@@ -346,7 +346,7 @@ internal sealed unsafe partial class EditorWindow
             foreach (BranchTrack branch in branches)
             {
                 BranchPlacement placement = result.BranchPlacements[branch.Id];
-                starts.Add(branch.Id, new(placement.EntryFloor, placement.FirstHitFloor,
+                starts.Add(branch.Id, new(placement.EntryFloor,
                     new Vector2((float)placement.AnchorX, (float)placement.AnchorY),
                     new Vector2((float)branch.Presentation.X, (float)branch.Presentation.Y), branch.Name,
                     branch.Presentation.RelativeTo, placement.PlanetTag));

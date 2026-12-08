@@ -27,6 +27,8 @@ cd SharpFAI.Editor
 
 编辑器的窗口分部类集中在 `Window/`，谱面文档、节拍时间轴、属性检查器和文件存取分别位于 `Chart/`、`Timing/`、`Inspector/` 和 `Storage/`。播放器的启动和窗口代码位于 `Hosting/`，桌面工具、音频输出、捕获导出和更新分别位于 `Desktop/`、`AudioOutput/`、`Capture/` 和 `Updates/`。公开类型、窗口分部类和程序入口保留原有命名空间。
 
+新增内置事件的属性元数据记录在 `EditorEventMetadata.Generated.cs`。可用 `python docs/Generate-EditorEventMetadata.py "原版 LevelEditorProperties.txt 的路径"` 重新生成，包含默认值、枚举、数值范围和字段显示条件；普通构建不需要安装原版或执行生成脚本。
+
 原 Glass 界面与停靠实现现已并入 `src/SharpFAI.Editor`，对应测试并入 `tests/SharpFAI.Editor.Tests`，无需单独的 Glass 项目。已有的启动与发布命令会使用新界面。首次运行会初始化旧主编辑器布局；检测到 `%LOCALAPPDATA%\SharpFAI\Glass\glass-workspace.json` 时则直接沿用旧 Glass 工作区，显式的 `SHARPFAI_DATA_DIRECTORY` 优先。
 
 ## 2. 准备原版游戏资源
@@ -115,6 +117,7 @@ dotnet test .\SharpFAI.Editor.slnx -c Release
 | 文件 | 说明 |
 | --- | --- |
 | `publish/SharpFAI.Editor-win-x64-<版本>.exe` | Windows x64 |
+| `publish/SharpFAI.Editor-win-x64-latest.exe` | 每次发布 Windows 后覆盖的固定文件名副本，内容与本次版本化 EXE 一致 |
 | `publish/SharpFAI.Editor-linux-x64-<版本>` | Linux x64 |
 | `publish/SharpFAI.Editor-osx-x64-<版本>` | macOS x64 |
 | `publish/SharpFAI.Editor-osx-arm64-<版本>` | macOS arm64 |

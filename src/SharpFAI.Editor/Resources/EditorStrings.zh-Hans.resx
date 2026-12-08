@@ -146,6 +146,14 @@
   <data name="EventCategory" xml:space="preserve"><value>事件分类</value></data>
   <data name="OtherFields" xml:space="preserve"><value>其它字段</value></data>
   <data name="ChooseAsset" xml:space="preserve"><value>选择素材</value></data>
+  <data name="MissingMusicTitle" xml:space="preserve"><value>找不到音乐文件</value></data>
+  <data name="MissingMusicMessage" xml:space="preserve"><value>找不到谱面引用的音乐文件：{0}</value></data>
+  <data name="MissingMusicSearching" xml:space="preserve"><value>正在搜索谱面目录及子目录中的音乐…</value></data>
+  <data name="MissingMusicCandidates" xml:space="preserve"><value>选择搜索到的音乐文件：</value></data>
+  <data name="MissingMusicNoCandidates" xml:space="preserve"><value>谱面目录及子目录中没有找到音乐文件。</value></data>
+  <data name="MissingMusicUseSelected" xml:space="preserve"><value>使用所选音乐</value></data>
+  <data name="MissingMusicBrowse" xml:space="preserve"><value>浏览其他音乐…</value></data>
+  <data name="FileDialogUnavailable" xml:space="preserve"><value>文件选择器当前不可用。</value></data>
   <data name="Syncing" xml:space="preserve"><value>同步谱面中…</value></data>
   <data name="SyncStage" xml:space="preserve"><value>同步谱面 · {0}</value></data>
   <data name="TileStatus" xml:space="preserve"><value>砖块 {0} / {1}</value></data>

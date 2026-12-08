@@ -51,7 +51,7 @@ internal static class BranchPlaybackTiming
     {
         if (branchEntryTimes.Count == 0 || mainEntryTimes.Count == 0)
             yield break;
-        for (int i = 0; i < branchEntryTimes.Count; i++)
+        for (int i = 1; i < branchEntryTimes.Count; i++)
         {
             double time = anchorTime + branchEntryTimes[i] - branchEntryTimes[0];
             int near = FloorAt(mainEntryTimes, time);
