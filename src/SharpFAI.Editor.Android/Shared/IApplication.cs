@@ -11,7 +11,7 @@ internal interface IApplication : IDisposable
     RenderOptions BeginRender();
     void Render(double deltaSeconds);
     unsafe ImDrawData* EndRender();
-    void KeyDown(ImGuiKey key);
+    bool KeyDown(ImGuiKey key);
     void KeyUp(ImGuiKey key);
     void TextInput(uint codepoint);
     bool TryManualTouchDown(int pointerId, float x, float y);

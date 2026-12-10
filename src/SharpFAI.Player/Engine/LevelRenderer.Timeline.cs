@@ -161,6 +161,14 @@ public sealed unsafe partial class LevelRenderer
         var pauseAngles = CopyBefore(previous?.PauseAngles, firstFloor);
         var pauseLocks = CopyBefore(previous?.PauseLocks, firstFloor);
         var pauseStarts = CopyBefore(previous?.PauseStarts, firstFloor);
+        var roamCues = CopyBefore(previous?.FreeRoamCues, firstFloor);
+        foreach (var e in events.OfType<FreeRoamEvent>())
+        {
+            int local = e.Floor - firstFloor;
+            if (e.IsActive && e.EventType == EventType.FreeRoam && e.Duration >= 2 &&
+                (uint)local < (uint)timing.Count && e.Floor < floors.Count - 1)
+                (roamCues ??= [])[e.Floor] = FreeRoamTimeline.Cues.From(e, timing[local].ExtraBeats);
+        }
         foreach (var (i, (correction, ticks)) in pauseOptions)
         {
             int local = i - firstFloor;
@@ -226,6 +234,7 @@ public sealed unsafe partial class LevelRenderer
             PauseAngles = pauseAngles,
             PauseLocks = pauseLocks,
             PauseStarts = pauseStarts,
+            FreeRoamCues = roamCues,
             LevelDuration = Math.Max(entryTimes[^1], 0.0),
             OffsetSeconds = offsetSeconds,
             SeparateCountdownLead = audioLead,

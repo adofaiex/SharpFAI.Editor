@@ -4,6 +4,7 @@ using Newtonsoft.Json.Linq;
 using Thrust.Audio;
 using SharpFAI.Framework;
 using SharpFAI.Serialization;
+using SharpFAI.Player.Engine.Events;
 
 namespace SharpFAI.Player.Engine;
 
@@ -16,9 +17,7 @@ public sealed unsafe partial class LevelRenderer
     internal readonly record struct EditorAudioReuse(string? MusicPath, DecodedAudio? Music, DecodedAudio? Hitsound, double Rate = 1.0);
     internal const string PreviewDelayedHitsoundsKey = "sharpFaiPreviewDelayedHitsounds";
 
-    private static bool IsBranchHitsound(JObject item) =>
-        item["eventType"] is JValue { Value: "PlaySound" } &&
-        item["eventTag"] is JValue { Value: "sharpfai_branch_hitsound" };
+    private TriggeredChartAudio? _triggeredAudio;
 
     /// <summary>
     /// Background side: probe the music stream and synthesize the hitsound (CPU only, no OpenAL calls).
@@ -33,7 +32,8 @@ public sealed unsafe partial class LevelRenderer
         Action<string, double>? markPhase = null,
         EditorAudioReuse? reuse = null,
         bool reuseHitsound = false, Func<string, string>? prepareMusic = null, CancellationToken cancellation = default,
-        bool skipHitsoundPostProcessing = false, bool includeFirstFloorHit = false)
+        bool skipHitsoundPostProcessing = false, bool includeFirstFloorHit = false,
+        IReadOnlyList<PlaybackEvent>? events = null, Action<string>? warn = null, Action<TriggeredChartAudio>? bind = null)
     {
         if (settings.SkipAudio)
             return default;
@@ -48,21 +48,20 @@ public sealed unsafe partial class LevelRenderer
 
         clock.Restart();
         DecodedAudio? hitsound = null;
-        bool mainHits = !string.Equals(settings.Hitsound, "None", StringComparison.OrdinalIgnoreCase);
-        HitsoundSynth.OverlayHit[]? overlay = ReadBranchHitsoundOverlays(level, timeline);
-        if (mainHits || overlay is { Length: > 0 })
-        {
-            hitsound = reuseHitsound && reuse is { } previous && previous.Rate == timeline.Pitch &&
-                ReferenceEquals(music, previous.Music)
-                ? previous.Hitsound : SynthesizeHitsound(level, floors, timeline, skipHitsoundPostProcessing,
-                    includeFirstFloorHit, mainHits, overlay);
-        }
+        if (reuseHitsound && reuse is { } previous && previous.Rate == timeline.Pitch && ReferenceEquals(music, previous.Music)
+            && !string.Equals(settings.Hitsound, "None", StringComparison.OrdinalIgnoreCase))
+            hitsound = previous.Hitsound;
+        else
+            hitsound = ChartEventAudio.Build(level, levelPath, floors, timeline, settings,
+                events ?? PlaybackEventBinder.BindForPlayback(level), skipHitsoundPostProcessing, includeFirstFloorHit,
+                cancellation, warn, bind);
         markPhase?.Invoke("合成打击音", clock.Elapsed.TotalMilliseconds);
         return (musicPath, music, hitsound);
     }
 
     private bool _audioBackendReady;
     private bool _bufferingNativeAudio;
+    private bool _refillingEventAudio;
     private AudioClip? _bufferingMusic;
     private AudioClip? _bufferingHitsound;
     private string? _musicLoadWarning;
@@ -153,7 +152,7 @@ public sealed unsafe partial class LevelRenderer
         _audioMusic = music;
         _audioHitsound = hitsound;
         _musicVolume = _settings.MusicVolume;
-        _hitsoundVolume = _settings.HitsoundVolume;
+        // Chart volume is the initial note gain. Authored sound events may override it independently.
         UpdateAudioDuration();
     }
 
@@ -161,6 +160,7 @@ public sealed unsafe partial class LevelRenderer
     {
         string? warning = !_settings.SkipAudio && !string.Equals(_settings.Hitsound, "Kick", StringComparison.OrdinalIgnoreCase)
             && !string.Equals(_settings.Hitsound, "None", StringComparison.OrdinalIgnoreCase)
+            && EventSoundBank.BuiltIn(EventSoundBank.Name(_settings.Hitsound)) is null
             ? $"打击音预设 {_settings.Hitsound} 暂无素材，使用 Kick" : null;
         SetAudioWarning(ref _hitsoundPresetWarning, warning);
     }
@@ -205,46 +205,6 @@ public sealed unsafe partial class LevelRenderer
         previous = warning;
     }
 
-    private static HitsoundSynth.OverlayHit[]? ReadBranchHitsoundOverlays(Level level, PlaybackTimeline timeline)
-    {
-        List<HitsoundSynth.OverlayHit>? hits = null;
-        foreach (JObject item in level.actions.OfType<JObject>())
-        {
-            if (!IsBranchHitsound(item) || item.Value<bool?>("active") == false ||
-                string.Equals(item.Value<string>("hitsound"), "None", StringComparison.OrdinalIgnoreCase) ||
-                item.Value<int?>("floor") is not int floor || (uint)floor >= (uint)timeline.EntryTimes.Length)
-                continue;
-
-            double delay = -(item.Value<double?>("offset") ?? 0) / 1000;
-            double angle = item.Value<double?>("angleOffset") ?? 0;
-            double time = (timeline.EntryTimes[floor] + angle / (3 * timeline.FloorBpms[floor])) / timeline.Pitch + delay;
-            float gain = Math.Clamp(item.Value<float?>("hitsoundVolume") ?? 100, 0, 100) / 100;
-            if (time >= 0 && double.IsFinite(time) && gain > 0)
-                (hits ??= []).Add(new(time, gain));
-        }
-        return hits?.OrderBy(hit => hit.WallTime).ThenBy(hit => hit.Gain).ToArray();
-    }
-
-    private static DecodedAudio? SynthesizeHitsound(Level level, List<Floor> floors, PlaybackTimeline timeline,
-        bool skipPostProcessing, bool includeFirstFloorHit, bool mainHits, HitsoundSynth.OverlayHit[]? overlay)
-    {
-        if (floors.Count == 0)
-            return null;
-
-        try
-        {
-            var delayed = (level.root[PreviewDelayedHitsoundsKey] as JArray)?.Values<int>().ToHashSet();
-            return HitsoundSynth.SynthesizeTimeline(mainHits ? timeline.EntryTimes : [], timeline.Pitch, floors: floors,
-                skipPostProcessing: skipPostProcessing, includeFirstFloorHit: includeFirstFloorHit,
-                delayedFloors: delayed, overlay: overlay);
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine($"[Audio] 打击音合成失败: {ex.Message}");
-            return null;
-        }
-    }
-
     /// <summary>Hot-swap the hitsound.</summary>
     public bool ReloadHitsound(string wavPath)
     {
@@ -261,6 +221,7 @@ public sealed unsafe partial class LevelRenderer
 
         clip.Volume = _hitsoundVolume * _hitsoundOutputGain;
         _audioHitsound = decoded;
+        _triggeredAudio = null;
 
         UpdateAudioDuration();
         _audioNeedsResync = true;
@@ -276,6 +237,8 @@ public sealed unsafe partial class LevelRenderer
     {
         // A follower's host clock does not stop for rendering. A hidden or unready branch canvas
         // must not hold its audio at a seek while the main track keeps playing.
+        bool eventChanged = _triggeredAudio?.RefreshPlayback(ManualAttemptActive) == true;
+        if (eventChanged && _modAudio is not null) _audioNeedsResync = true;
         if (WaitingForSeekFrame && !UseExternalPlaybackClock) return false;
         if (EnableAudioOutput && !_settings.SkipAudio)
         {
@@ -317,6 +280,22 @@ public sealed unsafe partial class LevelRenderer
         {
             ClearNativeAudioBuffering();
             _audioNeedsResync = false;
+            return true;
+        }
+
+        if (!_audioNeedsResync && !_bufferingNativeAudio && hitsoundClip is not null && (eventChanged || _refillingEventAudio)
+            && musicClip?.IsOutputPlaying != false)
+        {
+            // Physical input can change samples that OpenAL has already queued. Refill only the
+            // effect source; an input-triggered bell must never pause the song or judgment clock.
+            if (eventChanged) hitsoundClip.PreparePlayback(Math.Max(0, hitTime));
+            musicClip?.UpdateBuffers();
+            if (hitsoundClip.BufferForStart())
+            {
+                AudioClip.PlayPrepared(null, hitsoundClip);
+                _refillingEventAudio = false;
+            }
+            else _refillingEventAudio = true;
             return true;
         }
 
@@ -370,6 +349,7 @@ public sealed unsafe partial class LevelRenderer
 
     private void ClearNativeAudioBuffering()
     {
+        _refillingEventAudio = false;
         _bufferingNativeAudio = false;
         _bufferingMusic = _bufferingHitsound = null;
     }
@@ -386,6 +366,12 @@ public sealed unsafe partial class LevelRenderer
     /// </remarks>
     public (string? MusicPath, DecodedAudio? Music, DecodedAudio? Hitsound) AudioSources
         => (_audioMusicPath, _audioMusic, _audioHitsound);
+
+    internal bool HasCollisionSounds => _triggeredAudio?.HasCollisions == true;
+    internal DecodedAudio? ExportHitsound => _triggeredAudio is { } triggered
+        ? ProcessModAudio(triggered.HasCollisions ? triggered.Freeze() : triggered.AutomaticExport,
+            SharpFAI.ModApi.AudioBus.Hitsounds, CancellationToken.None, SharpFAI.ModApi.UiHost.Export)
+        : _audioHitsound;
 
     /// <summary>
     /// 音乐音量，导出混音时使用。
@@ -459,7 +445,8 @@ public sealed unsafe partial class LevelRenderer
         }
     }
 
-    internal double ExportDuration => AudioTimelineDuration(0.0, 0.0);
+    internal double ExportDuration => AudioTimelineDuration(0.0, 0.0,
+        _triggeredAudio is { HasCollisions: false } audio ? audio.AutomaticExport : _audioHitsound);
 
     private double _editorPlaybackEnd;
 
@@ -470,12 +457,12 @@ public sealed unsafe partial class LevelRenderer
     }
 
     private void UpdateAudioDuration() => _duration = Math.Max(_editorPlaybackEnd,
-        AudioTimelineDuration(AudioClockShift, HitsoundClockShift));
+        AudioTimelineDuration(AudioClockShift, HitsoundClockShift, _audioHitsound));
 
-    private double AudioTimelineDuration(double musicShift, double hitsoundShift)
+    private double AudioTimelineDuration(double musicShift, double hitsoundShift, DecodedAudio? sounds)
     {
         double musicEnd = _audioMusic is { } music ? music.Duration - musicShift : 0.0;
-        double hitsoundEnd = _audioHitsound is { } hitsound ? hitsound.Duration * _pitch - hitsoundShift : 0.0;
+        double hitsoundEnd = sounds is { } hitsound ? hitsound.Duration * _pitch - hitsoundShift : 0.0;
         return Math.Max(_levelDuration, Math.Max(musicEnd, hitsoundEnd));
     }
 

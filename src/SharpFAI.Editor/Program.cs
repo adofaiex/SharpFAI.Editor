@@ -42,10 +42,15 @@ internal static class Program
 
         try
         {
-            return args is ["--player", .. var playerArgs]
-                ? SharpFAI.Player.PlayerLauncher.Run(playerArgs, typeof(Program).Assembly,
-                    disabled => new Mods.ModHost(SharpFAI.ModApi.UiHost.Player, safeMode: disabled))
-                : RunEditor(args);
+            if (args is ["--player", .. var playerArgs])
+                return SharpFAI.Player.PlayerLauncher.Run(playerArgs, typeof(Program).Assembly,
+                    disabled => new Mods.ModHost(SharpFAI.ModApi.UiHost.Player, safeMode: disabled));
+
+            // The editor reads window positions, which GLFW's Wayland backend does not support.
+            if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland")
+                Environment.SetEnvironmentVariable("OPENTK_4_USE_WAYLAND", "0");
+
+            return RunEditor(args);
         }
         catch (Exception error)
         {

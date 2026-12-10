@@ -118,6 +118,7 @@ public sealed unsafe partial class LevelRenderer
 
     internal void SetRuntimeTrackMode(bool active)
     {
+        _imageDecorations?.SetGridPlayback(active);
         if (_runtimeTrackActive != active)
         {
             _runtimeTrackActive = active;
@@ -186,6 +187,8 @@ public sealed unsafe partial class LevelRenderer
         if (runtime is not null)
             (transform, opacity) = runtime.TransformAt(floor, _playTime, _hidePassedFloors);
 
+        if (_runtimeTrackActive && _imageDecorations?.FreeRoam?.AtFloor(floor) is not null)
+            opacity = 0f;
         Vector4? color = _floorRenderColors?[floor];
         if (color is null && volume is null && state.Mode == TrackColorMode.Volume)
             volume = ReadTrackVolume();

@@ -161,6 +161,35 @@ internal static class VideoExporter
         return new EncoderSession(process, width, height, packedNv12, temporaryOutput, output, request.OverwriteOutput);
     }
 
+    internal static void AttachEventAudio(string ffmpeg, string video, string wav, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        string output = video + ".audio.mp4";
+        try
+        {
+            var info = new ProcessStartInfo(ffmpeg)
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true,
+            };
+            foreach (string arg in new[] { "-nostdin", "-v", "error", "-n", "-i", video, "-i", wav,
+                "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                "-af", "apad", "-shortest", output })
+                info.ArgumentList.Add(arg);
+            using var process = Process.Start(info) ?? throw new IOException("Cannot start ffmpeg.");
+            var errors = process.StandardError.ReadToEndAsync();
+            try { process.WaitForExitAsync(token).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException)
+            {
+                if (!process.HasExited) process.Kill();
+                process.WaitForExit();
+                throw;
+            }
+            if (process.ExitCode != 0) throw new IOException("Cannot attach event audio: " + errors.GetAwaiter().GetResult());
+            File.Move(output, video, overwrite: true);
+        }
+        finally { File.Delete(output); }
+    }
+
     private static void AddVideoOptions(List<string> arguments, string codec, int bitrateKbps, bool packedNv12 = false)
     {
         arguments.AddRange(["-c:v", codec, "-pix_fmt", !packedNv12 && codec == "libx264" ? "yuv420p" : "nv12"]);
@@ -308,7 +337,7 @@ internal static class VideoExporter
 
         /// <summary>关闭输入并等待 ffmpeg 退出。</summary>
         public void Finish(bool publish, Action<string, string, CancellationToken>? postprocess = null,
-            CancellationToken token = default)
+            CancellationToken token = default, Action<string, CancellationToken>? attachAudio = null)
         {
             try
             {
@@ -334,6 +363,7 @@ internal static class VideoExporter
                 string packagedOutput = _temporaryOutput + ".mux";
                 try
                 {
+                    attachAudio?.Invoke(_temporaryOutput, token);
                     Mp4Container.WriteExport(_temporaryOutput, packagedOutput);
                     postprocess?.Invoke(packagedOutput, _output, token);
                     token.ThrowIfCancellationRequested();

@@ -52,7 +52,7 @@ internal readonly record struct DecorationMaskRange(bool Enabled, int? FrontDept
         (FrontDepth is { } front && BackDepth is { } back && 2L * front <= depthKey && depthKey <= 2L * back);
 }
 
-internal sealed class ImageDecorationTimeline
+internal sealed partial class ImageDecorationTimeline
 {
     private const string DefaultImage = "\0default-decoration";
     private static readonly Lazy<ImageDecoder.RgbaImage> DefaultSprite = new(() =>
@@ -196,7 +196,9 @@ internal sealed class ImageDecorationTimeline
         public string[] Tags { get; } = Tags(source.Tag).Distinct(StringComparer.Ordinal).ToArray();
         public DecorationHitbox? Hitbox { get; } = DecorationHitbox.From(source);
         public int TimingVersion { get; private set; }
-        public bool HasFixedPose => _changes.Count == 0;
+        public bool HasFixedPose => _changes.Count == 0 && Grid is null;
+        internal FreeRoamTimeline.Region? Grid { get; init; }
+        internal void InvalidateGrid() => TimingVersion++;
 
         public void Add(MoveImageDecoration item, TrackTiming timing, IReadOnlyDictionary<string, DecorationImage> images)
             => Add(new Motion(item, timing), images);
@@ -518,6 +520,24 @@ internal sealed class ImageDecorationTimeline
         // A deadline equal to time indicates an in-progress tween.
         internal Pose At(double time, out double next)
         {
+            if (Grid is { } grid)
+            {
+                next = double.PositiveInfinity;
+                if (!grid.Playing) return Initial with { Opacity = .3f };
+                if (time < grid.Start)
+                {
+                    next = grid.Start;
+                    return Initial with { Visible = false };
+                }
+                if (time >= grid.End) return Initial with { Visible = false };
+                if (time < grid.ExitStart)
+                {
+                    next = grid.ExitStart;
+                    return Initial;
+                }
+                next = time;
+                return Initial with { Opacity = (float)((grid.End - time) / (grid.End - grid.ExitStart)) };
+            }
             int count = ChangeCount;
             if (count == 0)
             {
@@ -666,14 +686,42 @@ internal sealed class ImageDecorationTimeline
     private readonly HashSet<Action> _resetTriggeredSchedules = [];
     private readonly Dictionary<string, List<TriggerAction>> _collisionActions = new(StringComparer.Ordinal);
     private readonly Dictionary<(int Floor, int Outcome), List<TriggerAction>> _conditionalActions = [];
+    private readonly Dictionary<(int Floor, string Tag), List<TriggerAction>> _inputActions = [];
+    private InputEventTimeline? _inputs;
     private int[] _conditionFloors = [];
     private Dictionary<int, string?[]> _conditions = [];
     private HashSet<string> _collisionTags = new(StringComparer.Ordinal);
     private double _baseBpm;
     private readonly record struct TriggerAction(Action<double> Apply, double Offset, bool Rebindable);
 
+    internal bool HasCollisionBindings => _collisionActions.Count != 0;
+    internal bool HasPhysicalBindings => HasCollisionBindings || _inputActions.Count != 0;
     public bool HasConditions => _conditionalActions.Count > 0;
     internal bool HasTriggeredCollision { get; private set; }
+    internal bool HasTriggeredInput { get; private set; }
+    internal bool HasInputEvents => _inputs is not null;
+    internal DefaultTextTimeline? DefaultTexts;
+    internal HoldSoundTimeline? HoldSounds;
+    internal Dictionary<string, string> HudImages { get; } = new(StringComparer.Ordinal);
+    internal FreeRoamTimeline? FreeRoam;
+
+    internal bool TriggerInput(int targets, bool pressed, double time)
+    {
+        if (_inputs is null) return false;
+        bool ignored = false;
+        for (int target = 0; target < 8; target++)
+        {
+            if ((targets & (1 << target)) == 0 || _inputs.At(target, pressed, time) is not { } input)
+                continue;
+            ignored |= pressed && input.Enabled("ignoreInput", input.IgnoreInput);
+            if (InputEventTimeline.Tag(input) is not { } tag ||
+                !_inputActions.TryGetValue((input.Floor, tag), out var actions))
+                continue;
+            HasTriggeredInput = true;
+            Trigger(actions, time);
+        }
+        return ignored;
+    }
 
     private static Pose InitialPose(AddImageDecoration item, string image,
         IReadOnlyDictionary<string, DecorationImage> images, float tileSize)
@@ -791,7 +839,8 @@ internal sealed class ImageDecorationTimeline
             return;
         if (first == last)
         {
-            TriggerCondition(first, HitMargin.Auto, times[first]);
+            if (FreeRoam?.AtFloor(first) is null)
+                TriggerCondition(first, HitMargin.Auto, times[first]);
             return;
         }
 
@@ -807,7 +856,8 @@ internal sealed class ImageDecorationTimeline
                 int end = rule + 1 < _conditionFloors.Length ? Math.Min(last, _conditionFloors[rule + 1] - 1) : last;
                 if (_conditionalActions.TryGetValue((_conditionFloors[rule], 0), out var actions))
                     for (int floor = Math.Max(first, _conditionFloors[rule]); floor <= end; floor++)
-                        Trigger(actions, times[floor]);
+                        if (FreeRoam?.AtFloor(floor) is null)
+                            Trigger(actions, times[floor]);
             }
         }
         finally
@@ -833,6 +883,7 @@ internal sealed class ImageDecorationTimeline
     public void ResetTriggers()
     {
         HasTriggeredCollision = false;
+        HasTriggeredInput = false;
         foreach (var item in _triggeredItems)
         {
             item.ResetTriggers();
@@ -844,12 +895,32 @@ internal sealed class ImageDecorationTimeline
         _resetTriggeredSchedules.Clear();
     }
 
+    // Export binds sounds without loading a second set of decoration images.
+    internal static ImageDecorationTimeline SoundRouter(IReadOnlyList<PlaybackEvent> events, List<Floor> floors,
+        LevelRenderer.PlaybackTimeline timing)
+    {
+        var conditions = ReadConditions(events);
+        return new()
+        {
+            _conditions = conditions,
+            _conditionFloors = conditions.Keys.Order().ToArray(),
+            _baseBpm = timing.FloorBpms.Length > 0 ? timing.FloorBpms[0] : timing.SnapBpm,
+            _inputs = events.Any(e => e is InputEvent { IsActive: true })
+                ? new(events, floors, timing.EntryTimes, timing.FloorBpms) : null,
+            _collisionTags = events.OfType<AddImageDecoration>().Where(e => e.IsActive)
+                .SelectMany(e => DecorationHitbox.From(e) is { Kills: false } box ? box.EventTags : []).ToHashSet(StringComparer.Ordinal),
+            FreeRoam = timing.FreeRoamCues is null ? null : new(events, floors, timing),
+        };
+    }
+
     internal void BindTimedEffects(IReadOnlyList<Floor> floors, double[]? bpms,
         FilterTimeline? foreground, FilterTimeline? background, CameraTimeline? camera = null,
-        BackdropTimeline? backdrop = null, SceneEffectTimeline? scene = null, RuntimeTrackTimeline? track = null)
+        BackdropTimeline? backdrop = null, SceneEffectTimeline? scene = null, RuntimeTrackTimeline? track = null,
+        Audio.TriggeredChartAudio? audio = null)
     {
         ClearBindings(_conditionalActions);
         ClearBindings(_collisionActions);
+        ClearBindings(_inputActions);
         BindFilter(foreground);
         BindFilter(background);
         BindTimeline(camera?.Triggers);
@@ -857,6 +928,13 @@ internal sealed class ImageDecorationTimeline
         BindTimeline(backdrop?.Triggers);
         BindTimeline(scene?.Triggers);
         BindTimeline(track?.Triggers);
+        BindTimeline(DefaultTexts?.Triggers);
+        BindTimeline(HoldSounds?.Triggers);
+        if (audio is not null)
+        {
+            BindTimeline(audio.Holds.Triggers);
+            Bind(audio.Play.Authored, audio.Play.SetAutomatic, audio.Play.Insert, audio.Play.Reset, bindCollisions: true);
+        }
 
         static void ClearBindings<TKey>(Dictionary<TKey, List<TriggerAction>> bindings) where TKey : notnull
         {
@@ -882,7 +960,7 @@ internal sealed class ImageDecorationTimeline
         void Bind<T>(IReadOnlyList<ScheduledEvent<T>> authored, Action<ScheduledEvent<T>[]?> setAutomatic,
             Action<ScheduledEvent<T>> insert, Action reset, bool bindCollisions) where T : TimedEvent
         {
-            if (_conditions.Count == 0 && (!bindCollisions || _collisionTags.Count == 0))
+            if (_conditions.Count == 0 && (!bindCollisions || _collisionTags.Count == 0) && _inputs is null)
             {
                 setAutomatic(null);
                 return;
@@ -890,12 +968,12 @@ internal sealed class ImageDecorationTimeline
             List<ScheduledEvent<T>> automatic = [];
             foreach (var entry in authored)
             {
-                var (outcomes, collision) = TriggerTags(entry.Event, bindCollisions);
-                if (outcomes.Length == 0 && collision.Length == 0)
+                var (outcomes, collision, input) = TriggerTags(entry.Event, bindCollisions);
+                if (outcomes.Length == 0 && collision.Length == 0 && input.Length == 0)
                     automatic.Add(entry);
                 else
                     RegisterTrigger(entry.Event.Floor, bpms?[entry.Anchor] ?? floors[entry.Anchor].bpm,
-                        entry.AngleOffset, outcomes, collision, start =>
+                        entry.AngleOffset, outcomes, collision, input, start =>
                         {
                             insert(entry with { Timing = entry.Timing with { Start = start } });
                             _resetTriggeredSchedules.Add(reset);
@@ -922,18 +1000,20 @@ internal sealed class ImageDecorationTimeline
         return false;
     }
 
-    private (int[] Outcomes, string[] Collision) TriggerTags(TimedEvent item, bool bindCollisions = true)
+    private (int[] Outcomes, string[] Collision, string[] Input) TriggerTags(TimedEvent item, bool bindCollisions = true)
     {
         if (item.Enabled("eventTag", item.EventTag) is not { Length: > 0 } eventTag)
-            return ([], []);
+            return ([], [], []);
         int[] outcomes = TryGetCondition(item, _conditions, out var tags)
             ? Enumerable.Range(0, tags.Length).Where(index => tags[index] == eventTag).ToArray() : [];
         string[] collision = !bindCollisions || _collisionTags.Count == 0 ? [] :
             Tags(eventTag).Where(_collisionTags.Contains).Distinct().ToArray();
-        return (outcomes, collision);
+        string[] input = _inputs is null ? [] : Tags(eventTag)
+            .Where(tag => _inputs.BoundTags.Contains((item.Floor, tag))).Distinct().ToArray();
+        return (outcomes, collision, input);
     }
 
-    private void RegisterTrigger(int floor, double targetBpm, double offset, int[] outcomes, string[] collision,
+    private void RegisterTrigger(int floor, double targetBpm, double offset, int[] outcomes, string[] collision, string[] input,
         Action<double> apply, bool rebindable = false)
     {
         var action = new TriggerAction(apply,
@@ -951,6 +1031,12 @@ internal sealed class ImageDecorationTimeline
                 _collisionActions.Add(tag, actions = []);
             actions.Add(action);
         }
+        foreach (string tag in input)
+        {
+            if (!_inputActions.TryGetValue((floor, tag), out var actions))
+                _inputActions.Add((floor, tag), actions = []);
+            actions.Add(action);
+        }
     }
 
     public static ImageDecorationTimeline? Build(IReadOnlyList<PlaybackEvent> events, IReadOnlyList<Floor> floors,
@@ -958,15 +1044,24 @@ internal sealed class ImageDecorationTimeline
         bool legacyMasks = false, float tileSize = 150f, bool editable = false,
         IReadOnlyDictionary<string, DecorationImage>? cachedImages = null, int texturePercent = 100,
         int textureMaxSize = ApplicationSettings.DefaultDecorationTextureMaxSize,
-        Func<string, string>? prepareImage = null)
+        Func<string, string>? prepareImage = null, JObject? settings = null, LevelRenderer.PlaybackTimeline? playback = null,
+        string? language = null)
     {
-        if (!events.Any(item => item is AddImageDecoration or ConditionalDecorationEvent))
+        if (!events.Any(item => item is AddImageDecoration or ConditionalDecorationEvent or InputEvent or DefaultTextEvent or HoldSoundEvent or FreeRoamEvent))
             return null;
 
         var timeline = new ImageDecorationTimeline
         {
             LegacyMasks = legacyMasks,
             _editorMoveTargets = editable ? [] : null,
+            _inputs = events.Any(item => item is InputEvent { IsActive: true })
+                ? new InputEventTimeline(events, floors, times, bpms) : null,
+            DefaultTexts = events.Any(item => item is DefaultTextEvent { IsActive: true })
+                ? new DefaultTextTimeline(events, floors, times, bpms, settings, language) : null,
+            HoldSounds = events.Any(item => item is HoldSoundEvent { IsActive: true })
+                ? new HoldSoundTimeline(events, floors, times, bpms) : null,
+            FreeRoam = playback?.FreeRoamCues is { Count: > 0 }
+                ? new FreeRoamTimeline(events, floors, playback) : null,
         };
         var tagged = new Dictionary<string, List<Item>>(StringComparer.Ordinal);
         var textImages = new Dictionary<(string? Font, string Value), string>();
@@ -988,6 +1083,19 @@ internal sealed class ImageDecorationTimeline
         {
             if (item.Enabled("decorationImage", item.Image) is { Length: > 0 } image)
                 QueueImage(image);
+        }
+        IEnumerable<string> hudText = timeline.DefaultTexts?.Texts ?? [];
+        if (timeline.FreeRoam is { } grid)
+        {
+            int tickCount = grid.Regions.Select(region => region.CountdownTicks).DefaultIfEmpty().Max();
+            hudText = hudText.Concat(FreeRoamTimeline.CountdownLabels.Take(tickCount));
+        }
+        foreach (string value in hudText.Where(s => s.Length > 0).Distinct(StringComparer.Ordinal))
+        {
+            token.ThrowIfCancellationRequested();
+            string key = TextImageKey(null, value);
+            timeline.HudImages.Add(value, key);
+            pendingTexts.TryAdd((null, value), key);
         }
         timeline.IdentifyImages(pendingImages, directory, warnings, token, texturePercent, textureMaxSize, prepareImage);
         RasterizePendingTexts(pendingTexts, timeline.Images, cachedImages, warnings, token);
@@ -1027,7 +1135,8 @@ internal sealed class ImageDecorationTimeline
             }
         }
         timeline.Hitboxes = timeline.Items.Where(item => item.Hitbox is not null).ToArray();
-        timeline._collisionTags = timeline.Hitboxes.SelectMany(item => item.Hitbox!.EventTags).ToHashSet(StringComparer.Ordinal);
+        timeline._collisionTags = timeline.Hitboxes.Where(item => !item.Hitbox!.Kills)
+            .SelectMany(item => item.Hitbox!.EventTags).ToHashSet(StringComparer.Ordinal);
         timeline._conditions = ReadConditions(events);
         timeline._conditionFloors = timeline._conditions.Keys.Order().ToArray();
         timeline._baseBpm = floors.Count > 0 ? bpms?[0] ?? floors[0].bpm : 0;
@@ -1035,19 +1144,19 @@ internal sealed class ImageDecorationTimeline
         {
             token.ThrowIfCancellationRequested();
             var item = entry.Event;
-            var (outcomes, collision) = timeline.TriggerTags(item, bindCollisions: false);
+            var (outcomes, collision, input) = timeline.TriggerTags(item, bindCollisions: false);
             foreach (var decoration in Tags(item.Enabled("tag", item.Tag))
                 .Where(tagged.ContainsKey).SelectMany(tag => tagged[tag]).Distinct())
             {
                 if (decoration.Particles is not { } particles)
                     continue;
-                if (outcomes.Length == 0)
+                if (outcomes.Length == 0 && input.Length == 0)
                     particles.Add(item, entry.Timing.Start);
                 else
                 {
                     Action reset = particles.ResetTriggers;
                     timeline.RegisterTrigger(item.Floor, bpms?[entry.Anchor] ?? floors[entry.Anchor].bpm,
-                        entry.AngleOffset, outcomes, collision, start =>
+                        entry.AngleOffset, outcomes, collision, input, start =>
                         {
                             particles.Add(item, start, triggered: true);
                             timeline._resetTriggeredSchedules.Add(reset);
@@ -1066,7 +1175,7 @@ internal sealed class ImageDecorationTimeline
         {
             token.ThrowIfCancellationRequested();
             var item = entry.Event;
-            var (outcomes, collision) = timeline.TriggerTags(item);
+            var (outcomes, collision, input) = timeline.TriggerTags(item);
             matching.Clear();
             foreach (string tag in Tags(item.Enabled("tag", item.Tag)))
             {
@@ -1089,7 +1198,7 @@ internal sealed class ImageDecorationTimeline
             if (item is SetObjectDecoration)
                 matching.RemoveWhere(static decoration => !decoration.IsObject || decoration.IsPlayerBubble);
             if (timeline._editorMoveTargets is { } editorTargets && item.SourceIndex >= 0 &&
-                outcomes.Length == 0 && collision.Length == 0)
+                outcomes.Length == 0 && collision.Length == 0 && input.Length == 0)
             {
                 if (!editorTargets.TryGetValue(item.SourceIndex, out var targets))
                     editorTargets.Add(item.SourceIndex, targets = []);
@@ -1103,12 +1212,12 @@ internal sealed class ImageDecorationTimeline
 
             void Register(Item decoration, Motion move, double targetBpm)
             {
-                if (outcomes.Length == 0 && collision.Length == 0)
+                if (outcomes.Length == 0 && collision.Length == 0 && input.Length == 0)
                 {
                     decoration.Add(move, timeline.Images);
                     return;
                 }
-                timeline.RegisterTrigger(item.Floor, targetBpm, entry.AngleOffset, outcomes, collision, start =>
+                timeline.RegisterTrigger(item.Floor, targetBpm, entry.AngleOffset, outcomes, collision, input, start =>
                 {
                     var motion = move.TriggerAt(start);
                     if (timeline._automaticMotions is { } pending)
@@ -1125,9 +1234,12 @@ internal sealed class ImageDecorationTimeline
             }
         }
 
+        if (timeline.FreeRoam is { } roam)
+            timeline.AddFreeRoamGrid(roam, tileSize, token);
         timeline._textureScheduleEnd = times.Length == 0 ? 0 : times[^1];
         timeline.BuildTextureSchedule();
-        return timeline.Items.Count != 0 || timeline._conditions.Count != 0 ? timeline : null;
+        return timeline.Items.Count != 0 || timeline._conditions.Count != 0 || timeline._inputs is not null || timeline.HoldSounds is not null ||
+            timeline.DefaultTexts is not null || timeline.FreeRoam is not null ? timeline : null;
 
         void QueueImage(string image)
         {

@@ -1175,4 +1175,24 @@
   <data name="SceneNavigationHelp" xml:space="preserve"><value>Left drag to orbit. Click to select. Middle drag to pan, scroll to zoom, or press F to frame the selection.</value></data>
   <data name="ScenePlaybackNavigationHelp" xml:space="preserve"><value>Left drag to orbit. Middle drag to pan and stop following. Scroll to zoom. In manual play, use the keyboard or right click to hit.</value></data>
   <data name="SceneFollowPlanets" xml:space="preserve"><value>Follow planets</value></data>
+  <data name="HoldSoundAtPlayhead" xml:space="preserve"><value>At playhead: start {0}, loop {1}, mid {2}, end {3}, volume {4:P0}</value></data>
+  <data name="HoldSoundMidAtPlayhead" xml:space="preserve"><value>Mid sound: {0}, relative to {1}, delay {2:0.##} beats</value></data>
+  <data name="CameraCurveX" xml:space="preserve"><value>Position X</value></data>
+  <data name="CameraCurveY" xml:space="preserve"><value>Position Y</value></data>
+  <data name="CameraCurveRotation" xml:space="preserve"><value>Rotation</value></data>
+  <data name="CameraCurveZoom" xml:space="preserve"><value>Zoom</value></data>
+  <data name="CameraCurveMode" xml:space="preserve"><value>Relative to</value></data>
+  <data name="CameraCurveExpand" xml:space="preserve"><value>Expand camera curves</value></data>
+  <data name="CameraCurveCollapse" xml:space="preserve"><value>Collapse camera curves</value></data>
+  <data name="CameraCurveWaiting" xml:space="preserve"><value>Waiting for the timeline</value></data>
+  <data name="CameraCurveInterrupted" xml:space="preserve"><value>Interrupted by a later event</value></data>
+  <data name="CameraCurveTiles" xml:space="preserve"><value>{0:0.##} tiles</value></data>
+  <data name="CameraCurveKeyHint" xml:space="preserve"><value>{0} · Floor {1} · {2}&#10;{3} · {4:0.##} beats</value></data>
+  <data name="CameraCurveEmpty" xml:space="preserve"><value>Double-click to add a camera keyframe</value></data>
+  <data name="CameraCurveRepeats" xml:space="preserve"><value>Showing original camera events</value></data>
+  <data name="CameraCurveLocate" xml:space="preserve"><value>Locate camera event</value></data>
+  <data name="CameraCurveDelete" xml:space="preserve"><value>Delete camera event</value></data>
+  <data name="CameraCurveEase" xml:space="preserve"><value>Easing</value></data>
+  <data name="CameraCurveSegmentHint" xml:space="preserve"><value>Move Camera · Floor {0} · {1}</value></data>
+  <data name="CameraCurveDragHint" xml:space="preserve"><value>Drag up or down for value, left or right for duration</value></data>
 </root>

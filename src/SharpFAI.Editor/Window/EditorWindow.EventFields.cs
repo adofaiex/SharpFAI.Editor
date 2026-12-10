@@ -95,9 +95,11 @@ internal sealed unsafe partial class EditorWindow
         {
             try
             {
+                bool eventSound = field.Key == "hitsound";
                 List<string> extensions = assetType switch
                 {
                     "Image" => ["png", "jpg", "jpeg", "bmp", "gif", "tga", "webp"],
+                    "Audio" when eventSound => Thrust.Audio.AudioDecoder.SupportedExtensions.Select(extension => extension[1..]).ToList(),
                     "Audio" => LevelAudioLocator.AudioExtensions.Select(extension => extension[1..]).ToList(),
                     "Video" => ["mp4", "mov", "webm", "m4v", "avi", "ogv"],
                     _ => []
@@ -119,7 +121,7 @@ internal sealed unsafe partial class EditorWindow
                         if (path is null || _document != binding.Document || _document.ChangeVersion != version) return;
                         try
                         {
-                            string asset = field.Key == "decorationImage" ? _document.ImportDecorationImage(path) :
+                            string asset = eventSound || field.Key == "decorationImage" ? _document.ImportAsset(path) :
                                 basePath is not null ? Path.GetRelativePath(basePath, path) : path;
                             CommitProperty(binding, new JValue(asset));
                         }
@@ -131,7 +133,7 @@ internal sealed unsafe partial class EditorWindow
                 if (extensions.Count > 0) filter.Filter.Add(title, extensions);
                 string[]? paths = NativeFileDialog.NativeFileDialog.GetFileDialog()?.OpenFile(title, basePath ?? "", filter);
                 if (paths is { Length: > 0 })
-                    updated = new JValue(field.Key == "decorationImage" ? _document.ImportDecorationImage(paths[0]) :
+                    updated = new JValue(eventSound || field.Key == "decorationImage" ? _document.ImportAsset(paths[0]) :
                         basePath is not null ? Path.GetRelativePath(basePath, paths[0]) : paths[0]);
 #endif
             }

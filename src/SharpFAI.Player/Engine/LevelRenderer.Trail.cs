@@ -104,7 +104,7 @@ public sealed unsafe partial class LevelRenderer
         if (steps < 2 || floor <= 0 || floor + 1 >= _entryTimes.Length ||
             start != _entryTimes[floor] || end != Math.BitDecrement(_entryTimes[floor + 1])) return false;
         PlanetTrackFloor track = _planetTrack[floor];
-        if (track.Count != 2 || track.HasHold || track.Radius != _planetTrack[floor + 1].Radius ||
+        if (_imageDecorations?.FreeRoam?.AtFloor(floor) is not null || track.Count != 2 || track.HasHold || track.Radius != _planetTrack[floor + 1].Radius ||
             _pauseAngles?.ContainsKey(floor) == true ||
             _runtimeTrackActive && (_settings.PlanetEase != SharpFAI.Serialization.EventEnums.Ease.Linear ||
                 _sceneEffects?.PlanetRotation(floor) is not null)) return false;
@@ -142,7 +142,7 @@ public sealed unsafe partial class LevelRenderer
     private void RecordTrailPose(int floor, Vector2 pivot, Vector2 orbit, Vector2 third, double time,
         ref int previousFloor, bool preserveHistory)
     {
-        PlanetTrackFloor track = _planetTrack[floor];
+        PlanetTrackFloor track = PlanetRoles(floor);
         if (previousFloor != floor && (uint)previousFloor < (uint)_planetTrack.Length)
         {
             int joined = ActivePlanets(track) & ~ActivePlanets(_planetTrack[previousFloor]);

@@ -10,9 +10,9 @@ dotnet run --project build/PrepareGameAssets -c Release
 dotnet run --project build/PrepareGameAssets -c Release -- --game-dir "E:\SteamLibrary\steamapps\common\A Dance of Fire and Ice"
 ```
 
-工具会复用 `tools` 缓存，缺少所需版本时从 GitHub 下载 Windows x64 发布包并验证 SHA-256。AssetRipperPatcher 1.0.3 或更新版本从安装目录导出纹理、D3D11 字节码和用于解析属性的 ShaderLab。准备工具在运行时加载 AssetRipper 库来读取 Unity 的 pass 表，再用 HLSLcc 转译配对后的着色器阶段到 GLSL 330，并移除未使用的常量成员。ShaderLab 属性和纹理导入参数供构建时生成默认值。
+工具会复用 `tools` 缓存，缺少所需版本时从 GitHub 下载 Windows x64 发布包并验证 SHA-256。AssetRipperPatcher 1.0.3 或更新版本从安装目录导出事件音效、纹理、D3D11 字节码和用于解析属性的 ShaderLab。准备工具在运行时加载 AssetRipper 库来读取 Unity 的 pass 表，再用 HLSLcc 转译配对后的着色器阶段到 GLSL 330，并移除未使用的常量成员。ShaderLab 属性和纹理导入参数供构建时生成默认值。
 
-准备成功后，资源保存在 `GameFiles/Prepared` 下，`Prepared.current` 指向当前结果。重复执行会复用匹配的结果。准备和 ZIP 导入也会把资源包中的砖块、玩家图标、默认装饰和星球图集自动复制到播放器的 `Resources` 目录；这些生成文件不纳入 Git。普通构建会离线复制纹理和 GLSL 到输出目录，同时将它们嵌入播放器 DLL。游戏程序集只供代码生成使用。源 DXBC、ShaderLab、`.meta` 以及以 `_0` 结尾的资源文件都排除在运行时产物之外。内容相同的 `_0` 纹理使用别名。
+准备成功后，资源保存在 `GameFiles/Prepared` 下，`Prepared.current` 指向当前结果。重复执行会复用匹配的结果。准备和 ZIP 导入也会把资源包中的砖块、玩家图标、默认装饰和星球图集自动复制到播放器的 `Resources` 目录；这些生成文件不纳入 Git。普通构建会离线复制纹理和 GLSL 到输出目录，同时将它们嵌入播放器 DLL。39 个事件音效保留原始 OGG/WAV，列在资源包的 Audio 目录，并嵌入共享播放器 DLL，桌面和 Android 均无须在播放时访问游戏目录。旧资源包不含音效时仍可使用内置 Kick 或谱面自己的音频文件。游戏程序集只供代码生成使用。源 DXBC、ShaderLab、`.meta` 以及以 `_0` 结尾的资源文件都排除在运行时产物之外。内容相同的 `_0` 纹理使用别名。
 
 ```powershell
 dotnet build .\src\SharpFAI.Player\SharpFAI.Player.csproj

@@ -25,7 +25,8 @@ public static partial class ChartComposer
         Timeline source, double[] times, Timeline merged, JArray actions, JArray decorations)
     {
         int count = source.Floors.Any(floor => floor.NumPlanets == 3) ? 3 : 2;
-        string[] colors = ["DefaultRed", "DefaultBlue", "Custom"];
+        // A composed chart uses native red/blue decoration presets; bake their RGB midpoint for the third.
+        (string Type, string Rgb)[] colors = [("DefaultRed", "ff0000"), ("DefaultBlue", "0000ff"), ("Custom", "800080")];
         int[] liveFloors = Enumerable.Range(0, times.Length)
             .Where(i => i == times.Length - 1 || times[i + 1] > times[i]).ToArray();
         var roles = new (int Pivot, int Orbit, int Third)[tiles.Length];
@@ -86,7 +87,8 @@ public static partial class ChartComposer
                         ["parallax"] = visual.Screen ? new JArray(100, 100) : new JArray(0, 0),
                         ["scale"] = new JArray(scale, scale), ["lockScale"] = visual.Screen, ["depth"] = 49,
                         ["visible"] = false, ["opacity"] = branch.Opacity * branch.Merge.Opacity / 100,
-                        ["planetColorType"] = colors[color], ["planetColor"] = "66ee66", ["planetTailColor"] = "66ee66",
+                        ["planetColorType"] = colors[color].Type, ["planetColor"] = colors[color].Rgb,
+                        ["planetTailColor"] = colors[color].Rgb,
                         ["tag"] = $"{visual.PlanetTag} {tag}",
                     };
                     if (visual.Screen)

@@ -14,7 +14,7 @@ public sealed class EventStackingRegressionTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void OriginalJankCategoryOffersPlanetEventsAndKeepsExistingAudioInspectable(bool externalSchema)
+    public void PlanetAndSoundEventsUseTheirOriginalCategories(bool externalSchema)
     {
         EditorCatalog catalog = externalSchema ? EditorCatalog.FromSchema(JObject.Parse("""
             {
@@ -24,7 +24,7 @@ public sealed class EventStackingRegressionTests
                         {"name":"distanceMultiplier","type":"Int","default":100,"unit":"%"},
                         {"name":"landingAnimation","type":"Bool","default":false}]},
                     {"name":"SetHitsound","properties":[{"name":"hitsound","type":"Enum:HitSound","default":"Kick"}]},
-                    {"name":"PlaySound","properties":[{"name":"hitsound","type":"String","default":"Kick"}]},
+                    {"name":"PlaySound","properties":[{"name":"hitsound","type":"String","default":"Kick","stringDropdown":true,"fileType":"Audio","browsable":true}]},
                     {"name":"AddDecoration","isDecoration":true,"properties":[
                         {"name":"tile","type":"Vector2","min":[1,1],"max":[50,50]}]}
                 ],
@@ -54,8 +54,10 @@ public sealed class EventStackingRegressionTests
             }
             foreach (string type in new[] { "SetHitsound", "PlaySound" })
             {
-                Assert.That(palette, Does.Not.Contain(type));
-                Assert.That(catalog.Find(type)!.Fields.Select(field => field.Key), Does.Contain("hitsound"));
+                Assert.That(gameplay.Events, Does.Contain(type));
+                Assert.That(palette.Count(name => name == type), Is.EqualTo(1));
+                var hitsound = catalog.Find(type)!.Fields.Single(field => field.Key == "hitsound");
+                Assert.That(EditorCatalog.Options(hitsound), Does.Contain("Kick"));
             }
             Assert.That(EditorCatalog.Options(planets), Is.EqualTo(new[] { "TwoPlanets", "ThreePlanets" }));
             Assert.That(catalog.Create("MultiPlanet", 1).Value<string>("planets"), Is.EqualTo("TwoPlanets"));

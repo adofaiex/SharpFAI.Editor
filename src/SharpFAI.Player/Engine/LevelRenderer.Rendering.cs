@@ -1,5 +1,6 @@
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
+using SharpFAI.Player.Engine.Play;
 using Thrust.Graphics;
 
 namespace SharpFAI.Player.Engine;
@@ -162,20 +163,12 @@ public sealed unsafe partial class LevelRenderer
         }
 
         // A ring buffer keeps the FPS math allocation free
+        _frameTimeSum += delta - _frameTimeRing[_frameTimeIndex];
         _frameTimeRing[_frameTimeIndex] = delta;
-        _frameTimeSum += delta;
         _frameTimeIndex = (_frameTimeIndex + 1) % FrameTimeWindow;
 
         if (_frameTimeCount < FrameTimeWindow)
-        {
             _frameTimeCount++;
-        }
-        else
-        {
-            // Subtract the value being overwritten
-            int oldest = _frameTimeIndex;
-            _frameTimeSum -= _frameTimeRing[oldest];
-        }
 
         Fps = _frameTimeSum > 0.0 ? _frameTimeCount / _frameTimeSum : 0.0;
 
@@ -188,7 +181,7 @@ public sealed unsafe partial class LevelRenderer
         if (SyncAudio())
             UpdatePlayback(delta);
         else
-            PlayInput.Clear();
+            DiscardFrozenPlayInput();
     }
 
     /// <summary>Submit the draw calls.</summary>
@@ -297,6 +290,7 @@ public sealed unsafe partial class LevelRenderer
                 {
                     if (_offlineSubSample)
                         _lastFilterTime = lastRenderedFilterTime;
+                    DrawChartText();
                     ApplyModStage(SharpFAI.ModApi.RenderStage.SceneAfterNative);
                     return true;
                 }
@@ -387,6 +381,7 @@ public sealed unsafe partial class LevelRenderer
             history?.Capture(_playTime);
             if (frameRate > 0f)
                 _heldCameraFrame!.Capture(_playTime);
+            DrawChartText();
             if (_decorationOutlineCapture is { Filter: not null } outlines)
                 outlines.Publish();
             else
@@ -410,6 +405,26 @@ public sealed unsafe partial class LevelRenderer
                 _camera.MarkDirty();
             }
         }
+    }
+
+    private void DrawChartText()
+    {
+        if (!_runtimeTrackActive || _sceneRenderView is not null || _imageDecorations is not { } decorations) return;
+        var style = decorations.DefaultTexts?.At(_playTime);
+        string? tick = decorations.FreeRoam?.AtFloor(_currentIndex)?.CountdownAt(_playTime);
+        if ((style is null && tick is null) || DecorationShader() is not { } sprites) return;
+        if (tick is not null && !(ManualAttemptActive && (PlaySession.Failed || PlaySession.Countdown.HasValue)))
+            DrawCalls += sprites.DrawHudText(decorations, tick, Vector2.Zero, .85f,
+                style?.Color ?? Vector4.One, style?.Shadow ?? new Vector4(0, 0, 0, 80 / 255f), _camera);
+        if (style is null) return;
+        DrawCalls += sprites.DrawHudText(decorations, style.Title, new Vector2(0, 456) + style.Position,
+            .46f, style.Color, style.Shadow, _camera);
+        bool completed = ManualAttemptActive ? PlaySession.Completed : _entryTimes.Length > 0 && _playTime >= _entryTimes[^1];
+        if (!completed) return;
+        var stats = PlaySession.Stats;
+        bool perfect = !ManualAttemptActive || stats.Total == stats[HitMargin.Perfect] + stats[HitMargin.Auto];
+        DrawCalls += sprites.DrawHudText(decorations, perfect ? style.Perfect : style.Congrats, Vector2.Zero,
+            .68f, style.Color, style.Shadow, _camera);
     }
 
     private Filters.FallingPetalsFilter? _fallingPetals;
@@ -657,7 +672,8 @@ public sealed unsafe partial class LevelRenderer
 
     private ImageDecorationRenderer? PrepareDecorationFrame(bool prefetchUpcoming = true)
     {
-        if (!ShowDecorations || _imageDecorations is not { } decorations || _decorationShaderFailed)
+        if (_imageDecorations is not { Items.Count: > 0 } decorations ||
+            !ShowDecorations && decorations.FreeRoam is null || _decorationShaderFailed)
             return null;
         try
         {
@@ -666,7 +682,7 @@ public sealed unsafe partial class LevelRenderer
                 _decorationParentStates.Clear();
                 sprites.Prepare(decorations, _playTime, _camera, TileSpacing,
                     AuthoredZoom(_camera.ViewportHeight, _settings.CameraZoom ?? 100f), DecorationFloor, DecorationPlanet,
-                    CollectDecorationQuads, DecorationFloorOpacity, _visualSettings.VisibleDecorations,
+                    CollectDecorationQuads, DecorationFloorOpacity, ShowDecorations ? _visualSettings.VisibleDecorations : DecorationKinds.None,
                     ReadTrackVolume, ForceFloorIconOutlines, _runtimeTrackActive, _sceneRenderView, prefetchUpcoming,
                     planetTrailLifetime: _trail.ActiveLifetime, planetPlaybackRate: _pitch,
                     timedPlanetTrail: _trail.UseTimedEmission);
@@ -767,12 +783,15 @@ public sealed unsafe partial class LevelRenderer
         return (new Vector2(position.X, position.Y) + transform.Offset, transform.Scale, transform.Rotation);
     }
 
+    private PlanetTrackFloor PlanetRoles(int floor) => ManualAttemptActive && _imageDecorations?.FreeRoam is { } roam
+        ? roam.Roles(_planetTrack[floor]) : _planetTrack[floor];
+
     internal Vector2 DecorationPlanet(string planet)
     {
         if ((uint)_currentIndex >= (uint)_planetTrack.Length)
             return Vector2.Zero;
         int id = planet == "RedPlanet" ? 1 : planet == "GreenPlanet" ? 2 : 0;
-        var track = _planetTrack[_currentIndex];
+        var track = PlanetRoles(_currentIndex);
         if (id == track.Pivot)
             return _planetCenter;
         if (id == track.Orbit)
@@ -803,24 +822,15 @@ public sealed unsafe partial class LevelRenderer
         return (preview.Transform, preview.Hidden ? 0f : preview.Opacity);
     }
 
-    /// <summary>
-    /// Draw both planets and their particle trails. The planets use an 11-frame sprite
-    /// animation; the trail reproduces the <c>PlanetRed/Pivot/Tail</c> particle system, where
-    /// particles stay at their spawn point, shrink from full size to zero, and fade from red to a
-    /// dark transparent red.
-    /// </summary>
-    private static Vector4 PlanetTint(int id) => id switch
-    {
-        1 => new Vector4(1f, 0f, 0f, 1f),
-        2 => new Vector4(.92f, .94f, 1f, 1f),
-        _ => new Vector4(0f, 0f, 1f, 1f),
-    };
+    private static Vector4 PlanetTint(int id) => PlanetTint(id, new(1f, 0f, 0f, 1f), new(0f, 0f, 1f, 1f));
 
-    private Vector4 PlanetBodyTint(int id) => id switch
+    private Vector4 PlanetBodyTint(int id) => PlanetTint(id, _firePlanetTint, _icePlanetTint);
+
+    private static Vector4 PlanetTint(int id, Vector4 fire, Vector4 ice) => id switch
     {
-        1 => _firePlanetTint,
-        0 => _icePlanetTint,
-        _ => PlanetTint(id),
+        1 => fire,
+        2 => (fire + ice) * .5f,
+        _ => ice,
     };
 
     // The quad matches the game's planet scale; the shader maps the sphere's rect inside the
@@ -829,7 +839,7 @@ public sealed unsafe partial class LevelRenderer
 
     private void DrawPlanets(in Matrix4 viewProjection, bool showTrail = true)
     {
-        PlanetTrackFloor track = _planetTrack[_currentIndex];
+        PlanetTrackFloor track = PlanetRoles(_currentIndex);
         Vector4 primary = PlanetBodyTint(track.Pivot);
         Vector4 onOrbit = PlanetBodyTint(track.Orbit);
         float pivotScale = _sceneEffects?.PlanetScale(track.Pivot, _playTime) ?? 1f;

@@ -8,8 +8,8 @@ public sealed unsafe partial class LevelRenderer
 {
     private ApplicationSettings _visualSettings = ApplicationSettings.PlayerDefaults;
     private (int Percent, int MaxSize) _loadedDecorationTextureSizing = (100, ApplicationSettings.DefaultDecorationTextureMaxSize);
-    private Vector4 _firePlanetTint = new(1f, 0f, 0f, 1f);
-    private Vector4 _icePlanetTint = new(0f, 0f, 1f, 1f);
+    private Vector4 _firePlanetTint = PlanetTint(1);
+    private Vector4 _icePlanetTint = PlanetTint(0);
 
     internal void ApplyVisualSettings(ApplicationSettings settings)
     {
@@ -19,6 +19,8 @@ public sealed unsafe partial class LevelRenderer
         _icePlanetTint = FloorTrackStateResolver.ParseColor(settings.IcePlanetColor) ?? PlanetTint(0);
         _trail.FireColorOverride = _firePlanetTint == PlanetTint(1) ? null : _firePlanetTint.Xyz;
         _trail.IceColorOverride = _icePlanetTint == PlanetTint(0) ? null : _icePlanetTint.Xyz;
+        _trail.ThirdColorOverride = _trail.FireColorOverride.HasValue || _trail.IceColorOverride.HasValue
+            ? PlanetBodyTint(2).Xyz : null;
 
         bool trailChanged = settings.PlanetTrailPercent != previous.PlanetTrailPercent ||
             settings.UseOriginalPlanetTrail != previous.UseOriginalPlanetTrail;

@@ -159,7 +159,13 @@ public sealed unsafe partial class Timeline
         HoveringPlaybackRange = false;
         PickedEventGroup = null;
         PickedTimeSignatureBeat = null;
-        float height = RulerHeight + TrackHeight * TrackCount;
+        ResetCameraCurveInput();
+        int cameraRow = -1;
+        for (int row = 0; row < eventTracks.Length; row++)
+            if (eventTracks[row].Label == "TimelineCameraEvents")
+                cameraRow = row + 1;
+        float curveHeight = cameraRow >= 0 ? CameraCurveHeight : 0;
+        float height = RulerHeight + TrackHeight * TrackCount + curveHeight;
         ImVec2 avail = ImGui.GetContentRegionAvail();
         ImVec2 size = WidgetDraw.V2(Math.Max(1, avail.x), height);
         ImVec2 origin = ImGui.GetCursorScreenPos();
@@ -179,7 +185,7 @@ public sealed unsafe partial class Timeline
         float gutter = clock is null ? 0 : LaneLabelWidth(eventTracks, size.x);
         if (gutter > 0)
         {
-            DrawLaneLabels(draw, origin, gutter, eventTracks);
+            DrawLaneLabels(draw, origin, gutter, eventTracks, cameraRow, curveHeight);
             origin.x += gutter;
             size.x -= gutter;
         }
@@ -211,8 +217,8 @@ public sealed unsafe partial class Timeline
         if (!canSeek) _chartGestureStartedInPlot = false;
         else if (clicked && active) _chartGestureStartedInPlot = hovered;
         UpdateFloorPress(floorDragContext, clicked && active && hovered && onFloors && io->KeyCtrl == 0 &&
-            io->KeyShift == 0 && io->KeyAlt == 0 && io->KeySuper == 0, active, released, mouse.x, origin, size.x, selectedFloor);
-        dragging &= _chartGestureStartedInPlot;
+            io->KeyShift == 0 && io->KeySuper == 0, active, released, mouse.x, origin, size.x, selectedFloor);
+        dragging &= _chartGestureStartedInPlot && !CameraCurveGesture;
         bool playheadMoved = false;
         bool wheel = hovered && AllowZoom && MathF.Abs(io->MouseWheel) > 0.001f;
 
@@ -248,9 +254,9 @@ public sealed unsafe partial class Timeline
         }
 
         bool floorPressOwned = _floorPress is not null;
-        (int clickedFloor, bool clearRange) = ResolveFloorPress(released, mouse.x, origin, size.x);
+        (int clickedFloor, bool clearRange) = ResolveFloorPress(released, mouse.x, origin, size.x, io->KeyAlt != 0);
         ImDrawList.PushClipRect(draw, origin, max, 1);
-        DrawTracks(draw, in origin, in size, hovered ? mouse.y : float.NegativeInfinity);
+        DrawTracks(draw, in origin, in size, hovered ? mouse.y : float.NegativeInfinity, cameraRow, curveHeight);
         DrawWaveform(draw, origin, size.x);
         DrawRuler(draw, in origin, in size, clock is null ? RulerHeight : TimeRulerHeight);
         if (clock is not null && signatures is not null)
@@ -261,7 +267,15 @@ public sealed unsafe partial class Timeline
             DrawBeatGrid(draw, origin, size, clock, signatures);
             DrawFloorMarkers(draw, origin, size, floorTimes, selectedFloor, rangeAnchor);
             DrawEventTracks(draw, origin, size, eventTracks, hovered, canSeek && active && clicked && io->KeyShift == 0 &&
-                !SelectingPlaybackRange, !SelectingPlaybackRange && !dragging);
+                !SelectingPlaybackRange, !SelectingPlaybackRange && !dragging, cameraRow, curveHeight);
+            if (curveHeight > 0 && DrawCameraCurves(draw, origin, size.x,
+                    RowTop(origin.y, cameraRow, cameraRow, curveHeight) + TrackHeight, curveHeight,
+                    hovered, active && clicked && canSeek))
+            {
+                clicked = dragging = false;
+                _rangeDragStart = null;
+                _chartGestureStartedInPlot = false;
+            }
         }
         if (_rangeDragStart is double start && duration is double chartLength && (dragging || finishRange))
         {
@@ -373,13 +387,16 @@ public sealed unsafe partial class Timeline
         }
     }
 
-    private void DrawTracks(ImDrawList* draw, in ImVec2 origin, in ImVec2 size, float hoveredY)
+    private float RowTop(float origin, int row, int cameraRow, float curveHeight) =>
+        origin + RulerHeight + row * TrackHeight + (row > cameraRow ? curveHeight : 0);
+
+    private void DrawTracks(ImDrawList* draw, in ImVec2 origin, in ImVec2 size, float hoveredY, int cameraRow, float curveHeight)
     {
         uint separator = WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_Separator);
         float right = origin.x + size.x;
         for (int i = 0; i < TrackCount; i++)
         {
-            float y = origin.y + RulerHeight + i * TrackHeight;
+            float y = RowTop(origin.y, i, cameraRow, curveHeight);
             bool hovered = hoveredY >= y && hoveredY < y + TrackHeight;
             if (hovered || i % 2 == 0)
                 ImDrawList.AddRectFilled(draw, WidgetDraw.V2(origin.x, y), WidgetDraw.V2(right, y + TrackHeight),

@@ -35,6 +35,7 @@ internal sealed class AssetCompiler(string output, CachedTool hlslcc)
         string textures = Path.Combine(exported, "Texture2D");
         CopyTextures(textures, connectorTexture, cancellation);
         CopyEventIcons(textures, cancellation);
+        CopyEventAudio(exported, cancellation);
         var sourceFiles = ReadShaderLabExports(exported, cancellation);
         var sourceNames = shaders.Select(shader => shader.Name).ToHashSet(StringComparer.Ordinal);
         using var compile = new ConsoleProgressBar($"Translating shaders to GLSL with HLSLcc {hlslcc.Tag}");
@@ -137,6 +138,41 @@ internal sealed class AssetCompiler(string output, CachedTool hlslcc)
                 AddAsset(key + ".meta", $"Metadata/Textures/{name}.meta", path => File.Copy(texture + ".meta", path));
         }
         progress.Complete($"{count} textures");
+    }
+
+    // A strict AssetRipper export flattens Resources/audio, menu cues and level music into AudioClip.
+    // Copy only the original event bank, never whole songs or unrelated UI sounds.
+    private static readonly string[] EventSoundNames = """
+        Hat Kick Shaker Sizzle Chuck ShakerLoud Hammer KickChroma SnareAcoustic2 Sidestick Stick
+        ReverbClack Squareshot PowerDown PowerUp KickHouse KickRupture HatHouse SnareHouse SnareVapor
+        ClapHit ClapHitEcho ReverbClap FireTile IceTile VehiclePositive VehicleNegative HeldbeatStartFuse
+        HeldbeatLoopFuse HeldbeatMidFuse HeldbeatMidSingSing HeldbeatEndFuse BeepLow CymbalCrash
+        DangerTilePrespin DangerTileSpin DangerTileWarning MinesweepCount PurePerfect
+        """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+    private void CopyEventAudio(string exported, CancellationToken cancellation)
+    {
+        using var progress = new ConsoleProgressBar("Copying original event sounds");
+        var clips = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string folder in new[] { Path.Combine(exported, "Resources", "audio"), Path.Combine(exported, "AudioClip") })
+        {
+            if (!Directory.Exists(folder)) continue;
+            foreach (string file in Directory.EnumerateFiles(folder, "snd*").Order(StringComparer.Ordinal))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                string name = Path.GetFileName(file);
+                if (PreparedAssetArchive.IsEventAudioPath("Audio/" + name))
+                    clips.TryAdd(Path.GetFileNameWithoutExtension(name), file);
+            }
+        }
+        foreach (string sound in EventSoundNames)
+        {
+            if (!clips.TryGetValue("snd" + sound, out string? file))
+                throw new InvalidDataException($"Missing original event sound: snd{sound}.");
+            string name = Path.GetFileName(file);
+            AddAsset("Resources.Audio." + name, "Audio/" + name, path => File.Copy(file, path));
+        }
+        progress.Complete($"{EventSoundNames.Length} sounds");
     }
 
     private static byte[] TextureHash(string path)

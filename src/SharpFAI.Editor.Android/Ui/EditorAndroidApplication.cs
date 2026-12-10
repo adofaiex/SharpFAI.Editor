@@ -90,10 +90,15 @@ internal sealed class EditorAndroidApplication(AndroidStorage storage, float den
         return ImGui.GetDrawData();
     }
 
-    public void KeyDown(ImGuiKey key) => _editor.AndroidKeyDown(key);
+    public bool KeyDown(ImGuiKey key) => !_fileDialog.IsOpen && _editor.AndroidKeyDown(key);
     public void KeyUp(ImGuiKey key) => _editor.AndroidKeyUp(key);
-    public void TextInput(uint codepoint) => _editor.AndroidTextInput(codepoint);
-    public bool TryManualTouchDown(int pointerId, float x, float y) => _editor.TryAndroidManualTouchDown(pointerId, x, y);
+    internal void CancelGameplayInput() => _editor.CancelAndroidGameplayInput();
+    public void TextInput(uint codepoint)
+    {
+        if (!_fileDialog.IsOpen) _editor.AndroidTextInput(codepoint);
+    }
+    public bool TryManualTouchDown(int pointerId, float x, float y) =>
+        !_fileDialog.IsOpen && _editor.TryAndroidManualTouchDown(pointerId, x, y);
     public void ManualTouchUp(int pointerId) => _editor.AndroidManualTouchUp(pointerId);
     public void CancelManualTouches() => _editor.CancelAndroidManualTouches();
     public void Scroll(float x, float y) { }

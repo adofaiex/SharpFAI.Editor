@@ -224,20 +224,25 @@ public sealed unsafe partial class LevelRenderer
             timeline.FloorBpms, directory, warnings, token, legacyMasks, Floor.length * 2f * settings.TileLength,
             editable: editorSnapshot, texturePercent: decorationTextureSizing.Percent, textureMaxSize: decorationTextureSizing.MaxSize,
             prepareImage: prepareAssets
-                ? file => PrepareModAsset(file, SharpFAI.ModApi.AssetKind.Image, token) : null), token);
+                ? file => PrepareModAsset(file, SharpFAI.ModApi.AssetKind.Image, token) : null,
+            settings: rawSettings as JObject, playback: timeline, language: _visualSettings.Language), token);
+        Audio.TriggeredChartAudio? audioTriggers = null;
+        List<string> soundWarnings = [];
         (string? musicPath, DecodedAudio? music, DecodedAudio? hitsound) = BuildAudio(level, path, floors, timeline,
             settings, (phase, milliseconds) => timings.Add((phase, milliseconds)), prepareMusic: prepareAssets
                 ? file => PrepareModAsset(file, SharpFAI.ModApi.AssetKind.Music, token) : null, cancellation: token,
-            skipHitsoundPostProcessing: skipHitsoundPostProcessing, includeFirstFloorHit: IncludeFirstFloorHit);
+            skipHitsoundPostProcessing: skipHitsoundPostProcessing, includeFirstFloorHit: IncludeFirstFloorHit,
+            events: events, warn: soundWarnings.Add, bind: audio => audioTriggers = audio);
         music = ProcessModAudio(music, SharpFAI.ModApi.AudioBus.Music, token);
         hitsound = ProcessModAudio(hitsound, SharpFAI.ModApi.AudioBus.Hitsounds, token);
         MarkPhase("构建装饰与背景");
         var decorations = decorationsTask.GetAwaiter().GetResult();
+        warnings.AddRange(soundWarnings);
         var backdrop = BackdropTimeline.Build(settings, events, floors, timeline.EntryTimes, timeline.FloorBpms,
             directory, warnings, token: token, prepareImage: prepareAssets
                 ? file => PrepareModAsset(file, SharpFAI.ModApi.AssetKind.Image, token) : null);
         decorations?.BindTimedEffects(floors, timeline.FloorBpms, filters, backgroundFilters,
-            cameraTimeline, backdrop, sceneEffects, trackRuntime);
+            cameraTimeline, backdrop, sceneEffects, trackRuntime, audioTriggers);
         token.ThrowIfCancellationRequested();
         MarkPhase(floors.Count >= VisibleFloorIndex.MinimumResidentFloorCount ? "构建可见砖块索引" : "烘焙网格");
         var (materialOptions, visibility, geometry, guides) = BuildTrackGeometry(floors, trackStates, trackRuntime,
@@ -289,6 +294,7 @@ public sealed unsafe partial class LevelRenderer
             MusicPath = musicPath,
             Music = music,
             Hitsound = hitsound,
+            AudioTriggers = audioTriggers,
             Timings = timings,
         };
     }
@@ -440,6 +446,7 @@ public sealed unsafe partial class LevelRenderer
         result.Timings.Add(("上传 GPU", uploadClock.Elapsed.TotalMilliseconds));
 
         ApplyTimelineData(result.Timeline);
+        _triggeredAudio = result.AudioTriggers;
         ApplyAudio(result);
         if (_visibleFloorIndex is null)
         {
@@ -937,6 +944,7 @@ public sealed unsafe partial class LevelRenderer
         _trackAudioFailed = false;
         _audioMusic = null;
         _audioHitsound = null;
+        _triggeredAudio = null;
         _audioMusicPath = null;
         _audioAvailable = false;
     }

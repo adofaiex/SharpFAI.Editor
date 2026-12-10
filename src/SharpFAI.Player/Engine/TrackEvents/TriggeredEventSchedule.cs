@@ -53,3 +53,37 @@ internal sealed class TriggeredEventSchedule<T>(ScheduledEvent<T>[] authored) wh
         Changed?.Invoke(firstChanged, time);
     }
 }
+
+// Each state includes the changes from the preceding events. A triggered insertion only
+// invalidates the suffix, and seeking backwards can reuse the already folded prefix.
+internal sealed class EventStateHistory<TEvent, TState> where TEvent : TimedEvent
+{
+    private readonly TriggeredEventSchedule<TEvent> _schedule;
+    private readonly TState _initial;
+    private readonly Func<TState, ScheduledEvent<TEvent>, TState> _apply;
+    private readonly List<TState> _states = [];
+
+    internal EventStateHistory(TriggeredEventSchedule<TEvent> schedule, TState initial,
+        Func<TState, ScheduledEvent<TEvent>, TState> apply)
+    {
+        (_schedule, _initial, _apply) = (schedule, initial, apply);
+        schedule.Changed += (first, _) =>
+        {
+            if (first < _states.Count) _states.RemoveRange(first, _states.Count - first);
+        };
+    }
+
+    internal TState At(double time)
+    {
+        var active = _schedule.Active;
+        int lo = 0, hi = active.Count;
+        while (lo < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (active[mid].Timing.Start <= time) lo = mid + 1; else hi = mid;
+        }
+        for (int i = _states.Count; i < lo; i++)
+            _states.Add(_apply(i == 0 ? _initial : _states[i - 1], active[i]));
+        return lo == 0 ? _initial : _states[lo - 1];
+    }
+}

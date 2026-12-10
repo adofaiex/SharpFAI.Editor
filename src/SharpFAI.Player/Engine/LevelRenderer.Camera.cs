@@ -6,6 +6,15 @@ namespace SharpFAI.Player.Engine;
 
 public sealed unsafe partial class LevelRenderer
 {
+    internal CameraTimeline.CurveSnapshot CaptureEditorCameraCurves() =>
+        _cameraTimeline?.CaptureCurves() ?? CameraTimeline.EmptyCurves(_floors, _settings, TileSpacing);
+
+    internal Vector2 EditorCameraTileAnchor(int floor)
+    {
+        var position = _floors[floor].position;
+        return new Vector2(position.X, position.Y);
+    }
+
     internal static CameraTimeline? BuildCameraTimeline(IReadOnlyList<PlaybackEvent> events,
         IReadOnlyList<Floor> floors, PlaybackTimeline timeline, LevelPlaybackSettings settings, float spacing,
         IReadOnlyList<FloorTrackState>? runtimeStates = null)

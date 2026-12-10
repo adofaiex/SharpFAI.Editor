@@ -34,6 +34,7 @@ public sealed class PlaySession
     public bool Failed { get; private set; }
     public bool Completed => _track is not null && CurrentFloor >= _track.LastFloor;
     public bool Holding => _holdKey.HasValue;
+    internal int? HoldKey => _holdKey;
     public bool ReleasedHoldEarly { get; private set; }
     internal bool FailedByHitbox { get; private set; }
     internal bool IsTracking => _track is not null;
@@ -83,13 +84,20 @@ public sealed class PlaySession
         CurrentFloor = track.PlayableFloor(floor);
         CheckpointFloor = floor;
         Time = seekTime ?? Math.Min(0.0, track.Entry(CurrentFloor));
-        if (CurrentFloor == 0 && track.LastFloor > 0)
+        if (track.IsFreeRoam(CurrentFloor))
+            _lockedUntil = track.Entry(CurrentFloor);
+        else if (CurrentFloor == 0 && track.LastFloor > 0)
             _lockedUntil = track.Entry(1) - 60.0 / track.Bpm(0);
         else
             _lockedUntil = track.Entry(CurrentFloor) + track.PauseLock(CurrentFloor);
 
         if (seekTime.HasValue || Completed)
             return;
+        if (CurrentFloor > 0 && track.IsFreeRoam(CurrentFloor))
+        {
+            Time = track.Entry(CurrentFloor);
+            return;
+        }
 
         if (CurrentFloor == 0)
         {
@@ -123,12 +131,13 @@ public sealed class PlaySession
             : HitJudge.GetBoundaries(120.0, multiplier);
 
     internal void Advance(double until, double frameStart, double frameEnd,
-        ReadOnlySpan<PlayInput.KeyEvent> events, double multiplier, Action<HitRecord>? onHit = null)
+        ReadOnlySpan<PlayInput.KeyEvent> events, double multiplier, Action<HitRecord>? onHit = null,
+        FreeRoamTimeline? freeRoam = null)
     {
         _onHit = onHit;
         try
         {
-            AdvanceCore(until, frameStart, frameEnd, events, multiplier);
+            AdvanceCore(until, frameStart, frameEnd, events, multiplier, freeRoam);
         }
         finally
         {
@@ -137,7 +146,7 @@ public sealed class PlaySession
     }
 
     private void AdvanceCore(double until, double frameStart, double frameEnd,
-        ReadOnlySpan<PlayInput.KeyEvent> events, double multiplier)
+        ReadOnlySpan<PlayInput.KeyEvent> events, double multiplier, FreeRoamTimeline? freeRoam)
     {
         if (_track is not { } track)
             return;
@@ -160,7 +169,7 @@ public sealed class PlaySession
             if (Failed || Completed)
                 return;
             int floor = CurrentFloor;
-            HandleInput(track, input, multiplier, landedFromPress, frameSeconds, inputTime);
+            HandleInput(track, input, multiplier, landedFromPress, frameSeconds, inputTime, freeRoam);
             landedFromPress |= input.Pressed && CurrentFloor != floor;
         }
 
@@ -174,6 +183,14 @@ public sealed class PlaySession
         {
             int target = TargetFloor;
             double entry = track.Entry(target);
+            // The grid starts on the chart clock. Its entry is not a note, even on an auto tile.
+            if (track.IsFreeRoam(target))
+            {
+                if (until < entry) break;
+                SetTime(track, Math.Max(Time, entry));
+                EnterNextFloor(track, null);
+                continue;
+            }
             double rate = track.AngleRate(CurrentFloor);
             ManualTrack.Rules targetRules = track.RulesAt(target);
             ManualTrack.Rules currentRules = track.RulesAt(CurrentFloor);
@@ -210,16 +227,39 @@ public sealed class PlaySession
     }
 
     private void HandleInput(ManualTrack track, PlayInput.KeyEvent input, double multiplier,
-        bool landedFromPress, double frameSeconds, double inputTime)
+        bool landedFromPress, double frameSeconds, double inputTime, FreeRoamTimeline? freeRoam)
     {
         int target = TargetFloor;
-        if ((input.Pressed && Time < _lockedUntil) || track.RulesAt(target).Auto)
+        if (input.Pressed && Time < _lockedUntil)
             return;
 
+        bool enteringGrid = track.IsFreeRoam(target);
+        bool auto = track.RulesAt(target).Auto;
         double rate = track.AngleRate(CurrentFloor);
         double offset = (Time - track.Entry(target)) * rate;
         HitBoundaries bounds = GetBoundaries(multiplier);
         HitMargin margin = HitJudge.JudgeOffset(offset, bounds);
+        if (freeRoam?.At(CurrentFloor, Time) is { } region)
+        {
+            double lead = .8 * region.Beat;
+            // With no exit animation the grid stays interactive until the end. Only a
+            // valid hit on a manual exit takes priority over movement on the final approach.
+            bool exitOpen = region.ExitStart == region.End ? Time >= region.End - lead :
+                Time >= region.ExitStart && (lead < .05 || Time >= region.End - lead);
+            if (!exitOpen || enteringGrid || auto || !HitJudge.IsValidHit(margin))
+            {
+                if (input.Pressed && Time < region.ExitStart && region.TryLand(Time))
+                    freeRoam.SwapPlanets(track.Planets(CurrentFloor));
+                return;
+            }
+        }
+
+        // An ordinary hold before the grid still requires a timely release; the grid itself needs no tap.
+        if (enteringGrid ? input.Pressed || _holdKey != input.Code : auto) return;
+
+        // The countdown may overlap the next real note's early window. Ignore stray grid taps
+        // outside that window rather than feeding them into the meter or overload accumulator.
+        if (input.Pressed && !HitJudge.IsValidHit(margin) && track.InFreeRoam(CurrentFloor, Time)) return;
         bool onHold = track.IsHold(CurrentFloor);
         bool nextHold = track.IsHold(track.PlayableFloor(target));
 
@@ -234,15 +274,17 @@ public sealed class PlaySession
                 * track.RulesAt(target).Margin;
             if (offset < -releaseMargin && !track.RulesAt(CurrentFloor).Safe)
             {
-                if (NoFail)
-                    Land(track, HitMargin.Miss, offset, null);
-                else
+                if (!NoFail)
                 {
                     ReleasedHoldEarly = true;
-                    Fail(HitMargin.Miss, offset);
+                    Fail(HitMargin.Miss, offset, enteringGrid ? CurrentFloor : target);
                 }
+                else if (enteringGrid)
+                    Record(new HitRecord(CurrentFloor, HitMargin.Miss, offset, Time));
+                else
+                    Land(track, HitMargin.Miss, offset, null);
             }
-            else if (!nextHold)
+            else if (!enteringGrid && !nextHold)
             {
                 ErrorMeter.Add(offset, bounds, inputTime);
                 TryHit(track, margin, offset, null);
@@ -328,25 +370,30 @@ public sealed class PlaySession
 
     private void Land(ManualTrack track, HitMargin margin, double offset, int? key)
     {
-        CurrentFloor++;
+        EnterNextFloor(track, key);
         Record(new HitRecord(CurrentFloor, margin, offset, Time, Accepted: true));
-        while (!Completed && track.IsMidspin(CurrentFloor))
+        while (!Completed && track.SkipsOnLanding(CurrentFloor) && !track.IsFreeRoam(TargetFloor))
         {
-            CurrentFloor++;
+            EnterNextFloor(track, key);
             Record(new HitRecord(CurrentFloor, track.RulesAt(CurrentFloor).Auto ? HitMargin.Auto : HitMargin.Perfect,
                 0.0, Time, Accepted: true));
         }
+    }
 
+    private void EnterNextFloor(ManualTrack track, int? key)
+    {
+        CurrentFloor++;
+        CheckpointFloor = Math.Max(CheckpointFloor, track.CheckpointAt(CurrentFloor));
         _taps = 0;
         _holdKey = track.IsHold(CurrentFloor) ? key : null;
         double pause = track.PauseLock(CurrentFloor);
         _lockedUntil = pause > 0.0 ? track.Entry(CurrentFloor) + pause : double.NegativeInfinity;
     }
 
-    private void Fail(HitMargin margin, double offset)
+    private void Fail(HitMargin margin, double offset, int? floor = null)
     {
         Failed = true;
-        Record(new HitRecord(TargetFloor, margin, offset, Time, Failed: true));
+        Record(new HitRecord(floor ?? TargetFloor, margin, offset, Time, Failed: true));
     }
 
     internal bool FailByHitbox()
@@ -354,15 +401,15 @@ public sealed class PlaySession
         if (!IsTracking || Failed || Completed || NoFail || _track!.RulesAt(CurrentFloor).Safe)
             return false;
         FailedByHitbox = true;
-        Fail(HitMargin.Miss, 0);
+        if (_track.InFreeRoam(CurrentFloor, Time))
+            Failed = true; // An authored hazard can end the attempt without inventing a missed note.
+        else
+            Fail(HitMargin.Miss, 0);
         return true;
     }
 
     private void Record(HitRecord record)
     {
-        if (record.Accepted && _track is { } track)
-            CheckpointFloor = Math.Max(CheckpointFloor, track.CheckpointAt(record.Floor));
-
         if (record.Accepted || record.Failed)
             _results[record.Floor] = record.Margin;
 

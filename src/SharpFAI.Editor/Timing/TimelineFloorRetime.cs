@@ -25,6 +25,26 @@ internal readonly record struct TimelineFloorRetime(EditorDocument Document, int
         return TryTempoAt(target, out _) ? target : null;
     }
 
+    /// <summary>
+    /// Returns the pointer position without beat-grid snapping while keeping the floor
+    /// strictly between its neighbours.  Alt-drag uses this path; clamping at the
+    /// two open boundaries prevents a retime from crossing an adjacent floor.
+    /// </summary>
+    internal double? Free(double pointerTime)
+    {
+        if (!double.IsFinite(pointerTime))
+            return null;
+
+        const double margin = TimeTolerance * 2;
+        double minimum = PreviousTime + margin;
+        double maximum = (NextTime ?? Duration) - margin;
+        if (!(maximum > minimum))
+            return null;
+
+        double target = Math.Clamp(pointerTime, minimum, maximum);
+        return TryTempoAt(target, out _) ? target : null;
+    }
+
     internal bool TryTempoAt(double target, out double bpm)
     {
         bpm = 0;

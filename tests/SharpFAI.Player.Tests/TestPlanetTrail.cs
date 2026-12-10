@@ -118,19 +118,24 @@ public sealed class TestPlanetTrail
         }
     }
 
-    [Test]
-    public void PaletteChangesRecolorExistingTrailsWithoutChangingTheirShape()
+    [TestCase(false), TestCase(true)]
+    public void PaletteChangesRecolorExistingTrailsWithoutChangingTheirShape(bool timed)
     {
         using var renderer = new LevelRenderer();
+        var defaults = ApplicationSettings.PlayerDefaults with { UseOriginalPlanetTrail = timed };
+        renderer.ApplyVisualSettings(defaults);
         var trail = (PlanetTrail)typeof(LevelRenderer).GetField("_trail", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(renderer)!;
         trail.RecordPlanet(1, new Vector2(0, 0), PlanetTrail.RedTint, .1);
         trail.RecordPlanet(1, new Vector2(10, 0), PlanetTrail.RedTint, .2);
         trail.RecordPlanet(0, new Vector2(0, 20), PlanetTrail.BlueTint, .1);
         trail.RecordPlanet(0, new Vector2(10, 20), PlanetTrail.BlueTint, .2);
+        var thirdTint = new Vector4(.5f, 0, .5f, 1f);
+        trail.RecordPlanet(2, new Vector2(0, 40), thirdTint, .1);
+        trail.RecordPlanet(2, new Vector2(10, 40), thirdTint, .2);
         var original = trail.Build(.25).ToArray();
 
-        renderer.ApplyVisualSettings(ApplicationSettings.PlayerDefaults with
+        renderer.ApplyVisualSettings(defaults with
         {
             FirePlanetColor = "#00FF00",
             IcePlanetColor = "#FF00FF",
@@ -139,12 +144,22 @@ public sealed class TestPlanetTrail
 
         Assert.That(recolored.Select(sample => (sample.Center, sample.Size, sample.Tint.W)),
             Is.EqualTo(original.Select(sample => (sample.Center, sample.Size, sample.Tint.W))));
-        Assert.That(recolored.Where(sample => sample.Center.Y == 0)
-            .All(sample => sample.Tint.X == 0f && sample.Tint.Y > 0f && sample.Tint.Z == 0f), Is.True);
-        Assert.That(recolored.Where(sample => sample.Center.Y == 20)
-            .All(sample => sample.Tint.X > 0f && sample.Tint.Y == 0f && sample.Tint.X == sample.Tint.Z), Is.True);
+        // Original particles spawn within ten pixels of the recorded path; compare matching emissions.
+        var fire = recolored.Where(sample => sample.Center.Y < 10).ToArray();
+        var ice = recolored.Where(sample => sample.Center.Y is >= 10 and < 30).ToArray();
+        var third = recolored.Where(sample => sample.Center.Y >= 30).ToArray();
+        Assert.That(fire, Is.Not.Empty);
+        Assert.That(ice, Has.Length.EqualTo(fire.Length));
+        Assert.That(third, Has.Length.EqualTo(fire.Length));
+        for (int i = 0; i < fire.Length; i++)
+        {
+            Assert.That(fire[i].Tint.Xyz, Is.EqualTo(Vector3.UnitY * fire[i].Tint.Y));
+            Assert.That(ice[i].Tint.Xyz, Is.EqualTo(new Vector3(ice[i].Tint.X, 0, ice[i].Tint.X)));
+            // The original particle shader multiplies its start and lifetime colours.
+            Assert.That(third[i].Tint.Xyz, Is.EqualTo(new Vector3(fire[i].Tint.Y * (timed ? .25f : .5f))));
+        }
 
-        renderer.ApplyVisualSettings(ApplicationSettings.PlayerDefaults);
+        renderer.ApplyVisualSettings(defaults);
         Assert.That(trail.Build(.25).ToArray(), Is.EqualTo(original));
     }
 

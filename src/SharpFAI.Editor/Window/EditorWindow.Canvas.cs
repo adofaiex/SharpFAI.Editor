@@ -604,10 +604,7 @@ internal sealed unsafe partial class EditorWindow
                             SelectDecoration(spriteHit);
                         else
                         {
-                            _hasFloorSelection = _inspectDecoration = false;
-                            _rangeAnchor = null;
-                            _decoration = null;
-                            _selectedDecorations.Clear();
+                            CancelFloorSelection();
                         }
                     }
                     break;

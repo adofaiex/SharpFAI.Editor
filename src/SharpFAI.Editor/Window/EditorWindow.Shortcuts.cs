@@ -29,7 +29,7 @@ internal sealed unsafe partial class EditorWindow
 
     private bool ShortcutContextBlocked => _playbackView == PlaybackView.Manual || ShortcutOverlayOpen;
 
-    private bool ShortcutOverlayOpen => _settingsWindow.IsOpen || _audioCalibration.IsOpen ||
+    private bool ShortcutOverlayOpen => _settingsWindow.IsOpen || _audioCalibration?.IsOpen == true ||
         _pending is not null || _error is not null || _openFindFloor || _openFindComment ||
         ImGui.IsPopupOpen((string?)null, (int)ImGuiPopupFlags.ImGuiPopupFlags_AnyPopupId |
             (int)ImGuiPopupFlags.ImGuiPopupFlags_AnyPopupLevel) != 0;
@@ -70,13 +70,14 @@ internal sealed unsafe partial class EditorWindow
             if (_multiTrackWindowFocused)
             {
                 if ((chord & (KeyModifiers.Shift | KeyModifiers.Alt)) == 0 &&
-                    _multiTrackCanToggle && _multiTrackPreview is { } preview)
+                    _multiTrackCanToggle && _multiTrackPreview is { } preview &&
+                    (_applicationSettings.AllowSpacePause || !preview.IsPlaying))
                     ToggleMultiTrackPlayback(preview);
                 return;
             }
             if (_playbackView == PlaybackView.Manual)
             {
-                if (HasCurrentPlayback)
+                if (_applicationSettings.AllowSpacePause && HasCurrentPlayback)
                     _playback!.TogglePlay();
                 return;
             }
@@ -99,6 +100,8 @@ internal sealed unsafe partial class EditorWindow
             }
             else if ((chord & KeyModifiers.Alt) == 0 && ImGui.IsAnyItemActive() == 0)
                 rate = PlaybackRate.Normal;
+            if (!_applicationSettings.AllowSpacePause && PlaybackCanPause)
+                return;
         }
         if (!_multiTrackWindowFocused && rate is { } playbackRate)
             StartFromShortcut(playbackRate, _branchCanvasFocused);
@@ -116,6 +119,8 @@ internal sealed unsafe partial class EditorWindow
     {
         ImGuiIO* io = ImGui.GetIO();
         if (ShortcutContextBlocked || _freeAngle)
+            return;
+        if (_showTimeline && _chartTimeline.HandleCameraCurveKeys(HasTimelineSnapshot))
             return;
         if (io->WantTextInput != 0 || ImGui.IsAnyItemActive() != 0)
             return;
@@ -176,10 +181,7 @@ internal sealed unsafe partial class EditorWindow
         {
             if (_playbackView == PlaybackView.Edit)
             {
-                _hasFloorSelection = _inspectDecoration = false;
-                _rangeAnchor = null;
-                _decoration = null;
-                _selectedDecorations.Clear();
+                CancelFloorSelection();
             }
             return;
         }

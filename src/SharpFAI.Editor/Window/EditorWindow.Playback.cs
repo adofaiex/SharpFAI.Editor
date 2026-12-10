@@ -914,11 +914,13 @@ internal sealed unsafe partial class EditorWindow
 
     private void FeedEditorKey(KeyboardKeyEventArgs args, bool pressed)
     {
+        // ImGui handles repeats itself. Replaying a consumed down here would activate its shortcut.
+        if (pressed && args.IsRepeat) return;
         if (_audioCalibration.IsOpen)
         {
             if (pressed && args.Key == Keys.Space && _audioCalibration.IsMeasuring)
             {
-                if (!args.IsRepeat && _playback is { } renderer)
+                if (_playback is { } renderer)
                     _audioCalibration.Tap(renderer);
             }
             else
@@ -927,24 +929,18 @@ internal sealed unsafe partial class EditorWindow
         }
         if (pressed && !_settingsWindow.IsOpen && ApplicationWindowModeController.IsToggleShortcut(args))
         {
-            if (!args.IsRepeat)
-                _windowMode.RequestToggle();
+            _windowMode.RequestToggle();
             return;
         }
         if (pressed && args.Key == Keys.H &&
             (args.Modifiers & (KeyModifiers.Alt | KeyModifiers.Control | KeyModifiers.Super)) == KeyModifiers.Alt)
         {
-            if (!args.IsRepeat)
-            {
-                if (args.Shift) _shortcutsToggleRequested = true;
-                else _canvasOnlyToggleRequested = true;
-            }
+            if (args.Shift) _shortcutsToggleRequested = true;
+            else _canvasOnlyToggleRequested = true;
             return;
         }
         if (pressed && args.Key == Keys.Escape)
         {
-            if (args.IsRepeat)
-                return;
             if (_playbackView != PlaybackView.Edit && !_settingsWindow.IsOpen)
             {
                 ReturnToEdit(selectPlaybackFloor: args.Shift);
@@ -954,9 +950,10 @@ internal sealed unsafe partial class EditorWindow
         }
         // Manual-play chords are handled by the gameplay input path. Submitting the same
         // key to ImGui would toggle it again after switching back to auto playback.
-        if (_playbackView != PlaybackView.Manual || !args.Alt || args.Key is not (Keys.A or Keys.N))
+        bool manualChord = _playbackView == PlaybackView.Manual && args.Alt && args.Key is Keys.A or Keys.N;
+        bool inputConsumed = FeedPlaybackKey(args, pressed);
+        if (!inputConsumed && !manualChord)
             FeedKey(args, pressed);
-        FeedPlaybackKey(args, pressed);
     }
 
     private void OpenAudioCalibration()
@@ -987,14 +984,23 @@ internal sealed unsafe partial class EditorWindow
         }
     }
 
-    private void FeedPlaybackKey(KeyboardKeyEventArgs args, bool pressed)
+    private bool FeedPlaybackKey(KeyboardKeyEventArgs args, bool pressed)
     {
-        if (pressed && _settingsWindow.IsOpen)
-            return;
-        if (_playbackView != PlaybackView.Manual || !HasCurrentPlayback || _playback is not { } renderer ||
-            args.IsRepeat || args.Key is Keys.Space or Keys.Unknown ||
+        if (pressed && ShortcutOverlayOpen)
+            return false;
+        if (!HasCurrentPlayback || _playback is not { } renderer ||
+            args.IsRepeat || args.Key == Keys.Unknown ||
             pressed && ImGui.GetIO()->WantTextInput != 0)
-            return;
+            return false;
+        if (pressed && _multiTrackWindowFocused && _multiTrackPreview is { } preview)
+            return preview.HandleInputEvent(args.Key, true);
+        // On release the focus may have moved. Each renderer only releases inputs it actually received.
+        if (!pressed) _multiTrackPreview?.HandleInputEvent(args.Key, false);
+        bool consumed = renderer.HandleInputEvent(args.Key, pressed);
+        consumed |= _branchPlayback?.HandleInputEvent(args.Key, pressed) == true;
+        if (consumed || _playbackView != PlaybackView.Manual ||
+            args.Key == Keys.Space && _applicationSettings.AllowSpacePause)
+            return consumed;
         if (args.Alt && args.Key is Keys.A or Keys.N)
         {
             if (pressed)
@@ -1002,15 +1008,16 @@ internal sealed unsafe partial class EditorWindow
                 if (args.Key == Keys.A) SetManualPlayMode(!_manualPlay);
                 else SetNoFail(!_noFail);
             }
-            return;
+            return false;
         }
         if (pressed && (renderer.PlaySession.Failed ||
                        !renderer.IsPlaying && args.Key is Keys.Enter or Keys.KeyPadEnter))
         {
             renderer.Play();
-            return;
+            return false;
         }
         renderer.PlayInput.Push(args.Key, pressed, _playbackClock.Elapsed.TotalSeconds);
+        return false;
     }
 
     private bool PlaybackCanvasReceivesPoint(float x, float y)
@@ -1037,9 +1044,13 @@ internal sealed unsafe partial class EditorWindow
 #else
         ImVec2 point = WidgetDraw.V2(MouseState.X, MouseState.Y);
 #endif
-        if (_playbackView != PlaybackView.Manual || !HasCurrentPlayback || _playback is not { } renderer ||
+        if (!HasCurrentPlayback || _playback is not { } renderer ||
             pressed && (!_playbackHovered || !PlaybackCanvasReceivesPoint(point.x, point.y) || _settingsWindow.IsOpen ||
                         _showSceneView && button is MouseButton.Left or MouseButton.Middle))
+            return;
+        bool consumed = renderer.HandleInputEvent(button, pressed);
+        consumed |= _branchPlayback?.HandleInputEvent(button, pressed) == true;
+        if (consumed || _playbackView != PlaybackView.Manual)
             return;
         if (pressed && renderer.PlaySession.Failed)
             renderer.Play();
@@ -1047,7 +1058,13 @@ internal sealed unsafe partial class EditorWindow
             renderer.PlayInput.Push(button, pressed, _playbackClock.Elapsed.TotalSeconds);
     }
 
-    private void ReleasePlaybackInput() => _playback?.PlayInput.ReleaseAll(_playbackClock.Elapsed.TotalSeconds);
+    private void ReleasePlaybackInput()
+    {
+        _playback?.PlayInput.ReleaseAll(_playbackClock.Elapsed.TotalSeconds);
+        _playback?.ReleaseInputEvents();
+        _branchPlayback?.ReleaseInputEvents();
+        _multiTrackPreview?.ReleaseInputEvents();
+    }
 
     private void DisposePlayback()
     {

@@ -53,6 +53,8 @@ public sealed unsafe partial class LevelRenderer
                 _cameraSnap = true;
                 _playbackZoomNeedsReset = true;
             }
+            else if (!_isPlaying)
+                DiscardFrozenPlayInput();
         }
         else if (selectedPause)
         {
@@ -94,6 +96,7 @@ public sealed unsafe partial class LevelRenderer
     /// <summary>Pause playback.</summary>
     public void Pause()
     {
+        ReleaseInputEvents();
         _isPlaying = false;
         _filterClockPaused = true;
         PlayInput.Clear();
@@ -125,10 +128,11 @@ public sealed unsafe partial class LevelRenderer
         {
             if (!ManualAttemptActive)
                 return null;
+            if (PlaySession.FailedByHitbox)
+                return $"手打失败于砖块 #{PlaySession.CurrentFloor} · 碰到装饰碰撞箱";
             if (PlaySession.Failed && PlaySession.LastHit is { } hit)
             {
-                string reason = PlaySession.FailedByHitbox ? "碰到装饰碰撞箱" :
-                    PlaySession.ReleasedHoldEarly ? "长按提前松开" : HitJudge.Label(hit.Margin);
+                string reason = PlaySession.ReleasedHoldEarly ? "长按提前松开" : HitJudge.Label(hit.Margin);
                 return $"手打失败于砖块 #{hit.Floor} · {reason}";
             }
             if (PlaySession.Completed)
@@ -148,7 +152,7 @@ public sealed unsafe partial class LevelRenderer
         PlayInput.Enabled = enabled;
         if (enabled)
             Play();
-        else if (_imageDecorations?.HasConditions == true)
+        else if (_imageDecorations is { HasConditions: true } or { HasInputEvents: true } or { FreeRoam: not null })
         {
             ResetDecorationTriggers();
             ApplyTimeline(automaticConditions: true);
@@ -169,6 +173,9 @@ public sealed unsafe partial class LevelRenderer
         PlaySession.Clear();
         ResetCameraHit();
     }
+
+    private void DiscardFrozenPlayInput() =>
+        PlayInput.DiscardFrozenEvents(PlaySession.HoldKey, _lastFrameTime);
 
     /// <summary>Rewind to the beginning.</summary>
     public void Restart()
@@ -244,8 +251,11 @@ public sealed unsafe partial class LevelRenderer
         }
 
         PlaybackSeekRevision++;
+        ReleaseInputEvents();
+        _imageDecorations?.FreeRoam?.Reset();
         bool rewindsJudgments = target < _playTime && _lastDecorationConditionFloor > FloorAtTime(_entryTimes, target);
-        if (rewindsJudgments || PlayInput.Enabled || _imageDecorations?.HasTriggeredCollision == true)
+        if (rewindsJudgments || PlayInput.Enabled ||
+            _imageDecorations is { HasTriggeredCollision: true } or { HasTriggeredInput: true })
             ResetDecorationTriggers();
         else
             ResetDecorationContacts();
@@ -330,8 +340,8 @@ public sealed unsafe partial class LevelRenderer
     {
         if (_floors.Count == 0 || _progressScrubbing || WaitingForSeekFrame)
         {
-            if (WaitingForSeekFrame)
-                PlayInput.Clear();
+            if (WaitingForSeekFrame || _progressScrubbing)
+                DiscardFrozenPlayInput();
             return;
         }
 
@@ -340,7 +350,8 @@ public sealed unsafe partial class LevelRenderer
         if (playing && manual)
         {
             PlaySession.Advance(AdvancePlaybackClock(delta), _lastFrameTime - delta, _lastFrameTime,
-                PlayInput.Pending, PlayInput.MarginMultiplier, _cameraHitCallback ??= OnPlaybackCameraHit);
+                PlayInput.Pending, PlayInput.MarginMultiplier, _cameraHitCallback ??= OnPlaybackCameraHit,
+                _imageDecorations?.FreeRoam);
             PlayInput.Clear();
             _playTime = PlaySession.Time;
             if (PlaySession.Failed || PlaySession.Completed)
@@ -481,6 +492,7 @@ public sealed unsafe partial class LevelRenderer
         _rotationAngleContinuous = (float)pose.ContinuousAngle;
         _rotationAngle = _floors.Count == 1 ? (float)pose.Angle : WrapAngle(pose.Angle);
         UpdatePlaybackCamera(index, pose.Pivot, cameraEvents);
+        _imageDecorations?.SetGridPlayback(_runtimeTrackActive);
     }
 
     private readonly record struct PlanetPose(Vector2 Pivot, Vector2 Orbit, Vector2 Third,
@@ -494,6 +506,30 @@ public sealed unsafe partial class LevelRenderer
         (Vector2 here, float floorRotation) = PlanetAnchor(index, time);
         float trackRotation = MathHelper.RadiansToDegrees(floorRotation);
         PlanetTrackFloor track = _planetTrack[index];
+        if (_runtimeTrackActive && _imageDecorations?.FreeRoam?.AtFloor(index) is { } region &&
+            time >= region.Start && (manual || time < region.End))
+        {
+            Vector2 pivot = here + region.LocalPosition * TileSpacing;
+            double angle = region.AngleAt(time);
+            float orbitRadius = track.Radius * TileSpacing;
+            bool cw = region.Clockwise;
+            if (time >= region.ExitStart)
+            {
+                cw = _floors[index + 1].isCW;
+                double rate = (cw ? -180 : 180) / region.Beat;
+                double bearing = _floors[index].angle;
+                double approach = bearing + (region.ExitStart - region.End) * rate;
+                double exitCorrection = Math.IEEERemainder(region.AngleAt(region.ExitStart) - approach, 360);
+                float exit = region.ExitProgress(time);
+                angle = bearing + (time - region.End) * rate + (1 - exit) * exitCorrection;
+                float nextRadius = _planetTrack[index + 1].Radius * TileSpacing;
+                Vector2 landing = PlanetAnchor(index + 1, time).Center - PlanetTrackFloor.Direction(bearing) * nextRadius;
+                pivot = Vector2.Lerp(pivot, landing, exit);
+                orbitRadius += (nextRadius - orbitRadius) * exit;
+            }
+            return new(pivot, pivot + PlanetTrackFloor.Direction(angle) * orbitRadius,
+                pivot + PlanetTrackFloor.Direction(angle + PlanetTrackFloor.ThirdAngle(cw)) * orbitRadius, angle, angle);
+        }
         float radius = track.Radius * TileSpacing;
         bool clockwise = _floors[index].isCW;
         int last = _floors.Count - 1;
@@ -599,6 +635,13 @@ public sealed unsafe partial class LevelRenderer
 
         Vector2 anchor = PlanetAnchor(index).Center;
         Vector2 target = useEvents ? anchor : LevelCameraTarget(anchor);
+        var roam = _runtimeTrackActive ? _imageDecorations?.FreeRoam?.At(index, _playTime) : null;
+        if (roam is not null && _playTime >= roam.ExitStart)
+        {
+            here = anchor + roam.LocalPosition * TileSpacing;
+            if (roam.ExitCamera)
+                here = Vector2.Lerp(here, PlanetAnchor(index + 1).Center, roam.ExitProgress(_playTime));
+        }
         Vector2 holdOffset = here - anchor;
         if (!useEvents && _settings.CameraRelativeTo != SharpFAI.Serialization.EventEnums.CamMovementType.Player)
             holdOffset = Vector2.Zero;
@@ -648,7 +691,7 @@ public sealed unsafe partial class LevelRenderer
                 _cameraIndex = index;
                 _cameraFrom = useEvents ? _cameraFollowCenter : _camera.Position;
                 _cameraTo = target;
-                double landedAt = ManualAttemptActive ? _cameraPulseTime : _entryTimes[index];
+                double landedAt = ManualAttemptActive && _cameraPulseFloor == index ? _cameraPulseTime : _entryTimes[index];
                 _cameraElapsed = double.IsFinite(landedAt) ? Math.Max(0, _playTime - landedAt) : 0;
             }
             else
@@ -663,13 +706,15 @@ public sealed unsafe partial class LevelRenderer
         if (!_cameraFree)
         {
             Vector2 center = CameraMotion.Follow(_cameraFrom, _cameraTo, holdOffset, _cameraElapsed, _floors[index].bpm);
+            if (roam is not null && _playTime >= roam.ExitStart)
+                center = target + holdOffset;
             _camera.Position = center;
             if (cameraEvents is not null)
             {
                 _cameraFollowCenter = center;
                 float baseZoom = _offlineSubSample ? GetExportZoom() : PlaybackBaseZoom;
                 float basePercent = _camera.ViewportHeight / (MathF.Max(baseZoom, 1e-4f) * 10f);
-                CameraTimeline.Sample sample = ManualAttemptActive
+                CameraTimeline.Sample sample = ManualAttemptActive || roam is not null
                     ? cameraEvents.Evaluate(_playTime, center, basePercent)
                     : cameraEvents.Evaluate(_playTime, basePercent);
                 _camera.Position = sample.Position;

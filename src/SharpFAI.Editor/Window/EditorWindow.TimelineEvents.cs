@@ -35,7 +35,7 @@ internal sealed unsafe partial class EditorWindow
         if (renderer is not null && _chartTimeline.PickedEventGroup is { } picked)
         {
             if (picked.Count == 1)
-                NavigateToTimelineEvent(renderer, editing, picked.Track.Events[picked.First]);
+                NavigateToTimelineEvent(renderer, editing, picked.Track.Events[picked.At(0)]);
             else
             {
                 _timelineEventPicker = picked;
@@ -57,7 +57,7 @@ internal sealed unsafe partial class EditorWindow
                     {
                         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; row++)
                         {
-                            var marker = group.Track.Events[group.First + row];
+                            var marker = group.Track.Events[group.At(row)];
                             ImGui.PushID(row);
                             if (ImGui.Selectable(Timeline.EventLabel(marker), 0, 0, default) != 0)
                             {
@@ -82,22 +82,27 @@ internal sealed unsafe partial class EditorWindow
         _chartTimeline.Playhead = marker.Time;
         if (!editing) return;
 
-        SelectFloor(marker.Floor, false);
+        SelectTimelineEvent(marker.Floor, marker.Type, marker.Source);
+    }
+
+    private void SelectTimelineEvent(int floor, string type, JToken source)
+    {
+        SelectFloor(floor, false);
         _playbackFloor = null;
         _showInspector = true;
-        if (marker.Source is JObject decoration && ReferenceEquals(decoration.Parent, _document.Decorations))
+        if (source is JObject decoration && ReferenceEquals(decoration.Parent, _document.Decorations))
         {
             SelectDecoration(decoration);
             return;
         }
-        var items = _document.Events(marker.Floor);
-        var selected = marker.Source as JObject ?? marker.Source.Annotation<JObject>();
-        _eventType = marker.Type;
+        var items = _document.Events(floor);
+        var selected = source as JObject ?? source.Annotation<JObject>();
+        _eventType = type;
         _eventPage = 0;
         foreach (var item in items)
         {
             if (ReferenceEquals(item, selected)) break;
-            if (EditorDocument.Type(item) == marker.Type) _eventPage++;
+            if (EditorDocument.Type(item) == type) _eventPage++;
         }
     }
 }

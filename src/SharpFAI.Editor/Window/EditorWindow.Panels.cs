@@ -264,6 +264,10 @@ internal sealed unsafe partial class EditorWindow
 
     private void SelectDecoration(JObject item, bool toggle = false)
     {
+        // Decoration inspection cancels a tile selection. Its yellow timeline
+        // range is derived from the tile selection and must disappear with it.
+        if (_hasFloorSelection || _rangeAnchor is not null)
+            CancelFloorSelection();
         if (!toggle)
             _selectedDecorations.Clear();
         ToggleSet(_selectedDecorations, item);
@@ -531,6 +535,8 @@ internal sealed unsafe partial class EditorWindow
     private void DrawPalette()
     {
         UpdateTimelineWaveform();
+        if (!_showTimeline && _chartTimeline.CameraCurvesExpanded)
+            _chartTimeline.CloseCameraCurves();
         if (!_showPalette && !_showTimeline)
             return;
         bool open = true;
@@ -923,6 +929,20 @@ internal sealed unsafe partial class EditorWindow
         {
             DrawSetSpeedEffectiveBpm(target);
             DrawSetSpeedTimelineSync(target);
+        }
+        if (type == "SetHoldSound")
+        {
+            ImGui.PushTextWrapPos(0);
+            if (HasCurrentPlayback && _playback is { } renderer)
+            {
+                var state = renderer.CurrentHoldSound;
+                ImGui.TextUnformatted(L.F("HoldSoundAtPlayhead", L.Option(state.Start), L.Option(state.Loop),
+                    L.Option(state.Mid), L.Option(state.End), state.Volume));
+                if (state.Mid != "None")
+                    ImGui.TextUnformatted(L.F("HoldSoundMidAtPlayhead", L.T("Option_HoldMidSoundType_" + state.MidType),
+                        L.T("Option_HoldMidSoundTimingRelativeTo_" + state.MidTiming), state.MidDelayBeats));
+            }
+            ImGui.PopTextWrapPos();
         }
         if (type == "SetFilterAdvanced" && fields.All(field => field.Key != "filterProperties"))
             DrawAdvancedFilter(target);

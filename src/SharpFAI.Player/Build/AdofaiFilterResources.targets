@@ -60,6 +60,11 @@
                     item.SetMetadata("CopyRelativePath", "Resources/Shaders/Filters/" + relative.Substring("Shaders/".Length));
                 else if (relative.StartsWith("Textures/", StringComparison.Ordinal) && key.EndsWith(".png", StringComparison.Ordinal))
                     item.SetMetadata("CopyRelativePath", "Resources/Filters/" + relative.Substring("Textures/".Length));
+                else if (Regex.IsMatch(relative, @"\AAudio/snd[A-Za-z0-9]+\.(?:ogg|wav)\z") &&
+                    key == "Resources.Audio." + relative.Substring("Audio/".Length))
+                {
+                    // The shared Player assembly embeds the clip for desktop, Android and offline export.
+                }
                 else if (relative.StartsWith("EventIcons/", StringComparison.Ordinal) &&
                     Regex.IsMatch(relative, @"\AEventIcons/[a-z0-9]+\.png\z") &&
                     key == "Resources.LevelEditor.LevelEvents." + relative.Substring("EventIcons/".Length))

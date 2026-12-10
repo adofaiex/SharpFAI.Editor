@@ -65,7 +65,7 @@ internal sealed partial class EditorWindow
     internal bool AndroidWantsSoftKeyboard =>
         _playbackView == PlaybackView.Manual && _androidSoftKeyboard;
 
-    internal void AndroidKeyDown(ImGuiKey key) => AndroidGameplayKey(key, pressed: true);
+    internal bool AndroidKeyDown(ImGuiKey key) => AndroidGameplayKey(key, pressed: true);
 
     internal void AndroidKeyUp(ImGuiKey key) => AndroidGameplayKey(key, pressed: false);
 
@@ -75,6 +75,8 @@ internal sealed partial class EditorWindow
             _playback is not { } renderer || ResumeAndroidManualPlay(renderer))
             return;
         double now = _playbackClock.Elapsed.TotalSeconds;
+        if (renderer.HandleTextInputEvent(codepoint))
+            return;
         int key = 0x10000 + (int)codepoint;
         renderer.PlayInput.PushExternalKey(key, true, now);
         renderer.PlayInput.PushExternalKey(key, false, now);
@@ -82,31 +84,51 @@ internal sealed partial class EditorWindow
 
     internal bool TryAndroidManualTouchDown(int pointerId, float x, float y)
     {
-        if (!CanAcceptAndroidManualInput || !AndroidPointOverPlayback(x, y) || !PlaybackCanvasReceivesPoint(x, y) ||
-            _playback is not { } renderer)
+        if (!CanAcceptAndroidChartInput || !AndroidPointOverPlayback(x, y) || !PlaybackCanvasReceivesPoint(x, y) ||
+            _playback is not { } renderer ||
+            _playbackView != PlaybackView.Manual && !(renderer.IsPlaying && renderer.HasInputEvents) &&
+            _branchPlayback is not { IsPlaying: true, HasInputEvents: true })
             return false;
-        if (_androidGameplayTouches.Add(pointerId) && !ResumeAndroidManualPlay(renderer))
-            renderer.PlayInput.PushExternalTouch(pointerId, true, _playbackClock.Elapsed.TotalSeconds);
+        if (_androidGameplayTouches.Add(pointerId) && (_playbackView != PlaybackView.Manual || !ResumeAndroidManualPlay(renderer)))
+        {
+            bool consumed = renderer.HandleTouchInputEvent(pointerId, true);
+            consumed |= _branchPlayback?.HandleTouchInputEvent(pointerId, true) == true;
+            if (!consumed && _playbackView == PlaybackView.Manual)
+                renderer.PlayInput.PushExternalTouch(pointerId, true, _playbackClock.Elapsed.TotalSeconds);
+        }
         return true;
     }
 
     internal void AndroidManualTouchUp(int pointerId)
     {
         if (_androidGameplayTouches.Remove(pointerId))
+        {
+            _playback?.HandleTouchInputEvent(pointerId, false);
+            _branchPlayback?.HandleTouchInputEvent(pointerId, false);
             _playback?.PlayInput.PushExternalTouch(pointerId, false, _playbackClock.Elapsed.TotalSeconds);
+        }
     }
 
     internal void CancelAndroidManualTouches()
     {
         double now = _playbackClock.Elapsed.TotalSeconds;
         foreach (int pointerId in _androidGameplayTouches)
+        {
             _playback?.PlayInput.PushExternalTouch(pointerId, false, now);
+            _playback?.CancelTouchInputEvent(pointerId);
+            _branchPlayback?.CancelTouchInputEvent(pointerId);
+        }
         _androidGameplayTouches.Clear();
     }
 
-    private unsafe bool CanAcceptAndroidManualInput =>
-        _playbackView == PlaybackView.Manual && HasCurrentPlayback && _playback?.PlayInput.Enabled == true &&
+    internal void CancelAndroidGameplayInput() => ReleasePlaybackInput();
+
+    private unsafe bool CanAcceptAndroidChartInput =>
+        HasCurrentPlayback &&
         ImGui.GetCurrentContext() != null && !ShortcutOverlayOpen && ImGui.GetIO()->WantTextInput == 0;
+
+    private bool CanAcceptAndroidManualInput => CanAcceptAndroidChartInput &&
+        _playbackView == PlaybackView.Manual && _playback?.PlayInput.Enabled == true;
 
     private static bool ResumeAndroidManualPlay(SharpFAI.Player.Engine.LevelRenderer renderer)
     {
@@ -116,14 +138,24 @@ internal sealed partial class EditorWindow
         return true;
     }
 
-    private void AndroidGameplayKey(ImGuiKey key, bool pressed)
+    private bool AndroidGameplayKey(ImGuiKey key, bool pressed)
     {
-        if (_playback is not { } renderer ||
-            key is ImGuiKey.ImGuiKey_None or ImGuiKey.ImGuiKey_Escape or ImGuiKey.ImGuiKey_Space)
-            return;
-        if (pressed && (!CanAcceptAndroidManualInput || ResumeAndroidManualPlay(renderer)))
-            return;
+        if (_playback is not { } renderer || key is ImGuiKey.ImGuiKey_None or ImGuiKey.ImGuiKey_Escape)
+            return false;
+        if (pressed && !CanAcceptAndroidChartInput)
+            return false;
+        if (pressed && _multiTrackWindowFocused && _multiTrackPreview is { } preview)
+            return preview.HandleInputEvent(key, true);
+        if (!pressed) _multiTrackPreview?.HandleInputEvent(key, false);
+        bool consumed = renderer.HandleInputEvent(key, pressed);
+        consumed |= _branchPlayback?.HandleInputEvent(key, pressed) == true;
+        if (consumed || _playbackView != PlaybackView.Manual ||
+            key == ImGuiKey.ImGuiKey_Space && _applicationSettings.AllowSpacePause)
+            return consumed;
+        if (pressed && ResumeAndroidManualPlay(renderer))
+            return false;
         renderer.PlayInput.PushExternalKey((int)key, pressed, _playbackClock.Elapsed.TotalSeconds);
+        return false;
     }
 
     private bool AndroidPointOverPlayback(float x, float y) =>

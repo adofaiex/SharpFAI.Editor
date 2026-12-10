@@ -8,6 +8,20 @@ namespace SharpFAI.Player.Tests;
 public sealed class TestPlaybackPerformance
 {
     [Test]
+    public void RendererFpsRecoversWhenASlowFrameLeavesTheWindow()
+    {
+        using var renderer = new LevelRenderer();
+        double now = .5;
+        renderer.Tick(now);
+        for (int i = 0; i < 59; i++)
+            renderer.Tick(now += 1d / 60);
+        Assert.That(renderer.Fps, Is.EqualTo(60 / (.5 + 59d / 60)).Within(1e-8));
+
+        renderer.Tick(now + 1d / 60);
+        Assert.That(renderer.Fps, Is.EqualTo(60).Within(1e-8));
+    }
+
+    [Test]
     public unsafe void GraphZoomKeepsTheHoveredSampleAndSeeksWithinTheVisibleRange()
     {
         ImGuiContext* previous = ImGui.GetCurrentContext();

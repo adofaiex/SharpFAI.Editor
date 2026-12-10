@@ -51,7 +51,7 @@ internal sealed class DecorationFrameState
                 _drawSlots = new int[timeline.Items.Count];
             Array.Fill(_drawSlots, -1, 0, timeline.Items.Count);
             foreach (var item in timeline.Items)
-                if ((item.Kind & visibleKinds) != 0 && Sample(item, timeline, time))
+                if ((item.Grid is not null || (item.Kind & visibleKinds) != 0) && Sample(item, timeline, time))
                     _tweens.Add(new Pending(item, item.TimingVersion));
         }
         else if (time != _time || timeline.ChangedItems.Count != 0)
@@ -72,7 +72,7 @@ internal sealed class DecorationFrameState
                     _tweens.Add(pending);
             }
             foreach (var item in timeline.ChangedItems)
-                if ((item.Kind & visibleKinds) != 0 && Sample(item, timeline, time))
+                if ((item.Grid is not null || (item.Kind & visibleKinds) != 0) && Sample(item, timeline, time))
                     _tweens.Add(new Pending(item, item.TimingVersion));
 
             if (_pending.Count > timeline.Items.Count + 4096)

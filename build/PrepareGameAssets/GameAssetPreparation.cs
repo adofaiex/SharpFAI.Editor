@@ -46,6 +46,10 @@ internal static class GameAssetPreparation
             .Concat(assemblies)
             .Concat(ToolBinaries(ripper))
             .Concat(ToolBinaries(hlslcc));
+        // Unity streams its AudioClip payloads from resources.resource (a sibling of,
+        // not an extension of, resources.assets). An audio-only game update must invalidate the cache.
+        string audioData = Path.Combine(data, "resources.resource");
+        if (File.Exists(audioData)) inputs = inputs.Append(audioData);
         if (connectorAssets is not null)
             inputs = inputs.Append(connectorAssets).Concat(Directory.EnumerateFiles(data, Path.GetFileName(connectorAssets) + ".*"));
         string fingerprint = await FingerprintAsync(inputs, cancellation);
@@ -66,7 +70,7 @@ internal static class GameAssetPreparation
                 string rip = Path.Combine(staging, "Rip");
                 using (var extract = new ConsoleProgressBar($"Extracting game resources with AssetRipperPatcher {ripper.Tag}"))
                 {
-                    await RunToolAsync(ripper.Executable, [assets, rip, "--only", "Texture2D,Shader",
+                    await RunToolAsync(ripper.Executable, [assets, rip, "--only", "Texture2D,Shader,AudioClip",
                         "--only-strict", "--shader-asm"], staging, cancellation, line =>
                     {
                         Match match = ExportProgress.Match(line);

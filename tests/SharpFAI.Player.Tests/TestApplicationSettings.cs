@@ -28,6 +28,7 @@ public sealed class TestApplicationSettings
             ShowSelectionStatistics = false, SelectionStatistics = SelectionStatisticsFields.Beats,
             ExcludeLastSelectedTileFromTiming = true, FineTrackRotation = false, TrackRotationStep = 45f,
             SyncTrackEventPositions = true,
+            AllowSpacePause = false,
         };
 
         Assert.That(store.TrySave(ApplicationSettings.PlayerDefaults), Is.True);
@@ -104,6 +105,7 @@ public sealed class TestApplicationSettings
         var settings = store.Load();
         Assert.That(settings.DecorationTexturePercent, Is.EqualTo(75));
         Assert.That(settings.DecorationTextureMaxSize, Is.EqualTo(700));
+        Assert.That(settings.AllowSpacePause, Is.True, "Older settings must preserve the existing Space shortcut.");
     }
 
     [TestCase(true, 0, 120, 120)]

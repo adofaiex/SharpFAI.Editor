@@ -243,7 +243,7 @@
   <data name="Name_Hold_duration" xml:space="preserve"><value>额外长按循环</value></data>
   <data name="Name_MultiPlanet" xml:space="preserve"><value>多行星</value></data>
   <data name="Name_ScaleRadius" xml:space="preserve"><value>星球半径大小</value></data>
-  <data name="Name_SetHitsound" xml:space="preserve"><value>设置打拍音</value></data>
+  <data name="Name_SetHitsound" xml:space="preserve"><value>设置打击音效</value></data>
   <data name="Name_Bookmark" xml:space="preserve"><value>书签</value></data>
   <data name="Name_PositionTrack" xml:space="preserve"><value>位置轨道</value></data>
   <data name="Name_ColorTrack" xml:space="preserve"><value>设置轨道颜色</value></data>
@@ -524,7 +524,7 @@
   <data name="Name_planets" xml:space="preserve"><value>行星</value></data>
   <data name="Name_planetTailColor" xml:space="preserve"><value>星球轨迹颜色</value></data>
   <data name="Name_playbackControl" xml:space="preserve"><value>粒子发射器</value></data>
-  <data name="Name_PlaySound_hitsound" xml:space="preserve"><value>打拍声：</value></data>
+  <data name="Name_PlaySound_hitsound" xml:space="preserve"><value>音效</value></data>
   <data name="Name_PlaySound_playDuration" xml:space="preserve"><value>时长</value></data>
   <data name="Name_positionRandomMode" xml:space="preserve"><value>位置随机模式</value></data>
   <data name="Name_positionRandomValue" xml:space="preserve"><value>位置随机备选值</value></data>
@@ -1175,4 +1175,24 @@
   <data name="SceneNavigationHelp" xml:space="preserve"><value>左键拖动环绕，单击选中。中键拖动平移，滚轮缩放，F 聚焦选中项。</value></data>
   <data name="ScenePlaybackNavigationHelp" xml:space="preserve"><value>左键拖动环绕，中键拖动平移并停止跟随，滚轮缩放。手打时用键盘或右键击打。</value></data>
   <data name="SceneFollowPlanets" xml:space="preserve"><value>跟随星球</value></data>
+  <data name="HoldSoundAtPlayhead" xml:space="preserve"><value>当前播放头：起始 {0}，循环 {1}，中段 {2}，结束 {3}，音量 {4:P0}</value></data>
+  <data name="HoldSoundMidAtPlayhead" xml:space="preserve"><value>中段设置：{0}，相对于{1}，延迟 {2:0.##} 拍</value></data>
+  <data name="CameraCurveX" xml:space="preserve"><value>位置 X</value></data>
+  <data name="CameraCurveY" xml:space="preserve"><value>位置 Y</value></data>
+  <data name="CameraCurveRotation" xml:space="preserve"><value>旋转</value></data>
+  <data name="CameraCurveZoom" xml:space="preserve"><value>缩放</value></data>
+  <data name="CameraCurveMode" xml:space="preserve"><value>关联方式</value></data>
+  <data name="CameraCurveExpand" xml:space="preserve"><value>展开摄像机曲线</value></data>
+  <data name="CameraCurveCollapse" xml:space="preserve"><value>收起摄像机曲线</value></data>
+  <data name="CameraCurveWaiting" xml:space="preserve"><value>等待时间轴就绪</value></data>
+  <data name="CameraCurveInterrupted" xml:space="preserve"><value>被后续事件打断</value></data>
+  <data name="CameraCurveTiles" xml:space="preserve"><value>{0:0.##} 砖</value></data>
+  <data name="CameraCurveKeyHint" xml:space="preserve"><value>{0} · 第 {1} 砖 · {2}&#10;{3} · {4:0.##} 拍</value></data>
+  <data name="CameraCurveEmpty" xml:space="preserve"><value>双击添加摄像机关键帧</value></data>
+  <data name="CameraCurveRepeats" xml:space="preserve"><value>仅显示原始摄像机事件</value></data>
+  <data name="CameraCurveLocate" xml:space="preserve"><value>定位摄像机事件</value></data>
+  <data name="CameraCurveDelete" xml:space="preserve"><value>删除摄像机事件</value></data>
+  <data name="CameraCurveEase" xml:space="preserve"><value>缓动</value></data>
+  <data name="CameraCurveSegmentHint" xml:space="preserve"><value>移动摄像头 · 第 {0} 砖 · {1}</value></data>
+  <data name="CameraCurveDragHint" xml:space="preserve"><value>上下拖动调整数值，左右拖动调整时长</value></data>
 </root>

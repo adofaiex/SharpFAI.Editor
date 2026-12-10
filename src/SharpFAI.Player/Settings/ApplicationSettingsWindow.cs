@@ -316,6 +316,13 @@ public sealed unsafe partial class ApplicationSettingsWindow
                     Note(Tr("下次加载关卡时生效", "Applies the next time a level loads"));
                     break;
                 case Page.Interface:
+                    Section(Tr("播放控制", "Playback controls"));
+                    if (Toggle("allow-space-pause", Tr("允许空格暂停播放", "Allow Space to pause playback"),
+                            _draft.AllowSpacePause, out bool spacePause))
+                        Change(_draft with { AllowSpacePause = spacePause });
+                    Note(editor
+                        ? Tr("关闭后，空格不会暂停播放，手打时可用作打击键。", "When disabled, Space will not pause playback and can be used as a hit key in manual play.")
+                        : Tr("关闭后，空格仍可启动播放，播放中按空格不会暂停。", "When disabled, Space can still start playback, but will not pause it."));
                     Section(Tr("界面缩放", "Interface scale"));
                     Row(Tr("界面缩放", "UI scale"));
                     float uiScale = _draft.UiScale;

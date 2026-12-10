@@ -335,6 +335,24 @@ internal sealed partial class EditorDocument
     public bool CanInsertTiles(int floor, ReadOnlySpan<double> angles) =>
         floor >= 0 && floor <= LastFloor && !angles.IsEmpty && (floor != 0 || angles[0] != 999);
 
+    internal void SetEnabledEventField(JObject target, string field, JValue value, object? group)
+    {
+        var oldValue = target[field]?.DeepClone();
+        var oldDisabled = (JObject?)((target["disabled"] as JObject)?.DeepClone());
+        var newDisabled = (JObject?)oldDisabled?.DeepClone();
+        if (newDisabled?[field] is JValue { Value: true }) newDisabled.Remove(field);
+        if (JToken.DeepEquals(oldValue, value) && JToken.DeepEquals(oldDisabled, newDisabled)) return;
+
+        Apply(new(() => Write(value, newDisabled), () => Write(oldValue, oldDisabled), false, target, group));
+
+        void Write(JToken? fieldValue, JObject? disabled)
+        {
+            if (fieldValue is null) target.Remove(field);
+            else target[field] = fieldValue.DeepClone();
+            if (disabled is not null) target["disabled"] = disabled.DeepClone();
+        }
+    }
+
     public void InsertTiles(int floor, double[] angles)
     {
         if (CanInsertTiles(floor, angles))
@@ -1027,7 +1045,8 @@ internal sealed partial class EditorDocument
         return values.Values.Any(value => !JToken.DeepEquals(value.Before, value.After));
     }
 
-    public string PlaybackPath => Path ?? System.IO.Path.Combine(Environment.CurrentDirectory, "untitled.adofai");
+    public string PlaybackPath => Path ?? System.IO.Path.Combine(OperatingSystem.IsAndroid()
+        ? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) : Environment.CurrentDirectory, "untitled.adofai");
     private const int CompactPlaybackActionCount = 250_000;
 
     public Level SnapshotForPlayback() => _actions.Count >= CompactPlaybackActionCount

@@ -116,6 +116,8 @@ public static class ApplicationThemeColors
                 "GlassTint" => "#F0F3F8FF", "WorkspaceBackground" => "#DFE5EEFF",
                 "GlassBorder" => "#34445B40", "GlassBorderHovered" => "#1A4D9980",
                 "GlassHighlight" => "#FFFFFFFF", "CanvasBackground" => "#E8ECF2FF",
+                "CameraCurveX" => "#A63831FF", "CameraCurveY" => "#286934FF",
+                "CameraCurveRotation" => "#80550EFF", "CameraCurveZoom" => "#255D91FF",
                 "Warning" => "#9C5700FF", "AccentText" => "#FFFFFFFF", _ => null,
             },
             "HighContrast" => id switch
@@ -190,6 +192,10 @@ public static class ApplicationThemeColors
             new("TimelineRange", "时间轴播放范围", "Timeline playback range", "Editor", Default: "#F4B551FF", EditorOnly: true),
             new("TimelineTimingEvents", "时间事件", "Timing events", "Editor", Default: "#F1BA62FF", EditorOnly: true),
             new("TimelineCameraEvents", "摄像机事件", "Camera events", "Editor", Default: "#70B1F0FF", EditorOnly: true),
+            new("CameraCurveX", "摄像机位置 X", "Camera position X", "Editor", Default: "#E0837AFF", EditorOnly: true),
+            new("CameraCurveY", "摄像机位置 Y", "Camera position Y", "Editor", Default: "#8CCB8AFF", EditorOnly: true),
+            new("CameraCurveRotation", "摄像机旋转曲线", "Camera rotation curve", "Editor", Default: "#E5C07BFF", EditorOnly: true),
+            new("CameraCurveZoom", "摄像机缩放曲线", "Camera zoom curve", "Editor", Default: "#78B7E8FF", EditorOnly: true),
             new("TimelineDecorations", "装饰事件", "Decoration events", "Editor", Default: "#6BCEA1FF", EditorOnly: true),
             new("TimelineEffects", "其他特效事件", "Effect events", "Editor", Default: "#BE9AE4FF", EditorOnly: true),
         ]);

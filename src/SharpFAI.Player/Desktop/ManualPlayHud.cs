@@ -42,11 +42,11 @@ public static unsafe class ManualPlayHud
             string prompt = session.CheckpointFloor > 0
                 ? string.Format(localize?.Invoke("HudRetryCheckpoint") ?? "按任意键从 #{0:N0} 重试", session.CheckpointFloor)
                 : localize?.Invoke("HudRetry") ?? "按任意键重新开始";
-            DrawCentered(draw, center, prompt, ImGui.GetFontSize() * 1.5f);
+            DrawCentered(draw, center, prompt, ImGui.GetFontSize() * 1.5f, renderer.CurrentDefaultText);
         }
         else if (renderer.IsPlaying && session.Countdown is int remaining)
         {
-            DrawCentered(draw, center, remaining == 0 ? "GO!" : remaining.ToString(), ImGui.GetFontSize() * 4f);
+            DrawCentered(draw, center, remaining == 0 ? "GO!" : remaining.ToString(), ImGui.GetFontSize() * 4f, renderer.CurrentDefaultText);
         }
     }
 
@@ -141,14 +141,20 @@ public static unsafe class ManualPlayHud
         _ => 0xFF5656F3,
     };
 
-    private static void DrawCentered(ImDrawList* draw, ImVec2 center, string text, float fontSize)
+    private static void DrawCentered(ImDrawList* draw, ImVec2 center, string text, float fontSize,
+        DefaultTextTimeline.State? style = null)
     {
         ImFont* font = ImGui.GetFont();
         ImVec2 size = ImGui.CalcTextSize(text, null, 0, -1f);
         float scale = fontSize / ImGui.GetFontSize();
         ImVec2 position = new() { x = center.x - size.x * scale * .5f, y = center.y - size.y * scale * .5f };
         ImVec2 shadow = new() { x = position.x + 2f, y = position.y + 2f };
-        ImDrawList.AddText(draw, font, fontSize, in shadow, 0xE0000000, text, null, 0f);
-        ImDrawList.AddText(draw, font, fontSize, in position, 0xFFFFFFFF, text, null, 0f);
+        uint shadowColor = style is { } s ? Color(s.Shadow) : 0xE0000000;
+        uint textColor = style is { } t ? Color(t.Color) : 0xFFFFFFFF;
+        ImDrawList.AddText(draw, font, fontSize, in shadow, shadowColor, text, null, 0f);
+        ImDrawList.AddText(draw, font, fontSize, in position, textColor, text, null, 0f);
+
+        static uint Color(OpenTK.Mathematics.Vector4 color) => ImGui.GetColorU32(new ImVec4
+        { x = color.X, y = color.Y, z = color.Z, w = color.W });
     }
 }

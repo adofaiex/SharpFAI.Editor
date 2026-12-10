@@ -31,6 +31,7 @@ public sealed class PlanetTrail
     internal bool UseTimedEmission { get; set; }
     internal Vector3? FireColorOverride { get; set; }
     internal Vector3? IceColorOverride { get; set; }
+    internal Vector3? ThirdColorOverride { get; set; }
 
     /// <summary>Initial particle size.</summary>
     public const float StartSize = 0.8f;
@@ -147,7 +148,7 @@ public sealed class PlanetTrail
 
         int written = _red.Resample(now, ActiveLifetime, _samples, 0, view, FireColorOverride, UseTimedEmission);
         written += _blue.Resample(now, ActiveLifetime, _samples, written, view, IceColorOverride, UseTimedEmission);
-        written += _third.Resample(now, ActiveLifetime, _samples, written, view, null, UseTimedEmission);
+        written += _third.Resample(now, ActiveLifetime, _samples, written, view, ThirdColorOverride, UseTimedEmission);
         SampleCount = written;
         return _samples.AsSpan(0, written);
     }

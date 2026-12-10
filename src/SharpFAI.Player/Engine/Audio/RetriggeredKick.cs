@@ -7,6 +7,7 @@ internal sealed class RetriggeredKick
     private readonly float[] _kick;
     private readonly int _channels;
     private readonly int _sampleRate;
+    private readonly int _attackFrame;
     private readonly Hit[] _hits;
 
     private RetriggeredKick(float[] kick, int channels, int sampleRate, Hit[] hits)
@@ -14,6 +15,13 @@ internal sealed class RetriggeredKick
         _kick = kick;
         _channels = channels;
         _sampleRate = sampleRate;
+        // A fixed 4.5 ms skip can land on a zero crossing in a different kick recording.
+        // For very short voices use the first strong part of this instrument's attack.
+        int limit = Math.Min(kick.Length / channels, sampleRate * 12 / 1000);
+        float peak = 0;
+        for (int i = 0; i < limit * channels; i++) peak = Math.Max(peak, Math.Abs(kick[i]));
+        for (int i = 0; i < limit * channels; i++)
+            if (Math.Abs(kick[i]) >= peak * .65f) { _attackFrame = i / channels; break; }
         _hits = hits;
     }
 
@@ -80,7 +88,7 @@ internal sealed class RetriggeredKick
             // Skip the quiet lead-in of the kick when a full attack will not fit. Keep the
             // source stride at one: shortening a voice must not transpose the sample.
             int sourceFrames = _kick.Length / _channels;
-            int attackOffset = Math.Min(_sampleRate * 45 / 10000, Math.Max(0, sourceFrames - hit.Length));
+            int attackOffset = Math.Min(_attackFrame, Math.Max(0, sourceFrames - hit.Length));
             float gapMs = 1000f * hit.Length / _sampleRate;
             int sourceStart = (int)MathF.Round(attackOffset * SmoothStep((12f - gapMs) / 10f));
             int from = Math.Max(start - hit.Start, 0);

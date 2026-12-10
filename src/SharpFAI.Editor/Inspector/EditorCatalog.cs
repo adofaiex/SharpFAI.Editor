@@ -28,11 +28,10 @@ internal sealed class EditorCatalog
 
     public static readonly string[] DecorationTypes = ["AddDecoration", "AddText", "AddObject", "AddParticle"];
 
-    private static readonly string[] ExistingAudioEvents = ["SetHitsound", "PlaySound"];
-
     public (string Key, string[] Events)[] Categories { get; private set; } =
     [
-        ("Gameplay", ["SetSpeed", "Twirl", "Checkpoint", "SetPlanetRotation", "AutoPlayTiles", "Pause", "ScalePlanets"]),
+        ("Gameplay", ["SetSpeed", "Twirl", "Checkpoint", "SetHitsound", "SetPlanetRotation", "AutoPlayTiles", "Pause",
+            "PlaySound", "ScalePlanets"]),
         ("TrackFx", ["ColorTrack", "AnimateTrack", "RecolorTrack", "MoveTrack", "PositionTrack"]),
         ("DecorationFx", ["AddDecoration", "AddText", "MoveDecorations", "SetText", "AddObject", "SetObject",
             "SetDefaultText", "SetParticle", "EmitParticle"]),
@@ -52,8 +51,6 @@ internal sealed class EditorCatalog
         foreach (var category in Categories)
             foreach (string name in category.Events)
                 _events.TryAdd(name, new(name, false, name != "SetSpeed", []));
-        foreach (string name in ExistingAudioEvents)
-            _events.Add(name, new(name, false, true, []));
         foreach (string name in DecorationTypes)
             _events[name] = new(name, true, true, []);
 
@@ -62,8 +59,6 @@ internal sealed class EditorCatalog
         AddDefaults("Hold", """{"duration":0,"distanceMultiplier":100,"landingAnimation":false}""");
         AddDefaults("MultiPlanet", """{"planets":"TwoPlanets"}""");
         AddDefaults("ScaleRadius", """{"scale":100.0}""");
-        AddDefaults("SetHitsound", """{"gameSound":"Hitsound","hitsound":"Kick","hitsoundVolume":100}""");
-        AddDefaults("PlaySound", """{"hitsound":"Kick","offset":0,"playDuration":0,"pitch":100,"hitsoundVolume":100,"angleOffset":0.0,"eventTag":""}""");
         AddDefaults("EditorComment", """{"comment":""}""");
         AddDefaults("PositionTrack", """{"positionOffset":[0,0],"relativeTo":[0,"ThisTile"],"rotation":0.0,"scale":100.0,"opacity":100.0,"editorOnly":false,"stickToFloors":true,"justThisTile":false}""");
         AddDefaults("ColorTrack", """{"trackColorType":"Single","trackColor":"debb7b","secondaryTrackColor":"ffffff","trackStyle":"Standard"}""");
@@ -210,15 +205,6 @@ internal sealed class EditorCatalog
                         ShowIf = ["objectType", "Planet"],
                         EnableIf = field.Name == "planetColorType" ? null : ["planetColorType", "Custom"],
                     };
-                if (type == "PlaySound")
-                    metadata = field.Name switch
-                    {
-                        "offset" or "playDuration" => metadata with { Unit = "ms", Minimum = field.Name == "playDuration" ? 0 : null },
-                        "pitch" => metadata with { Unit = "%", Minimum = 1, Maximum = 1000 },
-                        "hitsoundVolume" => metadata with { Unit = "%", Minimum = 1, Maximum = 100 },
-                        "angleOffset" => metadata with { Unit = "\u00b0" },
-                        _ => metadata
-                    };
                 metadata = (type, field.Name) switch
                 {
                     ("Hold", "duration") => metadata with { Unit = "loops", Minimum = 0 },
@@ -259,24 +245,24 @@ internal sealed class EditorCatalog
         foreach (var definition in builtInEvents)
             _events.TryAdd(definition.Type, definition);
 
+        var canonicalEvents = builtInCategories.SelectMany(category => category.Events)
+            .ToHashSet(StringComparer.Ordinal);
         var loadedCategories = categories.OfType<JObject>().Select(category =>
         {
             string key = category.Value<string>("name")!;
             var names = category["events"]!.Values<string>().OfType<string>()
-                .Where(name => Find(name) is not null && !ExistingAudioEvents.Contains(name));
+                .Where(name => Find(name) is not null && !canonicalEvents.Contains(name));
             return (Key: key, Events: names.ToArray());
         }).ToList();
         if (loadedCategories.Count == 0)
             throw new InvalidDataException(L.T("EmptySchema"));
         if (!loadedCategories.Any(category => category.Key == "Gameplay"))
             loadedCategories.Insert(0, ("Gameplay", []));
-        var canonicalEvents = builtInCategories.SelectMany(category => category.Events)
-            .ToHashSet(StringComparer.Ordinal);
         var orderedCategories = new List<(string Key, string[] Events)>(builtInCategories.Length + loadedCategories.Count);
         foreach (var category in builtInCategories)
         {
             string[] extraEvents = loadedCategories.Where(item => item.Key == category.Key)
-                .SelectMany(item => item.Events).Where(name => !canonicalEvents.Contains(name))
+                .SelectMany(item => item.Events)
                 .Distinct(StringComparer.Ordinal).ToArray();
             orderedCategories.Add((category.Key, [.. category.Events, .. extraEvents]));
         }
@@ -400,13 +386,20 @@ internal sealed class EditorCatalog
     public static string? EnumName(string type) => type.StartsWith("Enum:", StringComparison.Ordinal)
         ? type[(type.LastIndexOfAny([':', '.', '+']) + 1)..] : null;
 
-    public static string[]? Options(EditorField field) => field.Options ?? (field.Type == "AdvancedFilter"
-        ? EditorFilterCatalog.Names : EnumName(field.Type) switch
+    private static readonly string[] PlaySoundChoices = [.. EditorControlMetadata.EnumOptions("HitSound") ?? [],
+        .. SharpFAI.Player.Engine.Audio.EventSoundBank.AdditionalChoices];
+
+    public static string[]? Options(EditorField field) => field.Options ?? (field switch
         {
-            "Ease" => EaseOptions,
-            "TileRelativeTo" => TileReferenceOptions,
-            { } name => EditorControlMetadata.EnumOptions(name),
-            _ => null
+            { Type: "AdvancedFilter" } => EditorFilterCatalog.Names,
+            { Key: "hitsound", Type: "String", StringDropdown: true } => PlaySoundChoices,
+            _ => EnumName(field.Type) switch
+            {
+                "Ease" => EaseOptions,
+                "TileRelativeTo" => TileReferenceOptions,
+                { } name => EditorControlMetadata.EnumOptions(name),
+                _ => null,
+            },
         });
 
     public static EditorField Infer(string key, JToken value, string? owner = null)

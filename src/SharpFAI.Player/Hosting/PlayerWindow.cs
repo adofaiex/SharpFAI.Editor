@@ -88,7 +88,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
         // event: KeyUp must reach PlayInput or the auto-repeat filter stops working.
         KeyDown += e =>
         {
-            if (_context == null)
+            if (_context == null || e.IsRepeat)
                 return;
 
             if (_settingsWindow.IsOpen)
@@ -99,25 +99,23 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
 
             if (ApplicationWindowModeController.IsToggleShortcut(e))
             {
-                if (!e.IsRepeat)
-                    _windowMode.RequestToggle();
+                _windowMode.RequestToggle();
                 return;
             }
 
             if (_audioCalibration.IsMeasuring && e.Key == Keys.Space)
             {
-                if (!e.IsRepeat)
-                    _audioCalibration.Tap(_renderer);
+                _audioCalibration.Tap(_renderer);
                 return;
             }
 
             FeedKey(e.Key, true);
-            if (ExportRequest is not null || _audioCalibration.IsOpen || e.Key is Keys.LeftAlt or Keys.RightAlt)
+            if (ExportRequest is not null || _audioCalibration.IsOpen)
                 return;
 
             if (_renderer.ManualPlayEnabled && _renderer.PlaySession.Failed)
             {
-                if (!e.IsRepeat && e.Key != Keys.Unknown)
+                if (e.Key != Keys.Unknown)
                     _renderer.Play();
                 return;
             }
@@ -127,11 +125,11 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
                 return;
             }
 
+            if (_renderer.HandleInputEvent(e.Key, pressed: true))
+                return;
+
             if (_renderer.ManualPlayEnabled)
             {
-                if (e.IsRepeat)
-                    return;
-
                 // 进行中的手打可按 Esc 退出。
                 if (e.Key == Keys.Escape)
                 {
@@ -139,7 +137,9 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
                     return;
                 }
 
-                if (!_renderer.IsPlaying && e.Key == Keys.Enter)
+                if (e.Key == Keys.Space && _applicationSettings.AllowSpacePause)
+                    _renderer.TogglePlay();
+                else if (!_renderer.IsPlaying && e.Key == Keys.Enter)
                     _renderer.Play();
                 else
                     _renderer.PlayInput.Push(e.Key, pressed: true, _clock.Elapsed.TotalSeconds);
@@ -148,7 +148,8 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
 
             if (e.Key == Keys.Space)
             {
-                _renderer.TogglePlay();
+                if (_applicationSettings.AllowSpacePause || !_renderer.IsPlaying)
+                    _renderer.TogglePlay();
             }
             else if (e.Key == Keys.R)
             {
@@ -170,6 +171,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
                 return;
 
             FeedKey(e.Key, false);
+            _renderer.HandleInputEvent(e.Key, pressed: false);
             if (!_renderer.ManualPlayEnabled)
             {
                 return;
@@ -188,6 +190,9 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
     private void BeginPan(MouseButton button)
     {
         if (_context == null || ExportRequest is not null || _settingsWindow.IsOpen)
+            return;
+
+        if (ImGui.GetIO()->WantCaptureMouse == 0 && _renderer.HandleInputEvent(button, pressed: true))
             return;
 
         if (_renderer.ManualPlayEnabled && _renderer.PlaySession.Failed &&
@@ -227,6 +232,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
     /// </summary>
     private void EndPan(MouseButton button)
     {
+        _renderer.HandleInputEvent(button, pressed: false);
         if (_renderer.ManualPlayEnabled)
             _renderer.PlayInput.Push(button, pressed: false, _clock.Elapsed.TotalSeconds);
 
@@ -407,6 +413,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
         {
             _inputMethod?.Restore();
             _renderer.PlayInput.ReleaseAll(_clock.Elapsed.TotalSeconds);
+            _renderer.ReleaseInputEvents();
         }
     }
 

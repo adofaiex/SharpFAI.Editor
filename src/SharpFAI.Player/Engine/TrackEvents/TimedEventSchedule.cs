@@ -4,7 +4,7 @@ using SharpFAI.Serialization;
 
 namespace SharpFAI.Player.Engine;
 
-internal readonly record struct ScheduledEvent<T>(T Event, int Anchor, TrackTiming Timing, double AngleOffset = 0)
+internal readonly record struct ScheduledEvent<T>(T Event, int Anchor, TrackTiming Timing, double AngleOffset = 0, bool IsRepeat = false)
     where T : TimedEvent;
 
 internal static class TimedEventSchedule
@@ -38,6 +38,9 @@ internal static class TimedEventSchedule
         }
 
         var conditions = repetitions.Count == 0 ? null : ImageDecorationTimeline.ReadConditions(events);
+        var inputTags = repetitions.Count == 0 ? null : events.OfType<InputEvent>()
+            .Where(item => item.IsActive && InputEventTimeline.Tag(item) is not null)
+            .Select(item => (item.Floor, Tag: InputEventTimeline.Tag(item)!)).ToHashSet();
         List<ScheduledEvent<T>> scheduled = [];
         foreach (T item in events.OfType<T>())
         {
@@ -61,7 +64,9 @@ internal static class TimedEventSchedule
             EventEnums.Ease ease = item.Enabled("ease", item.Ease) ?? EventEnums.Ease.Linear;
             // The game registers only the original copy when its effect is judgment-bound.
             int count = repeat.Count > 0 && (conditions is null ||
-                !ImageDecorationTimeline.TryGetCondition(item, conditions, out _)) ? repeat.Count : 0;
+                !ImageDecorationTimeline.TryGetCondition(item, conditions, out _)) &&
+                (inputTags is null || !SplitTags(item.Enabled("eventTag", item.EventTag)).Any(tag => inputTags.Contains((source, tag))))
+                ? repeat.Count : 0;
             int previousFloor = source;
             double repeatedBeats = 0;
             for (long i = 0; i <= count; i++)
@@ -91,7 +96,7 @@ internal static class TimedEventSchedule
                 if (offset != 0)
                     start = AlignToFloorEntry(start, entries);
                 // Beat repeats are not limited to the track: the game keeps scheduling them past the last tile.
-                scheduled.Add(new ScheduledEvent<T>(item, target, new TrackTiming(start, Math.Max(0, duration) * beat, ease), offset));
+                scheduled.Add(new ScheduledEvent<T>(item, target, new TrackTiming(start, Math.Max(0, duration) * beat, ease), offset, i > 0));
             }
         }
 

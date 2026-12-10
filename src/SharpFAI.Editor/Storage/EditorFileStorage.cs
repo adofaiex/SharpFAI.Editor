@@ -16,12 +16,45 @@ internal static class EditorFileStorage
             ? configured
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SharpFAI");
 
-    public static void WriteChart(string destination, JObject chart, bool overwrite) =>
-        WriteAtomically(destination, writer =>
+    public static void WriteChart(string destination, JObject chart, bool overwrite)
+    {
+        List<string> created = [];
+        try
         {
-            using JsonTextWriter json = new(writer) { Formatting = Formatting.Indented };
-            chart.WriteTo(json);
-        }, overwrite);
+            // Standard hitsounds stay enum names. Only non-enum selections need a file
+            // beside the chart so the original game can play them too.
+            HashSet<string>? bundledSounds = null;
+            foreach (var root in AssetChartRoots(chart))
+            {
+                if (root["actions"] is not JArray actions) continue;
+                foreach (var action in actions.OfType<JObject>())
+                {
+                    if (action["hitsound"] is not JValue { Value: string name } ||
+                        !name.StartsWith("SharpFAI-sounds/", StringComparison.Ordinal) ||
+                        action["eventType"] is not JValue { Value: "PlaySound" } ||
+                        !(bundledSounds ??= new(StringComparer.Ordinal)).Add(name)) continue;
+                    using var source = SharpFAI.Player.Engine.Audio.EventSoundBank.OpenBundled(name);
+                    if (source is null) continue;
+                    string path = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(destination))!, name);
+                    if (File.Exists(path)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    using var output = new FileStream(path, FileMode.CreateNew);
+                    created.Add(path);
+                    source.CopyTo(output);
+                }
+            }
+            WriteAtomically(destination, writer =>
+            {
+                using JsonTextWriter json = new(writer) { Formatting = Formatting.Indented };
+                chart.WriteTo(json);
+            }, overwrite);
+        }
+        catch
+        {
+            foreach (string file in created) File.Delete(file);
+            throw;
+        }
+    }
 
     internal static void SaveChartWithAssets(string destination, Level level, string sourceDirectory, bool overwrite = true)
         => SaveChartWithAssets(destination, level.root, sourceDirectory, overwrite);
@@ -134,14 +167,16 @@ internal static class EditorFileStorage
             if (list is null) continue;
             foreach (JObject item in list.OfType<JObject>())
             {
-                JToken? image = EditorDocument.Type(item) switch
+                JToken? asset = EditorDocument.Type(item) switch
                 {
                     "AddDecoration" => item["decorationImage"] ?? item["decText"],
                     "MoveDecorations" or "AddParticle" or "SetParticle" => item["decorationImage"],
                     "CustomBackground" => item["bgImage"],
+                    "PlaySound" when item["hitsound"] is JValue { Value: string name } sound &&
+                        !Enum.TryParse<EventEnums.HitSound>(name, true, out _) => sound,
                     _ => null,
                 };
-                if (image is JValue value) yield return value;
+                if (asset is JValue value) yield return value;
                 if (item["trackTexture"] is JValue texture) yield return texture;
             }
         }

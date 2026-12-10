@@ -96,6 +96,30 @@ public sealed class TimelineFloorDragTests
         Assert.That(document.ActionTokens, Is.Empty);
     }
 
+    [Test]
+    public void FreeformRetimeKeepsTheFloorStrictlyBetweenItsNeighbors()
+    {
+        var document = Chart();
+        var timing = Timing(document);
+        var plan = document.PrepareTimelineFloorRetime(3, timing, timing.LevelDuration)!.Value;
+
+        Assert.That(plan.Free(plan.PreviousTime - 10), Is.EqualTo(plan.PreviousTime + TimelineFloorRetime.TimeTolerance * 2)
+            .Within(1e-12));
+        Assert.That(plan.Free(plan.NextTime!.Value + 10), Is.EqualTo(plan.NextTime.Value - TimelineFloorRetime.TimeTolerance * 2)
+            .Within(1e-12));
+    }
+
+    [Test]
+    public void FreeformRetimeDoesNotSnapToTheBeatGrid()
+    {
+        var document = Chart();
+        var timing = Timing(document);
+        var plan = document.PrepareTimelineFloorRetime(3, timing, timing.LevelDuration)!.Value;
+        double pointer = plan.OriginalTime + .037;
+
+        Assert.That(plan.Free(pointer), Is.EqualTo(pointer).Within(1e-12));
+    }
+
     private static EditorDocument Chart()
     {
         var document = new EditorDocument();

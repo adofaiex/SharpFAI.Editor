@@ -314,6 +314,12 @@ internal static class PlaybackEventBinder
         EventType.SetObject => typeof(SetObjectDecoration),
         EventType.MoveDecorations => typeof(MoveImageDecoration),
         EventType.SetConditionalEvents => typeof(ConditionalDecorationEvent),
+        EventType.SetInputEvent => typeof(InputEvent),
+        EventType.SetDefaultText => typeof(DefaultTextEvent),
+        EventType.SetHitsound => typeof(SetHitsoundEvent),
+        EventType.PlaySound => typeof(PlaySoundEvent),
+        EventType.SetHoldSound => typeof(HoldSoundEvent),
+        EventType.FreeRoam or EventType.FreeRoamTwirl or EventType.FreeRoamRemove or EventType.FreeRoamWarning => typeof(FreeRoamEvent),
         EventType.Flash or EventType.HallOfMirrors or EventType.CustomBackground => typeof(BackdropEvent),
         EventType.Pause => typeof(PauseAngleEvent),
         EventType.ScaleMargin => typeof(ScaleMarginEvent),
@@ -324,8 +330,7 @@ internal static class PlaybackEventBinder
         EventType.None or EventType.LevelSettings or EventType.SongSettings or EventType.TrackSettings
             or EventType.BackgroundSettings or EventType.CameraSettings or EventType.MiscSettings
             or EventType.EventSettings or EventType.DecorationSettings or EventType.Bookmark or EventType.EditorComment
-            or EventType.FreeRoamTwirl or EventType.FreeRoamRemove
-            or EventType.FreeRoamWarning => typeof(ParsedPreviewEvent),
+            => typeof(ParsedPreviewEvent),
         _ => typeof(ParsedRuntimeEvent),
     };
 }

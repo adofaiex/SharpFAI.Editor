@@ -7,7 +7,7 @@ namespace SharpFAI.Player.Engine;
 
 internal sealed class CameraTimeline
 {
-    private readonly record struct Channel(float? From, float To, TrackTiming Timing)
+    internal readonly record struct Channel(float? From, float To, TrackTiming Timing)
     {
         public float At(double time, float fallback = 0f)
         {
@@ -37,6 +37,17 @@ internal sealed class CameraTimeline
         int Tile, Vector2 RelativeAnchor, Channel X, Channel Y, Channel Rotation, Channel? Zoom);
 
     private readonly record struct Keyframe(double Time, State State);
+
+    internal readonly record struct CurveValue(Channel Channel, float Origin = 0, float Scale = 1, float Fallback = 0)
+    {
+        public float At(double time) => (Channel.At(time, Fallback) - Origin) / Scale;
+        public float From => ((Channel.From ?? Fallback) - Origin) / Scale;
+        public float To => (Channel.To - Origin) / Scale;
+    }
+
+    internal readonly record struct CurvePose(Mode Mode, CurveValue X, CurveValue Y, CurveValue Rotation, CurveValue Zoom);
+    internal readonly record struct CurveFrame(ScheduledEvent<MoveCameraEvent> Schedule, CurvePose Pose);
+    internal sealed record CurveSnapshot(CurvePose Initial, CurveFrame[] Frames, bool HasRepeats);
 
     internal readonly record struct Sample(Vector2 Position, float Rotation, float? Zoom)
     {
@@ -91,16 +102,53 @@ internal sealed class CameraTimeline
         if (scheduled.Length == 0 && !includeDefaultFollow)
             return null;
 
-        Mode mode = settings.CameraRelativeTo;
-        bool follow = mode == Mode.Player;
-        Vector2 anchor = mode == Mode.Global || follow ? Vector2.Zero : Position(floors[0]);
-        Vector2 start = anchor + settings.CameraOffset * spacing;
-        State initial = new(mode, follow, null, 0, anchor, Channel.Fixed(start.X), Channel.Fixed(start.Y),
-            Channel.Fixed(settings.CameraRotation), settings.CameraZoom == 0f ? Channel.Fixed(0f) : null);
+        State initial = InitialState(floors, settings, spacing);
         FollowPath followPath = new(followAt, playerAt ?? (time => Position(floors[FloorAt(timeline.EntryTimes, time)])));
         var camera = new CameraTimeline(initial, new(scheduled.Length), scheduled, followPath, floors, settings, spacing);
         camera.CompileThrough(scheduled, scheduled.Length);
         return camera;
+    }
+
+    internal static CurveSnapshot EmptyCurves(IReadOnlyList<Floor> floors, LevelPlaybackSettings settings, float spacing) =>
+        new(ToCurvePose(InitialState(floors, settings, spacing), settings, spacing), [], false);
+
+    internal CurveSnapshot CaptureCurves()
+    {
+        var frames = new List<CurveFrame>(Triggers.Authored.Length);
+        State state = _initial;
+        bool repeats = false;
+        foreach (var item in Triggers.Authored)
+        {
+            if (item.IsRepeat)
+            {
+                repeats = true;
+                continue;
+            }
+            state = Apply(state, item, _floors, _settings, _spacing, _follow);
+            frames.Add(new(item, ToCurvePose(state, _settings, _spacing)));
+        }
+        return new(ToCurvePose(_initial, _settings, _spacing), frames.ToArray(), repeats);
+    }
+
+    private static State InitialState(IReadOnlyList<Floor> floors, LevelPlaybackSettings settings, float spacing)
+    {
+        Mode mode = settings.CameraRelativeTo;
+        bool follow = mode == Mode.Player;
+        Vector2 anchor = floors.Count == 0 || mode == Mode.Global || follow ? Vector2.Zero : Position(floors[0]);
+        Vector2 start = anchor + settings.CameraOffset * spacing;
+        return new(mode, follow, null, 0, anchor, Channel.Fixed(start.X), Channel.Fixed(start.Y),
+            Channel.Fixed(settings.CameraRotation), settings.CameraZoom == 0f ? Channel.Fixed(0f) : null);
+    }
+
+    private static CurvePose ToCurvePose(State state, LevelPlaybackSettings settings, float spacing)
+    {
+        float zoom = settings.CameraZoom ?? 100;
+        bool relative = state.Mode is Mode.LastPosition or Mode.LastPositionNoRotation;
+        Vector2 anchor = state.Follow ? Vector2.Zero : state.RelativeAnchor;
+        return new(state.Mode,
+            new(state.X, relative ? state.X.From ?? anchor.X : anchor.X, spacing),
+            new(state.Y, relative ? state.Y.From ?? anchor.Y : anchor.Y, spacing),
+            new(state.Rotation), new(state.Zoom ?? Channel.Fixed(zoom), Fallback: zoom));
     }
 
     internal CameraTimeline? Edit(IReadOnlyDictionary<int, MoveCameraEvent> replacements,

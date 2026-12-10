@@ -41,6 +41,15 @@ public sealed class PlayInput
 
     public void Clear() => _pending.Clear();
 
+    internal void DiscardFrozenEvents(int? holdKey, double frameTime)
+    {
+        _pending.Clear();
+        // Paused taps do not score. A hold that was released must end at the frozen
+        // chart time, before the next playing frame advances the clock.
+        if (holdKey is int code && !_held.Contains(code))
+            _pending.Add(new KeyEvent(frameTime, false, code));
+    }
+
     public void ReleaseAll(double? time = null)
     {
         if (Enabled && time is double timestamp)

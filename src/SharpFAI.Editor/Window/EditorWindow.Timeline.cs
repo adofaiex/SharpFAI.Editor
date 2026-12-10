@@ -37,7 +37,8 @@ internal sealed unsafe partial class EditorWindow
     private float TimelineRulerHeight => TimelineTimeRulerHeight + TimelineWaveformHeight + 2 * TimelineBandHeight;
     private float TimelineFloorHeight => Math.Max(21 * _uiScale, ImGui.GetTextLineHeight() + 4);
     private float TimelineContentHeight => TimelineHeight(TimelineTrackCount);
-    private float TimelineHeight(int trackCount) => TimelineRulerHeight + TimelineFloorHeight * trackCount;
+    private float TimelineHeight(int trackCount) => TimelineRulerHeight + TimelineFloorHeight * trackCount +
+        (_applicationSettings.ShowTimelineEffectEvents && HasTimelineSnapshot ? _chartTimeline.CameraCurveHeight : 0f);
     private bool HasTimelineSnapshot => _timelineDocument == _document && _timelineTiming is not null;
 
     private float DrawChartTimeline(LevelRenderer? renderer, bool editing, int trackCount, float contentBottom)
@@ -46,12 +47,14 @@ internal sealed unsafe partial class EditorWindow
         if (!_showTimeline)
         {
             _chartTimeline.CancelFloorDrag();
+            _chartTimeline.CloseCameraCurves();
             EndTimelineRangePreview();
             return 0;
         }
 
         if (renderer?.EditorTiming is { } currentTiming)
             UpdateTimelineSnapshot(renderer, currentTiming, editing);
+        UpdateCameraCurveSnapshot(renderer);
 
         _chartTimeline.RulerHeight = TimelineRulerHeight;
         _chartTimeline.TimeRulerHeight = TimelineTimeRulerHeight;
@@ -118,6 +121,7 @@ internal sealed unsafe partial class EditorWindow
         ImGui.BeginDisabled((byte)(ready ? 0 : 1));
         DrawTimelineRangeControls(duration, editing, timing.EntryTimes, canSeek);
         ImGui.EndDisabled();
+        FitCameraCurveHeight(contentBottom - ImGui.GetCursorScreenPos().y - TimelineRulerHeight - TimelineFloorHeight * trackCount);
         float extraHeight = AvailableTimelineHeight(trackCount, contentBottom);
         if (_chartTimeline.Waveform is not null)
         {
@@ -151,12 +155,17 @@ internal sealed unsafe partial class EditorWindow
         }
         else
             EndTimelineRangePreview();
-        DrawTimelineRangeContext(ready);
-        if (ready) _modUi?.DrawContext(SharpFAI.ModApi.MenuSlot.TimelineContext, "###mod-timeline-context");
+        _chartTimeline.DrawCameraCurveContext();
+        HandleTimelineCameraCurveSelection(renderer, editing);
+        if (!_chartTimeline.CameraCurveContextClick)
+        {
+            DrawTimelineRangeContext(ready);
+            if (ready) _modUi?.DrawContext(SharpFAI.ModApi.MenuSlot.TimelineContext, "###mod-timeline-context");
+        }
         DrawTimelineEventSelection(renderer, editing);
         DrawTimeSignaturePopup(clock, meters, timing.SnapBpm, canEditMeter, timing.EntryTimes, selectedFloor);
         _lastTimelinePosition = _chartTimeline.Playhead;
-        return extraHeight;
+        return extraHeight - (_chartTimeline.PreferredCameraCurveHeight - _chartTimeline.CameraCurveHeight);
     }
 
     private float AvailableTimelineHeight(int trackCount, float contentBottom) =>
@@ -167,6 +176,7 @@ internal sealed unsafe partial class EditorWindow
         _timelineDuration = Math.Max(0, renderer.Duration);
         if (_timelineDocument != _document)
         {
+            _chartTimeline.CloseCameraCurves();
             _timelineDocument = _document;
             _timelineTiming = null;
             _chartTimeline.PlaybackRange = null;
@@ -191,12 +201,34 @@ internal sealed unsafe partial class EditorWindow
 
     private void SyncSelectedFloorRange(ReadOnlySpan<double> times, double duration)
     {
+        var previousSelection = _timelineSelectedFloors;
         var selection = _hasFloorSelection && !_inspectDecoration && _rangeAnchor.HasValue
             ? FloorRange : ((int First, int Last)?)null;
         if (selection == _timelineSelectedFloors) return;
         _timelineSelectedFloors = selection;
         if (selection is { } tiles && (uint)tiles.Last < (uint)times.Length)
             _chartTimeline.PlaybackRange = RangeForTiles(times, tiles.First, tiles.Last, duration);
+        else if (selection is null && previousSelection is not null)
+        {
+            // A range derived from the selected tiles must disappear with that
+            // selection. Keep an explicit A–B range when there was no tile-range
+            // selection to begin with.
+            ClearTimelineRange();
+        }
+    }
+
+    /// <summary>Clears the tile/decoration selection and its derived timeline range.</summary>
+    private void CancelFloorSelection()
+    {
+        bool hadTileRange = _timelineSelectedFloors is not null;
+        _hasFloorSelection = false;
+        _inspectDecoration = false;
+        _rangeAnchor = null;
+        _decoration = null;
+        _selectedDecorations.Clear();
+        _timelineSelectedFloors = null;
+        if (hadTileRange)
+            ClearTimelineRange();
     }
 
     private static PlaybackRange RangeForTiles(ReadOnlySpan<double> times, int first, int last, double duration)

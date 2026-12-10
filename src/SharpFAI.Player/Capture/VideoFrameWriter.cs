@@ -65,11 +65,12 @@ internal sealed class VideoFrameWriter : IDisposable
 
     public void Enqueue(byte[] pixels) => _frames.Add(pixels);
 
-    public void Finish(Action<string, string, CancellationToken>? postprocess = null, CancellationToken token = default)
+    public void Finish(Action<string, string, CancellationToken>? postprocess = null, CancellationToken token = default,
+        Action<string, CancellationToken>? attachAudio = null)
     {
         _frames.CompleteAdding();
         _worker.Join();
-        _encoder?.Finish(publish: _error is null, postprocess, token);
+        _encoder?.Finish(publish: _error is null, postprocess, token, attachAudio);
         token.ThrowIfCancellationRequested();
         if (_error is { } error)
             throw new InvalidOperationException(error.Message, error);

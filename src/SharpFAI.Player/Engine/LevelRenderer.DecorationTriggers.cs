@@ -37,7 +37,9 @@ public sealed unsafe partial class LevelRenderer
 
     private void ResetDecorationTriggers()
     {
+        ReleaseInputEvents();
         _imageDecorations?.ResetTriggers();
+        _imageDecorations?.FreeRoam?.Reset();
         _lastDecorationConditionFloor = -1;
         ResetDecorationContacts();
     }
@@ -61,7 +63,7 @@ public sealed unsafe partial class LevelRenderer
         if (_imageDecorations is { } triggers)
         {
             triggers.BindTimedEffects(_floors, bpms, _filterTimeline, _backgroundFilterTimeline,
-                _cameraTimeline, _backdrop, _sceneEffects, _trackRuntime);
+                _cameraTimeline, _backdrop, _sceneEffects, _trackRuntime, _triggeredAudio);
             return;
         }
         _filterTimeline?.SetAutomaticSchedule(null);

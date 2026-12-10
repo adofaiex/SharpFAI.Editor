@@ -61,8 +61,17 @@ internal sealed class ManualTrack
     internal (double Authored, double? Effective)? TempoAt(int floor) => _timeline.TempoAt(floor);
 
     public double AngleRate(int floor) => Bpm(floor) * 3.0;
-    public bool IsMidspin(int floor) => _floors[floor].isMidspin;
-    public bool IsHold(int floor) => _timeline.PlanetTrack[floor].HasHold;
+    internal bool SkipsOnLanding(int floor) => _floors[floor].isMidspin && !IsFreeRoam(floor);
+    public bool IsHold(int floor) => _timeline.PlanetTrack[floor].HasHold && !IsFreeRoam(floor);
+    internal PlanetTrackFloor Planets(int floor) => _timeline.PlanetTrack[floor];
+    internal bool IsFreeRoam(int floor) => _timeline.FreeRoamCues?.ContainsKey(floor) == true;
+    internal bool InFreeRoam(int floor, double time)
+    {
+        if (_timeline.FreeRoamCues is not { } grids) return false;
+        // A valid early exit can put the player on the rail while the grid's last beat is still playing.
+        if (time < Entry(floor)) floor = LevelRenderer.FloorAtTime(_timeline.EntryTimes, time);
+        return grids.ContainsKey(floor) && time >= Entry(floor) && time < Entry(floor + 1);
+    }
     public double PauseLock(int floor) => _timeline.PauseLocks?.GetValueOrDefault(floor) ?? 0.0;
     internal bool TryGetPauseStart(int floor, out PauseStartTiming timing)
     {
@@ -75,7 +84,7 @@ internal sealed class ManualTrack
 
     public int PlayableFloor(int floor)
     {
-        while (floor < LastFloor && IsMidspin(floor))
+        while (floor < LastFloor && SkipsOnLanding(floor))
             floor++;
         return floor;
     }

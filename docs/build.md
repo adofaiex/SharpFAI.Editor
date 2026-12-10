@@ -33,7 +33,7 @@ cd SharpFAI.Editor
 
 ## 2. 准备原版游戏资源
 
-基础构建可跳过此步，但会使用占位贴图并缺少部分砖块图标。要使用原版滤镜、砖块贴图和图标，在仓库根目录运行下列命令，选择游戏安装目录或它的 `*_Data` 目录。
+基础构建可跳过此步，但会使用占位贴图并缺少部分砖块图标。要使用原版事件音效、滤镜、砖块贴图和图标，在仓库根目录运行下列命令，选择游戏安装目录或它的 `*_Data` 目录。
 
 ```powershell
 dotnet run --project .\build\PrepareGameAssets -c Release
@@ -64,7 +64,7 @@ dotnet run --project .\build\PrepareGameAssets -c Release -- --export-zip ".\ado
 dotnet run --project .\build\PrepareGameAssets -c Release -- --import-zip "D:\Archives\adofai-assets.zip"
 ```
 
-省略路径会打开文件选择窗口。ZIP 包含构建用的纹理、GLSL、资源元数据和游戏程序集。
+省略路径会打开文件选择窗口。ZIP 包含构建用的纹理、GLSL、事件音效、资源元数据和游戏程序集。旧版 ZIP 仍可导入；要加入事件音效，重新从游戏目录准备一次并重新构建即可。
 
 ## 3. 编译与运行
 

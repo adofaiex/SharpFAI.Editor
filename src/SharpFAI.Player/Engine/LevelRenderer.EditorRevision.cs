@@ -40,6 +40,7 @@ public sealed unsafe partial class LevelRenderer
         public JArray? TrackAngles;
         public bool ReusesEventSlots;
         public bool TriggersPrepared;
+        public Audio.TriggeredChartAudio? AudioTriggers;
         public EditorTrackUpdate? Track;
         public RuntimeTrackTimeline? Runtime;
         public VisibleFloorIndex? Visibility;
@@ -82,14 +83,15 @@ public sealed unsafe partial class LevelRenderer
         "zoom" => EditorLayers.Camera | EditorLayers.LegacyDecorations,
         "legacyTween" => EditorLayers.Filter,
         "disableV15Features" => EditorLayers.Decoration,
+        "song" or "defaultTextColor" or "defaultTextShadowColor" => EditorLayers.Decoration,
         "version" => EditorLayers.Bindings | TimedLayers,
         "pulseOnFloor" or "planetEase" or "planetEaseParts" or "planetEasePartBehavior" => EditorLayers.CameraState,
         "backgroundColor" or "bgImage" or "bgImageColor" or "bgDisplayMode" or "parallax" or
         "imageSmoothing" or "lockRot" or "loopBG" or "unscaledSize" or "scalingRatio" or
         "bgVideo" or "vidOffset" or "loopVideo" or "defaultBGTileColor" or
         "defaultBGShapeType" or "defaultBGShapeColor" or "showDefaultBGIfNoImage" or "showDefaultBGTile" => EditorLayers.Backdrop,
-        "songFilename" or "hitsound" => EditorLayers.Audio,
-        "volume" or "hitsoundVolume" => EditorLayers.Mixer,
+        "songFilename" or "hitsound" or "hitsoundVolume" => EditorLayers.Audio,
+        "volume" => EditorLayers.Mixer,
         _ => EditorLayers.None,
     };
 
@@ -102,30 +104,38 @@ public sealed unsafe partial class LevelRenderer
         return type switch
         {
             // Preserve the wider refresh for these geometry and free-roam helpers.
-            "ScaleRadius" or "PlanetRadius" or "FreeRoamTwirl" or "FreeRoamRemove" => EditorLayers.Timing | EditorLayers.Track,
+            "ScaleRadius" or "PlanetRadius" => EditorLayers.Timing | EditorLayers.Track,
+            "FreeRoamTwirl" or "FreeRoamRemove" or "FreeRoamWarning" or "SetDefaultText" => EditorLayers.Decoration,
+            "SetHoldSound" => EditorLayers.Decoration | EditorLayers.Audio,
             "PositionTrack" => EditorLayers.Track | EditorLayers.Decoration,
             "ColorTrack" or "ChangeTrack" or "AnimateTrack" or "MoveTrack" or "RecolorTrack" or
             "TileDimensions" or "Hide" or "SetFloorIcon" => EditorLayers.Track,
-            "RepeatEvents" or "SetConditionalEvents" => EditorLayers.Track | TimedLayers,
+            "RepeatEvents" or "SetConditionalEvents" or "SetInputEvent" => EditorLayers.Track | TimedLayers | EditorLayers.Audio,
             "MoveCamera" => EditorLayers.Camera,
-            "PlaySound" when IsBranchHitsound(action) => EditorLayers.Audio,
+            "PlaySound" or "SetHitsound" => EditorLayers.Audio,
             "SetFilter" or "SetFilterAdvanced" => EditorLayers.Filter,
             "ScreenTile" or "ScreenScroll" or "ScalePlanets" or "SetPlanetRotation" or "Bloom" or "ShakeScreen" or "SetFrameRate" => EditorLayers.Scene,
             "Flash" or "HallOfMirrors" or "CustomBackground" => EditorLayers.Backdrop,
             "AddDecoration" or "AddText" or "AddObject" or "AddParticle" or "MoveDecorations" or "SetText" or "SetObject" or
             "SetParticle" or "EmitParticle" => EditorLayers.Decoration,
             "Checkpoint" => EditorLayers.Manual | EditorLayers.Track,
-            "ScaleMargin" or "AutoPlayTiles" or "Multitap" => EditorLayers.Manual,
+            "ScaleMargin" or "AutoPlayTiles" => EditorLayers.Manual,
+            "Multitap" => EditorLayers.Manual | EditorLayers.Audio,
             _ => EditorLayers.None,
         };
     }
 
-    private static (EditorLayers Layers, int FirstTimingFloor) ChangedActions(JArray before, JArray after)
+    private static string? CollisionSoundTag(JToken? item) =>
+        item is JObject o && o["hitboxEventTag"] is JValue { Value: string { Length: > 0 } tag } &&
+        o["hitbox"]?.ToString() is "Event" or "2" && o["active"] is not JValue { Value: false } &&
+        o["eventType"]?.ToString() is "AddDecoration" or "AddParticle" or "AddObject" ? tag : null;
+
+    private static (EditorLayers Layers, int FirstTimingFloor, bool CollisionChanged) ChangedActions(JArray before, JArray after)
     {
         int length = Math.Min(before.Count, after.Count);
         int first = 0;
         while (first < length && SameAction(before[first], after[first])) first++;
-        if (first == before.Count && first == after.Count) return (EditorLayers.None, int.MaxValue);
+        if (first == before.Count && first == after.Count) return (EditorLayers.None, int.MaxValue, false);
         int oldEnd = before.Count - 1, newEnd = after.Count - 1;
         while (oldEnd >= first && newEnd >= first && SameAction(before[oldEnd], after[newEnd]))
         {
@@ -133,17 +143,19 @@ public sealed unsafe partial class LevelRenderer
             newEnd--;
         }
         EditorLayers result = EditorLayers.Bindings;
+        bool collisionChanged = false;
         int firstTimingFloor = int.MaxValue;
         for (int i = first; i <= oldEnd; i++) Include(before[i]);
         for (int i = first; i <= newEnd; i++) Include(after[i]);
         // Insertion/removal shifts the source slots even for events outside the changed range.
         if (first != before.Count && before.Count != after.Count) result |= TimedLayers;
-        return (result, firstTimingFloor);
+        return (result, firstTimingFloor, collisionChanged);
 
         void Include(JToken item)
         {
             var layers = EditorActionLayers(item);
             result |= layers;
+            if (layers == EditorLayers.Decoration && CollisionSoundTag(item) is not null) collisionChanged = true;
             if ((layers & EditorLayers.Timing) != 0)
                 firstTimingFloor = Math.Min(firstTimingFloor, EditorActionFloor(item));
         }
@@ -167,12 +179,14 @@ public sealed unsafe partial class LevelRenderer
         foreach (var property in old.Properties())
             if (!settings.ContainsKey(property.Name)) layers |= EditorSettingLayers(property.Name);
         bool canReuseTiming = layers == EditorLayers.None;
+        bool collisionChanged = false;
         int firstTimingFloor = int.MaxValue;
         if (appendedEvents is not null)
         {
             foreach (var append in appendedEvents)
             {
                 var added = append.Decoration ? EditorLayers.Decoration : EditorActionLayers(append.Value);
+                if (added == EditorLayers.Decoration && CollisionSoundTag(append.Value) is not null) collisionChanged = true;
                 layers |= EditorLayers.Bindings | added;
                 if ((added & EditorLayers.Timing) != 0)
                     firstTimingFloor = Math.Min(firstTimingFloor, EditorActionFloor(append.Value));
@@ -185,12 +199,22 @@ public sealed unsafe partial class LevelRenderer
                 canReuseTiming = false;
                 layers |= EditorLayers.Timing | EditorLayers.Track | EditorLayers.Bindings;
             }
-            var (changed, first) = ChangedActions(before.actions, after.actions);
+            var (changed, first, collision) = ChangedActions(before.actions, after.actions);
+            collisionChanged = collision;
             layers |= changed;
             firstTimingFloor = first;
             if (!JToken.DeepEquals(before.root["decorations"], after.root["decorations"]))
+            {
                 layers |= EditorLayers.Decoration | EditorLayers.Bindings;
+                static IEnumerable<string> CollisionTags(Level level) =>
+                    (level.root["decorations"] as JArray ?? []).Select(CollisionSoundTag).OfType<string>();
+                collisionChanged |= !CollisionTags(before).SequenceEqual(CollisionTags(after));
+            }
         }
+        if (collisionChanged && !layers.HasFlag(EditorLayers.Audio) &&
+            (after ?? before).actions.Any(a => a is JObject o && o["eventTag"] is JValue { Value: string { Length: > 0 } }
+                && o["eventType"]?.ToString() == "PlaySound"))
+            layers |= EditorLayers.Audio;
         if (layers.HasFlag(EditorLayers.LegacyDecorations) &&
             (LevelPlaybackSettings.Setting(before, "version", 0) <= 12 || (int?)settings["version"] is null or <= 12))
             layers |= EditorLayers.Bindings | EditorLayers.Decoration;
@@ -370,24 +394,22 @@ public sealed unsafe partial class LevelRenderer
                     update.Decoration = ImageDecorationTimeline.Build(events, nextFloors, timeline.EntryTimes, timeline.FloorBpms,
                         directory, update.Warnings, token, UsesLegacyMasks(settingsJson), Floor.length * 2f * settings.TileLength,
                         editable: true, cachedImages: oldDecorations?.Images, texturePercent: texturePercent,
-                        textureMaxSize: textureMaxSize);
+                        textureMaxSize: textureMaxSize, settings: settingsJson, playback: timeline, language: _visualSettings.Language);
                 if (Has(EditorLayers.Backdrop))
                     update.Backdrop = BackdropTimeline.Build(settings, events, nextFloors, timeline.EntryTimes, timeline.FloorBpms,
                         directory, update.Warnings, oldBackdrop?.Images, oldBackdrop?.Video, token);
                 if (Has(EditorLayers.Manual | EditorLayers.Rate)) update.Manual = new ManualTrack(nextFloors, timeline, events);
                 if (Has(EditorLayers.Audio | EditorLayers.Rate))
                     update.Audio = BuildAudio(model, path, nextFloors, timeline, settings, reuse: audio,
-                        reuseHitsound: !Has(EditorLayers.Timing) && settings.Hitsound == previousSettings.Hitsound &&
-                            !level.actions.OfType<JObject>().Any(IsBranchHitsound) &&
-                            !model.actions.OfType<JObject>().Any(IsBranchHitsound), cancellation: token,
-                        skipHitsoundPostProcessing: skipHitsoundPostProcessing,
-                        includeFirstFloorHit: IncludeFirstFloorHit);
+                        cancellation: token, skipHitsoundPostProcessing: skipHitsoundPostProcessing,
+                        includeFirstFloorHit: IncludeFirstFloorHit, events: events, warn: update.Warnings.Add,
+                        bind: triggers => update.AudioTriggers = triggers);
                 // A track edit rebuilt every dependent timeline. Bind the new schedules
                 // together before publishing them to the render thread.
                 if (trackChanged && update.Decoration is { } decorations)
                 {
                     decorations.BindTimedEffects(nextFloors, timeline.FloorBpms, update.Filter, update.BackgroundFilter,
-                        update.Camera, update.Backdrop, update.Scene, update.Track!.Runtime);
+                        update.Camera, update.Backdrop, update.Scene, update.Track!.Runtime, update.AudioTriggers);
                     update.TriggersPrepared = true;
                 }
                 token.ThrowIfCancellationRequested();
@@ -485,7 +507,8 @@ public sealed unsafe partial class LevelRenderer
         InvalidateModHistory();
         var layers = LastEditorRevisionLayers = update.Layers;
         bool Has(EditorLayers layer) => (layers & layer) != 0;
-        bool rebindTriggers = Has(EditorLayers.Decoration | EditorLayers.Filter | EditorLayers.Camera |
+        bool audioBindingsChanged = update.Audio.HasValue && (_triggeredAudio is not null || update.AudioTriggers is not null);
+        bool rebindTriggers = audioBindingsChanged || Has(EditorLayers.Decoration | EditorLayers.Filter | EditorLayers.Camera |
             EditorLayers.Scene | EditorLayers.Backdrop | EditorLayers.Track | EditorLayers.Timing | EditorLayers.Rate);
         if (rebindTriggers)
             ResetDecorationTriggers();
@@ -509,6 +532,7 @@ public sealed unsafe partial class LevelRenderer
             _sceneEffects = update.Scene;
         }
         if (Has(EditorLayers.Filter | EditorLayers.Scene)) BeginShaderPrewarm();
+        if (update.Audio.HasValue) _triggeredAudio = update.AudioTriggers;
         if (Has(EditorLayers.Decoration)) _imageDecorations = update.Decoration;
         if (update.Track is { } track)
         {

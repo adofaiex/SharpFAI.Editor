@@ -203,6 +203,8 @@ internal static partial class PreparedAssetArchive
 
     private static string? ResourceKey(string path)
     {
+        if (IsEventAudioPath(path))
+            return "Resources.Audio." + path["Audio/".Length..];
         if (EventIconPath().IsMatch(path))
             return "Resources.LevelEditor.LevelEvents." + path["EventIcons/".Length..];
         if (path.StartsWith("Textures/", StringComparison.Ordinal) && path.EndsWith(".png", StringComparison.Ordinal))
@@ -215,6 +217,10 @@ internal static partial class PreparedAssetArchive
             return "Resources.Shaders.Filters/" + path["Metadata/Shaders/".Length..];
         return null;
     }
+
+    [GeneratedRegex(@"\AAudio/snd[A-Za-z0-9]+\.(?:ogg|wav)\z")]
+    private static partial Regex EventAudioPath();
+    internal static bool IsEventAudioPath(string path) => EventAudioPath().IsMatch(path);
 
     private static bool IsAssetPath(string path)
     {

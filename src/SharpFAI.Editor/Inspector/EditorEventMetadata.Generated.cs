@@ -23,6 +23,20 @@ internal static class EditorEventMetadata
             {"name":"trackDisappearAnimation","type":"Enum:TrackAnimationType2","default":"None"},
             {"name":"beatsBehind","type":"Float","default":4,"unit":"beats"}
         ]},
+        {"name":"SetHitsound","properties":[
+            {"name":"gameSound","type":"Enum:GameSound","default":"Hitsound"},
+            {"name":"hitsound","type":"Enum:HitSound","default":"Kick"},
+            {"name":"hitsoundVolume","type":"Int","default":100,"unit":"%","min":1,"max":100}
+        ]},
+        {"name":"PlaySound","properties":[
+            {"name":"hitsound","type":"String","default":"Kick","stringDropdown":true,"browsable":true,"fileType":"Audio"},
+            {"name":"offset","type":"Int","default":0,"unit":"ms"},
+            {"name":"playDuration","type":"Int","default":0,"unit":"ms","min":0},
+            {"name":"pitch","type":"Int","default":100,"unit":"%","min":1,"max":1000},
+            {"name":"hitsoundVolume","type":"Int","default":100,"unit":"%","min":1,"max":100},
+            {"name":"angleOffset","type":"Float","default":0,"unit":"°"},
+            {"name":"eventTag","type":"String"}
+        ]},
         {"name":"ShakeScreen","properties":[
             {"name":"duration","type":"Float","default":1.0,"min":0,"unit":"beats"},
             {"name":"strength","type":"Float","default":100,"unit":"%"},

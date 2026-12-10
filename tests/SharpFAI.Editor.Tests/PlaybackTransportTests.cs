@@ -104,8 +104,8 @@ public sealed class PlaybackTransportTests
         }
     }
 
-    [Test]
-    public unsafe void SpaceInFocusedOutputPreviewOnlyTogglesItsRenderer()
+    [TestCase(true), TestCase(false)]
+    public unsafe void SpaceInFocusedOutputPreviewRespectsThePausePreference(bool allowSpacePause)
     {
         var context = ImGui.CreateContext();
         try
@@ -119,6 +119,7 @@ public sealed class PlaybackTransportTests
             Set(editor, "_document", document);
             Set(editor, "_settingsWindow", new ApplicationSettingsWindow());
             Set(editor, "_audioCalibration", calibration);
+            Set(editor, "_applicationSettings", ApplicationSettings.EditorDefaults with { AllowSpacePause = allowSpacePause });
             Set(editor, "_playback", main);
             Set(editor, "_multiTrackPreview", preview);
             Set(editor, "_multiTrackWindowFocused", true);
@@ -129,7 +130,7 @@ public sealed class PlaybackTransportTests
             Assert.That(main.IsPlaying, Is.False);
             Assert.That(typeof(EditorWindow).GetField("_startPlayback", PrivateInstance)!.GetValue(editor), Is.False);
             Call(editor, "ApplyPlaybackShortcuts", (KeyModifiers)0);
-            Assert.That(preview.IsPlaying, Is.False);
+            Assert.That(preview.IsPlaying, Is.EqualTo(!allowSpacePause));
         }
         finally
         {
@@ -138,7 +139,7 @@ public sealed class PlaybackTransportTests
     }
 
     [Test]
-    public unsafe void SpaceInFocusedBranchStartsAtTheSelectedBranchTimeBeyondTheMainTrack()
+    public unsafe void DisablingSpacePauseStillStartsBranchPlaybackAndKeepsThePShortcut()
     {
         var context = ImGui.CreateContext();
         try
@@ -157,7 +158,7 @@ public sealed class PlaybackTransportTests
             var editor = (EditorWindow)RuntimeHelpers.GetUninitializedObject(typeof(EditorWindow));
             Set(editor, "_settingsWindow", new ApplicationSettingsWindow());
             Set(editor, "_audioCalibration", calibration);
-            Set(editor, "_applicationSettings", ApplicationSettings.EditorDefaults);
+            Set(editor, "_applicationSettings", ApplicationSettings.EditorDefaults with { AllowSpacePause = false });
             Set(editor, "_playbackClock", new Stopwatch());
             Set(editor, "_document", document);
             Set(editor, "_playback", main);
@@ -178,11 +179,103 @@ public sealed class PlaybackTransportTests
             Assert.That(main.PlayTime, Is.EqualTo(timing.EntryTimes[1] + 2.4).Within(.00001));
             Assert.That(main.PlayTime, Is.GreaterThan(mainEnd));
             Assert.That(main.Duration, Is.GreaterThan(main.PlayTime));
+
+            Call(editor, "ApplyPlaybackShortcuts", (KeyModifiers)0);
+            Assert.That(main.IsPlaying, Is.True, "Space must not stop active branch playback when disabled.");
+            Set(editor, "_queuedRateShortcut", PlaybackRate.Normal); // P uses this queue independently of Space.
+            Call(editor, "ApplyPlaybackShortcuts", new object?[] { null });
+            Assert.That(main.IsPlaying, Is.False, "P must still pause playback.");
         }
         finally
         {
             ImGui.DestroyContext(context);
         }
+    }
+
+    [TestCase(true), TestCase(false)]
+    public unsafe void SpaceDuringManualPlayPausesOrHitsAccordingToPreference(bool allowSpacePause)
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            var document = new EditorDocument();
+            document.InsertTiles(0, new double[8]);
+            using var renderer = PrepareRenderer(document, out _);
+            using var calibration = new AudioCalibrationWindow();
+            var editor = (EditorWindow)RuntimeHelpers.GetUninitializedObject(typeof(EditorWindow));
+            Set(editor, "_document", document);
+            Set(editor, "_settingsWindow", new ApplicationSettingsWindow());
+            Set(editor, "_audioCalibration", calibration);
+            Set(editor, "_playback", renderer);
+            Set(editor, "_applicationSettings", ApplicationSettings.EditorDefaults with { AllowSpacePause = allowSpacePause });
+            Set(editor, "_playbackClock", Stopwatch.StartNew());
+            var view = typeof(EditorWindow).GetField("_playbackView", PrivateInstance)!;
+            view.SetValue(editor, Enum.Parse(view.FieldType, "Manual"));
+            Set(editor, "_displayedRevision", typeof(EditorWindow).GetProperty("CurrentPlaybackRevision", PrivateInstance)!.GetValue(editor));
+            renderer.SetManualPlay(true);
+            renderer.Play();
+            var args = new OpenTK.Windowing.Common.KeyboardKeyEventArgs(Keys.Space, 0, 0, false);
+            Call(editor, "FeedPlaybackKey", args, true);
+            Call(editor, "FeedPlaybackKey", args, false);
+            Call(editor, "ApplyPlaybackShortcuts", (KeyModifiers)0);
+
+            Assert.That(renderer.IsPlaying, Is.EqualTo(!allowSpacePause));
+            Assert.That(renderer.PlayInput.Pending.ToArray().Select(e => (e.Code, e.Pressed)),
+                Is.EqualTo(allowSpacePause ? Array.Empty<(int, bool)>() : new[] { ((int)Keys.Space, true), ((int)Keys.Space, false) }));
+        }
+        finally { ImGui.DestroyContext(context); }
+    }
+
+    [TestCase(false), TestCase(true)]
+    public unsafe void DisablingSpacePauseStillDeliversInputEventsAndHonorsIgnoreInput(bool ignoreInput)
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            var root = JObject.Parse($$"""
+                {"settings":{"version":19,"bpm":120},"angleData":[0,0,0,0],"actions":[
+                  {"floor":0,"eventType":"SetInputEvent","target":"Confirm","state":"Down","targetEventTag":"press","ignoreInput":{{ignoreInput.ToString().ToLowerInvariant()}}},
+                  {"floor":0,"eventType":"SetInputEvent","target":"Confirm","state":"Up","targetEventTag":"release"},
+                  {"floor":0,"eventType":"MoveDecorations","tag":"art","eventTag":"press","positionOffset":[4,null]},
+                  {"floor":0,"eventType":"MoveDecorations","tag":"art","eventTag":"release","positionOffset":[null,6]}
+                ],"decorations":[{"floor":0,"eventType":"AddDecoration","decorationImage":"","tag":"art"}]}
+                """);
+            var document = EditorDocument.FromRoot(null, root);
+            using var renderer = PrepareRenderer(document, out var timing);
+            var events = PlaybackEventBinder.BindForPlayback(document.SnapshotForPlayback());
+            var floors = document.SnapshotForPlayback().CreateFloors(default, usePositionTrack: false, calculateLegacyEntryTimes: false);
+            var decorations = ImageDecorationTimeline.Build(events, floors, timing.EntryTimes, timing.FloorBpms,
+                null, [], CancellationToken.None)!;
+            Set(renderer, "_imageDecorations", decorations);
+            using var calibration = new AudioCalibrationWindow();
+            var editor = (EditorWindow)RuntimeHelpers.GetUninitializedObject(typeof(EditorWindow));
+            Set(editor, "_document", document);
+            Set(editor, "_settingsWindow", new ApplicationSettingsWindow());
+            Set(editor, "_audioCalibration", calibration);
+            Set(editor, "_playback", renderer);
+            Set(editor, "_applicationSettings", ApplicationSettings.EditorDefaults with { AllowSpacePause = false });
+            Set(editor, "_playbackClock", Stopwatch.StartNew());
+            var view = typeof(EditorWindow).GetField("_playbackView", PrivateInstance)!;
+            Set(editor, "_displayedRevision", typeof(EditorWindow).GetProperty("CurrentPlaybackRevision", PrivateInstance)!.GetValue(editor));
+            var args = new OpenTK.Windowing.Common.KeyboardKeyEventArgs(Keys.Space, 0, 0, false);
+
+            foreach (string mode in new[] { "Auto", "Manual" })
+            {
+                renderer.Restart();
+                renderer.SetManualPlay(mode == "Manual");
+                renderer.Play();
+                view.SetValue(editor, Enum.Parse(view.FieldType, mode));
+                Assert.That(decorations.Items.Single().At(renderer.PlayTime).Position.X, Is.Zero);
+                Call(editor, "FeedPlaybackKey", args, true);
+                Call(editor, "FeedPlaybackKey", args, false);
+                Assert.That(renderer.IsPlaying, Is.True);
+                Assert.That(decorations.Items.Single().At(renderer.PlayTime).Position,
+                    Is.EqualTo(new OpenTK.Mathematics.Vector2(4, 6)));
+                Assert.That(renderer.PlayInput.PendingCount, Is.EqualTo(mode == "Manual" && !ignoreInput ? 2 : 0),
+                    "ignoreInput consumes the hit while keeping both input effects.");
+            }
+        }
+        finally { ImGui.DestroyContext(context); }
     }
 
     private static LevelRenderer PrepareRenderer(EditorDocument document, out LevelRenderer.PlaybackTimeline timing,

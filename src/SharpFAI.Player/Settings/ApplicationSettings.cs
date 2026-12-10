@@ -36,6 +36,7 @@ public sealed record ApplicationSettings
     public ApplicationWindowMode WindowMode { get; init; }
     public int FrameLimit { get; init; }
     public bool ShowFrameRate { get; init; } = true;
+    public bool AllowSpacePause { get; init; } = true;
     public float UiScale { get; init; } = 1f;
     public ApplicationThemeSettings Theme { get; init; } = new();
     public bool ShowTimelineTimingEvents { get; init; } = true;

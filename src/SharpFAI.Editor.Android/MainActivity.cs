@@ -344,12 +344,10 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
     private void CancelInput()
     {
         CancelTouch();
+        if (_session is not null) _app.CancelGameplayInput();
         _session?.KeyModifiers(false, false, false, false);
         foreach (ImGuiKey key in _pressedKeys)
-        {
             _session?.Key(key, false);
-            _app.KeyUp(key);
-        }
         _pressedKeys.Clear();
     }
 
@@ -521,11 +519,16 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
             return;
         for (int i = 0; i < count; i++)
         {
-            session.Key(key, true);
-            _app.KeyDown(key);
-            session.Key(key, false);
-            _app.KeyUp(key);
+            DispatchEditorKey(session, key, true);
+            DispatchEditorKey(session, key, false);
         }
+    }
+
+    private void DispatchEditorKey(RenderSession session, ImGuiKey key, bool down)
+    {
+        if (down && _app.KeyDown(key)) return;
+        session.Key(key, down);
+        if (!down) _app.KeyUp(key);
     }
 
     public override bool DispatchKeyEvent(KeyEvent? e)
@@ -548,13 +551,7 @@ public sealed class MainActivity : Activity, ISurfaceHolderCallback, Choreograph
         session.KeyModifiers(e.IsCtrlPressed, e.IsShiftPressed, e.IsAltPressed, e.IsMetaPressed);
         if (key != ImGuiKey.ImGuiKey_None &&
             (down ? e.RepeatCount == 0 && _pressedKeys.Add(key) : _pressedKeys.Remove(key)))
-        {
-            session.Key(key, down);
-            if (down)
-                _app.KeyDown(key);
-            else
-                _app.KeyUp(key);
-        }
+            DispatchEditorKey(session, key, down);
         if (codepoint != 0)
             // A physical key already went to gameplay through KeyDown. Its character is for text fields only.
             session.TextInput(codepoint);

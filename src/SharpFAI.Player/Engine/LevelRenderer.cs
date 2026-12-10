@@ -352,6 +352,7 @@ public sealed unsafe partial class LevelRenderer : IDisposable
         public string? MusicPath { get; init; }
         public DecodedAudio? Music { get; init; }
         public DecodedAudio? Hitsound { get; init; }
+        public Audio.TriggeredChartAudio? AudioTriggers { get; init; }
         public List<string> Warnings { get; init; } = [];
 
         /// <summary>Per-phase timings in milliseconds, in completion order.</summary>
@@ -371,6 +372,7 @@ public sealed unsafe partial class LevelRenderer : IDisposable
         public Dictionary<int, PauseAngleCorrection>? PauseAngles { get; init; }
         public Dictionary<int, double>? PauseLocks { get; init; }
         public Dictionary<int, PauseStartTiming>? PauseStarts { get; init; }
+        public Dictionary<int, FreeRoamTimeline.Cues>? FreeRoamCues { get; init; }
         public double LevelDuration { get; init; }
         public double OffsetSeconds { get; init; }
         public double SeparateCountdownLead { get; init; }

@@ -88,6 +88,13 @@ public sealed unsafe partial class LevelRenderer
                 if (!SupportsEditorEffect((string?)patch.Value["eventType"] ?? ""))
                     return false;
                 var after = PlaybackEventBinder.Rebind(patch.Value, before, rawSettings);
+                // Adding or removing a collision binding moves PlaySound between the authored
+                // and live mixes. Send that edit through the revision path that rebuilds audio.
+                if (after is AddImageDecoration &&
+                    CollisionSoundTag((patch.Decoration ? (JArray)level.root["decorations"]! : level.actions)[patch.Index]) !=
+                    CollisionSoundTag(patch.Value) &&
+                    previous.Any(e => e is PlaySoundEvent { IsActive: true, EventTag.Length: > 0 }))
+                    return false;
                 next[slot] = after;
                 switch (after)
                 {
@@ -184,7 +191,7 @@ public sealed unsafe partial class LevelRenderer
             if (layers.HasFlag(EffectLayer.Decoration))
                 update.Decorations = ImageDecorationTimeline.Build(next, floors, timeline.EntryTimes, timeline.FloorBpms,
                     directory, update.Warnings, token, legacyMasks, tileSize, editable: true,
-                    cachedImages: oldDecorations?.Images, texturePercent: texturePercent, textureMaxSize: textureMaxSize);
+                    cachedImages: oldDecorations?.Images, texturePercent: texturePercent, textureMaxSize: textureMaxSize, settings: rawSettings, playback: timeline, language: _visualSettings.Language);
             return update;
         }
     }
@@ -286,7 +293,7 @@ public sealed unsafe partial class LevelRenderer
         };
         for (int index = 0; index < events.Length; index++)
         {
-            if (events[index] is RepeatEvents or ConditionalDecorationEvent)
+            if (events[index] is RepeatEvents or ConditionalDecorationEvent or InputEvent)
             {
                 foreach (var list in slots.Values)
                     list.Add(index);

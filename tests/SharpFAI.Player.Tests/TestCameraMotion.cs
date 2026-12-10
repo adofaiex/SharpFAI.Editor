@@ -11,7 +11,7 @@ using Thrust.Scene;
 
 namespace SharpFAI.Player.Tests;
 
-public class TestCameraMotion
+public partial class TestCameraMotion
 {
     [TestCase(0, 5.0 / 4.9)]
     [TestCase(.5, 5.0 / 4.95)]
@@ -67,6 +67,41 @@ public class TestCameraMotion
         Assert.That(Get<double>(renderer, "_cameraPulseTime"), Is.EqualTo(2.25));
         Hit(renderer, new HitRecord(4, HitMargin.Perfect, 0, 3.1, Accepted: true));
         Assert.That(Get<double>(renderer, "_cameraPulseTime"), Is.EqualTo(3.1));
+    }
+
+    [TestCase(true, true), TestCase(true, false), TestCase(false, false)]
+    public void ResumingAHoldUsesThePhysicalKeyAndThePausedChartTime(bool releaseWhilePaused, bool early)
+    {
+        using var renderer = CreatePlayback("""{"floor":2,"eventType":"Hold","duration":1}""");
+        var times = Get<double[]>(renderer, "_entryTimes");
+        var session = renderer.PlaySession;
+        renderer.SetManualPlay(true);
+        renderer.Seek(times[2] - .125);
+        double now = 0;
+        var key = OpenTK.Windowing.GraphicsLibraryFramework.Keys.A;
+        renderer.PlayInput.Push(key, true, .125);
+        renderer.Tick(now += .125);
+        Assert.That(session.Holding, Is.True);
+
+        double pauseTime = early ? times[2] + .03125 : times[3] - .03125;
+        double remaining = pauseTime - renderer.PlayTime;
+        int frames = (int)Math.Ceiling(remaining / .5);
+        for (int i = 0; i < frames; i++) renderer.Tick(now += remaining / frames);
+        renderer.Pause();
+        if (releaseWhilePaused) renderer.PlayInput.Push(key, false, now + .25);
+        renderer.Tick(now += .5);
+        Assert.That(session.Stats.Total, Is.EqualTo(1), "Paused wall time must not produce judgments.");
+        renderer.Play();
+        renderer.Tick(now += .015625);
+        if (!releaseWhilePaused)
+        {
+            Assert.That(session.Holding, Is.True);
+            renderer.PlayInput.Push(key, false, now + .015625);
+            renderer.Tick(now += .015625);
+        }
+        Assert.That(session.Holding, Is.False);
+        Assert.That(session.GetResult(3), Is.EqualTo(early ? HitMargin.Miss : HitMargin.Perfect));
+        Assert.That(session.LastHit!.Value.Time, Is.EqualTo(releaseWhilePaused ? pauseTime : times[3]).Within(1e-8));
     }
 
     [Test]
@@ -307,7 +342,7 @@ public class TestCameraMotion
         Set(renderer, "_manualTrack", new ManualTrack(floors, timeline, events));
         var camera = CameraTimeline.Build(events, floors, timeline, settings, Floor.length * 2f);
         if (ImageDecorationTimeline.Build(events, floors, timeline.EntryTimes, timeline.FloorBpms,
-                null, [], CancellationToken.None) is { } triggers)
+                null, [], CancellationToken.None, settings: (JObject)level.root["settings"]!, playback: timeline) is { } triggers)
         {
             var backdrop = BackdropTimeline.Build(settings, events, floors, timeline.EntryTimes, timeline.FloorBpms, null, []);
             var scene = SceneEffectTimeline.Build(events, floors, timeline.EntryTimes, timeline.FloorBpms);

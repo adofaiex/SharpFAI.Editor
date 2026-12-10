@@ -134,6 +134,7 @@ internal sealed class VideoExportSession(LevelRenderer renderer) : IDisposable
     private VideoColorConverter? _videoColorConverter;
     private VideoFrameWriter? _videoWriter;
     private string? _encoderAudioPath;
+    private string? _deferredAudioEncoder;
 
     /// <summary>
     /// 把音乐与打击音混成一个临时 WAV，作为 ffmpeg 的第二路输入。
@@ -142,8 +143,8 @@ internal sealed class VideoExportSession(LevelRenderer renderer) : IDisposable
     /// <returns>WAV 路径；没有音频时返回 null。</returns>
     private string? WriteExportAudio(string ffmpeg)
     {
-        (string? musicPath, Thrust.Audio.DecodedAudio? music, Thrust.Audio.DecodedAudio? hitsound) =
-            _renderer.AudioSources;
+        var (musicPath, music, _) = _renderer.AudioSources;
+        var hitsound = _renderer.ExportHitsound;
 
         double seconds = _exportFrameCount / (double)_exportFps;
         double musicStart = _exportTiming.Start;
@@ -407,7 +408,11 @@ internal sealed class VideoExportSession(LevelRenderer renderer) : IDisposable
                 try { _videoColorConverter = new VideoColorConverter(_exportWidth, _exportHeight); }
                 catch (InvalidOperationException ex) { Console.Error.WriteLine($"GPU NV12 unavailable: {ex.Message}"); }
             }
-            encoder = VideoExporter.StartEncoder(request, _exportWidth, _exportHeight, WriteExportAudio(ffmpeg), ffmpeg,
+            // Collision times depend on the rendered motion. Mix after the last frame for these
+            // charts only, then attach the audio without encoding the video a second time.
+            _deferredAudioEncoder = _renderer.HasCollisionSounds ? ffmpeg : null;
+            encoder = VideoExporter.StartEncoder(request, _exportWidth, _exportHeight,
+                _deferredAudioEncoder is null ? WriteExportAudio(ffmpeg) : null, ffmpeg,
                 _videoColorConverter is not null, Console.Out.WriteLine);
         }
         try
@@ -451,7 +456,10 @@ internal sealed class VideoExportSession(LevelRenderer renderer) : IDisposable
                 while (readback.Pending > 0 && !writer.Failed)
                     writer.Enqueue(readback.Take());
                 var cancellation = _finalizationCancellation = new CancellationTokenSource();
-                _finalizing = Task.Run(() => writer.Finish(_renderer.PostprocessModExport, cancellation.Token));
+                Action<string, CancellationToken>? attachAudio = null;
+                if (!writer.Failed && _deferredAudioEncoder is { } ffmpeg && WriteExportAudio(ffmpeg) is { } wav)
+                    attachAudio = (video, token) => VideoExporter.AttachEventAudio(ffmpeg, video, wav, token);
+                _finalizing = Task.Run(() => writer.Finish(_renderer.PostprocessModExport, cancellation.Token, attachAudio));
                 return;
             }
         }
@@ -502,6 +510,7 @@ internal sealed class VideoExportSession(LevelRenderer renderer) : IDisposable
 
     private void ReleaseVideoResources()
     {
+        _deferredAudioEncoder = null;
         _videoWriter?.Dispose();
         _videoWriter = null;
         _videoReadback?.Dispose();

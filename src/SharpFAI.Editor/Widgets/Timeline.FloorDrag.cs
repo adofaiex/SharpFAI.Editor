@@ -47,15 +47,19 @@ public sealed unsafe partial class Timeline
             _floorPointDragging = true;
     }
 
-    private (int Floor, bool ClearRange) ResolveFloorPress(bool released, float mouseX, ImVec2 origin, float width)
+    private (int Floor, bool ClearRange) ResolveFloorPress(bool released, float mouseX, ImVec2 origin, float width,
+        bool freeform)
     {
         if (_floorPress is not { } press)
             return (-1, false);
         if (_floorPointDragging)
         {
             double pointerTime = TimeAt(Math.Clamp(mouseX, origin.x, origin.x + width), origin.x, width) - press.GrabOffset;
-            if (press.Retime.Snap(pointerTime, press.Context.Clock, press.Context.Meters) is double target)
-                _floorDragPreview = (press.Retime, target);
+            double? target = freeform
+                ? press.Retime.Free(pointerTime)
+                : press.Retime.Snap(pointerTime, press.Context.Clock, press.Context.Meters);
+            if (target is double value)
+                _floorDragPreview = (press.Retime, value);
         }
         if (!released)
             return (-1, false);

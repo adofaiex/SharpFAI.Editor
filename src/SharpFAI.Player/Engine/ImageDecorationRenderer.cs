@@ -828,6 +828,35 @@ internal sealed class ImageDecorationRenderer : IDisposable
         pose.Masking != DecorationMasking.Mask && pose.Tint.W == 0f &&
         pose.ObjectFloor is not { GlowEnabled: true, GlowColor.W: > 0f };
 
+    internal int DrawHudText(ImageDecorationTimeline timeline, string text, Vector2 referencePosition,
+        float scale, Vector4 color, Vector4 shadow, Camera2D camera)
+    {
+        if (!timeline.HudImages.TryGetValue(text, out string? key) || !timeline.Images.TryGetValue(key, out var glyphs))
+            return 0;
+        var binding = TextureFor(timeline, default(ImageDecorationTimeline.Pose) with { Image = key, Smoothing = true }, (false, false));
+        if (binding.Texture == 0) return 0;
+        // Positions and glyphs are in a 1080-high HUD canvas, independent of world zoom and rotation.
+        float aspect = camera.ViewportWidth / Math.Max(1f, camera.ViewportHeight);
+        Vector2 clip = new(2 / (1080 * aspect), 2f / 1080);
+        Vector2 size = new Vector2(glyphs.LayoutWidth, glyphs.LayoutHeight) * clip * scale;
+        Vector2 center = referencePosition * clip;
+        var model = Matrix4.CreateScale(size.X, size.Y, 1);
+        GL.BindSampler(0, binding.Sampler);
+        int draws = 0;
+        if (shadow.W > 0)
+        {
+            DrawLayer(binding.Texture, model * Matrix4.CreateTranslation(center.X + 2 * clip.X, center.Y - 2 * clip.Y, 0), shadow, Vector2.One);
+            draws++;
+        }
+        if (color.W > 0)
+        {
+            DrawLayer(binding.Texture, model * Matrix4.CreateTranslation(center.X, center.Y, 0), color, Vector2.One);
+            draws++;
+        }
+        GL.BindSampler(0, 0);
+        return draws;
+    }
+
     public void DrawLayer(int texture, Matrix4 model, Vector4 tint, Vector2 repeat)
     {
         GL.UseProgram(_layerProgram);
