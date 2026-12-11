@@ -1194,5 +1194,5 @@
   <data name="CameraCurveDelete" xml:space="preserve"><value>Delete camera event</value></data>
   <data name="CameraCurveEase" xml:space="preserve"><value>Easing</value></data>
   <data name="CameraCurveSegmentHint" xml:space="preserve"><value>Move Camera · Floor {0} · {1}</value></data>
-  <data name="CameraCurveDragHint" xml:space="preserve"><value>Drag up or down for value, left or right for duration</value></data>
+  <data name="CameraCurveDragHint" xml:space="preserve"><value>Drag up or down for value, left or right for this channel's duration</value></data>
 </root>

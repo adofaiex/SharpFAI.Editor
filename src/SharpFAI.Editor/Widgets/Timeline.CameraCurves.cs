@@ -2,6 +2,7 @@ using ImGui4NET;
 using Newtonsoft.Json.Linq;
 using SharpFAI.Editor.Chart;
 using SharpFAI.Editor.Presentation;
+using SharpFAI.Player.Engine;
 using SharpFAI.Serialization;
 
 namespace SharpFAI.Editor.Widgets;
@@ -17,6 +18,7 @@ public sealed unsafe partial class Timeline
         double Low, double High, double UnitsPerPixel, double SecondsPerPixel, object Group)
     {
         public bool? Horizontal { get; set; }
+        public EditorDocument.CameraChannelDurationEdit? DurationEdit { get; set; }
     }
 
     private CurveDrag? _curveDrag;
@@ -78,7 +80,11 @@ public sealed unsafe partial class Timeline
 
     private void CancelCameraDrag()
     {
-        if (_curveDrag is { } drag) drag.Document.CancelEditGroup(drag.Group);
+        if (_curveDrag is { } drag)
+        {
+            drag.Document.CancelEditGroup(drag.Group);
+            SelectCameraKey(drag.Key.Source, drag.Key.Channel);
+        }
         _curveDrag = null;
     }
 
@@ -436,9 +442,25 @@ public sealed unsafe partial class Timeline
             double beats = Math.Max(0, (key.Timing.Duration + dx * drag.SecondsPerPixel * scale) / key.SecondsPerBeat);
             if (io->KeyShift != 0) beats = Math.Round(beats);
             if (Math.Abs(beats - key.Timing.Duration / key.SecondsPerBeat) < 1e-6)
+            {
                 drag.Document.CancelEditGroup(drag.Group);
+                SelectCameraKey(key.Source, key.Channel);
+            }
             else if (float.IsFinite((float)beats))
-                drag.Document.SetEnabledEventField(key.Source, "duration", new JValue(beats), drag.Group);
+            {
+                if (drag.DurationEdit is null)
+                {
+                    drag.DurationEdit = PrepareCameraDurationEdit(drag.Document, key);
+                    if (drag.DurationEdit is { } created) PickedCameraEvent = created.Channel;
+                }
+                if (drag.DurationEdit is { } edit)
+                {
+                    drag.Document.SetCameraChannelDuration(edit, beats, drag.Group);
+                    SelectCameraKey(edit.Channel, key.Channel);
+                }
+                else
+                    drag.Document.SetEnabledEventField(key.Source, "duration", new JValue(beats), drag.Group);
+            }
             return;
         }
         double value = key.AuthoredValue + dy * drag.UnitsPerPixel * scale;
@@ -448,6 +470,54 @@ public sealed unsafe partial class Timeline
             drag.Document.CancelEditGroup(drag.Group);
         else
             WriteCameraCurveValue(drag.Document, key.Source, key.Channel, value, drag.Group);
+    }
+
+    internal static EditorDocument.CameraChannelDurationEdit? PrepareCameraDurationEdit(EditorDocument document,
+        CameraCurves.Key key)
+    {
+        var settings = LevelPlaybackSettings.Read(document.Settings);
+        bool relative = key.Mode is EventEnums.CamMovementType.LastPosition or EventEnums.CamMovementType.LastPositionNoRotation;
+        bool authoredMode = key.Source["relativeTo"] is JValue { Type: JTokenType.String } &&
+            key.Source["disabled"]?["relativeTo"] is not JValue { Value: true };
+        if (!authoredMode && !HasOtherCameraChannels(key.Source, key.Channel)) return null;
+        bool legacySource = settings.LegacyCameraRelativeTo && !authoredMode;
+        string field = key.Channel switch
+        {
+            CameraCurveChannel.X or CameraCurveChannel.Y => "position",
+            CameraCurveChannel.Rotation => "rotation",
+            _ => "zoom",
+        };
+        int? axis = key.Channel is CameraCurveChannel.X or CameraCurveChannel.Y
+            ? key.Channel == CameraCurveChannel.X ? 0 : 1 : null;
+        double neutral = key.StartValue;
+        double target = key.PlotValue;
+        if (axis.HasValue)
+        {
+            if (relative || legacySource) neutral = 0;
+            if (relative || settings.LegacyCameraRelativeTo) target = key.PlotValue - key.StartValue;
+        }
+        else if (key.Channel == CameraCurveChannel.Rotation && key.Mode == EventEnums.CamMovementType.LastPosition)
+        {
+            if (!legacySource) neutral = 0;
+            if (!settings.LegacyCameraRelativeTo) target -= key.StartValue;
+        }
+        return document.PrepareCameraChannelDurationEdit(key.Source, field, axis, neutral, target);
+    }
+
+    private static bool HasOtherCameraChannels(JObject source, CameraCurveChannel selected)
+    {
+        var disabled = source["disabled"] as JObject;
+        if (disabled?["position"] is not JValue { Value: true } && source["position"] is JArray position)
+        {
+            if (selected != CameraCurveChannel.X && position.ElementAtOrDefault(0) is JValue { Type: JTokenType.Float or JTokenType.Integer })
+                return true;
+            if (selected != CameraCurveChannel.Y && position.ElementAtOrDefault(1) is JValue { Type: JTokenType.Float or JTokenType.Integer })
+                return true;
+        }
+        return selected != CameraCurveChannel.Rotation && disabled?["rotation"] is not JValue { Value: true } &&
+                source["rotation"] is JValue { Type: JTokenType.Float or JTokenType.Integer } ||
+            selected != CameraCurveChannel.Zoom && disabled?["zoom"] is not JValue { Value: true } &&
+                source["zoom"] is JValue { Type: JTokenType.Float or JTokenType.Integer };
     }
 
     private static void WriteCameraCurveValue(EditorDocument document, JObject source, CameraCurveChannel channel,
@@ -480,7 +550,7 @@ public sealed unsafe partial class Timeline
                 PickedCameraTrigger = context.Time;
             }
             if (context.Target && ImGui.MenuItem(L.T("CameraCurveDelete")) != 0) DeleteCameraEvent(context.Source);
-            if (!context.Target && ImGui.BeginMenu(L.T("CameraCurveEase")) != 0)
+            if (ImGui.BeginMenu(L.T("CameraCurveEase")) != 0)
             {
                 foreach (var ease in CameraEases)
                     if (ImGui.MenuItem(ease.ToString(), null, (byte)(ease == context.Ease ? 1 : 0)) != 0)

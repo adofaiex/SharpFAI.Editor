@@ -261,7 +261,12 @@ internal sealed class CameraTimeline
                 next = next with { Follow = false, FollowEntry = null };
             }
             Vector2 anchor = mode == Mode.Tile ? Position(floors[item.Anchor]) : Vector2.Zero;
-            next = next with { RelativeAnchor = anchor, Tile = mode == Mode.Tile ? item.Anchor : old.Tile };
+            // A partial position keeps the untouched axis in its existing coordinate frame.
+            next = next with
+            {
+                RelativeAnchor = new(setX ? anchor.X : old.RelativeAnchor.X, setY ? anchor.Y : old.RelativeAnchor.Y),
+                Tile = mode == Mode.Tile && setX && setY ? item.Anchor : old.Tile,
+            };
             target = anchor + (position.HasValue ? offset : implicitOffset);
         }
 

@@ -53,6 +53,68 @@ public sealed class CameraCurveTests
         Assert.That(curves.Tracks[0].Keys.Select(key => key.Source), Is.EqualTo(new[] { first, tile }));
     }
 
+    [Test, Combinatorial]
+    public void CreatingAKeyOnAnOccupiedFloorOnlyChangesItsChannel(
+        [Values(0, 1, 2, 3)] int channelIndex, [Values] EventEnums.CamMovementType mode, [Values] bool legacy)
+    {
+        var channel = (CameraCurveChannel)channelIndex;
+        var document = new EditorDocument();
+        var existing = JObject.Parse("""
+            {"floor":0,"eventType":"MoveCamera","angleOffset":180,"duration":4,
+             "position":[6,8],"rotation":40,"zoom":160}
+            """);
+        var sameFloor = JObject.Parse("""{"floor":1,"eventType":"MoveCamera","angleOffset":720,"zoom":120}""");
+        document.Add(existing, decoration: false);
+        document.Add(sameFloor, decoration: false);
+        Floor[] floors = [new(0, 180, new(2, 3)), new(0, 180, new(10, -12)), new(0, 180, new(30, 20))];
+        var settings = new LevelPlaybackSettings
+        {
+            CameraRelativeTo = mode, CameraZoom = 100, LegacyCameraRelativeTo = legacy,
+        };
+        var (before, curves) = Build([existing, sameFloor], mode, settings, floors);
+        var source = curves.CreateEvent(1, 1, channel, new(10, -12), legacy)!;
+        Assert.That(document.Add(source, decoration: false), Is.True);
+        Assert.That(document.Events(1), Is.EqualTo(new[] { sameFloor, source }));
+        Assert.That(source["relativeTo"], Is.Null);
+        if (channel is CameraCurveChannel.X or CameraCurveChannel.Y)
+            Assert.That(source["position"]![1 - channelIndex]!.Type, Is.EqualTo(JTokenType.Null));
+        var added = Build([existing, sameFloor, source], mode, settings, floors).Curves;
+        var addedKey = added.Tracks[channelIndex].Keys.Single(key => ReferenceEquals(key.Source, source));
+        Assert.That(Timeline.PrepareCameraDurationEdit(document, addedKey), Is.Null);
+
+        document.SetEnabledEventField(source, "duration", new JValue(3), null);
+        document.SetEnabledEventField(source, "ease", new JValue("InQuad"), null);
+        var saved = JArray.Parse(document.SnapshotForPlayback().actions.ToString()).OfType<JObject>().ToArray();
+        var (after, changed) = Build(saved, mode, settings, floors);
+        Assert.That(changed.Modes, Is.EqualTo(curves.Modes));
+        var newKey = changed.Tracks[channelIndex].Keys.Single(key => ReferenceEquals(key.Source, saved[2]));
+        Assert.That(newKey.End, Is.EqualTo(2.5));
+        Assert.That(newKey.Timing.Ease, Is.EqualTo(EventEnums.Ease.InQuad));
+        Assert.That(changed.Tracks.Where(track => track.Channel != channel)
+            .SelectMany(track => track.Keys).Any(key => ReferenceEquals(key.Source, saved[2])), Is.False);
+        foreach (double time in new[] { .75, 1.25, 1.75, 2.5 })
+        {
+            var oldPose = before.Evaluate(time, Vector2.Zero, 100);
+            var newPose = after.Evaluate(time, Vector2.Zero, 100);
+            if (channel != CameraCurveChannel.X) Assert.That(newPose.Position.X, Is.EqualTo(oldPose.Position.X));
+            if (channel != CameraCurveChannel.Y) Assert.That(newPose.Position.Y, Is.EqualTo(oldPose.Position.Y));
+            if (channel != CameraCurveChannel.Rotation) Assert.That(newPose.Rotation, Is.EqualTo(oldPose.Rotation));
+            if (channel != CameraCurveChannel.Zoom) Assert.That(newPose.Zoom, Is.EqualTo(oldPose.Zoom));
+            foreach (var track in changed.Tracks.Where(track => track.Channel != channel))
+                Assert.That(track.At(time), Is.EqualTo(curves.Tracks[(int)track.Channel].At(time)));
+        }
+        Assert.That(Value(after.Evaluate(2.5, Vector2.Zero, 100)),
+            Is.EqualTo(Value(before.Evaluate(1, Vector2.Zero, 100))).Within(1e-4));
+
+        float? Value(CameraTimeline.Sample pose) => channel switch
+        {
+            CameraCurveChannel.X => pose.Position.X,
+            CameraCurveChannel.Y => pose.Position.Y,
+            CameraCurveChannel.Rotation => pose.Rotation,
+            _ => pose.Zoom,
+        };
+    }
+
     [Test]
     public void DurationEditsRestoreTheDisabledFlagAcrossUndoAndRedo()
     {
@@ -71,8 +133,8 @@ public sealed class CameraCurveTests
         Assert.That((bool?)source["disabled"]?["zoom"], Is.True);
     }
 
-    [TestCase(false), TestCase(true), NonParallelizable]
-    public unsafe void ToggleAndDragCameraTargetThroughTheTimeline(bool horizontal)
+    [TestCase(false, false), TestCase(true, false), TestCase(true, true), NonParallelizable]
+    public unsafe void ToggleAndDragCameraTargetThroughTheTimeline(bool horizontal, bool cancel)
     {
         var document = new EditorDocument();
         var source = JObject.Parse("""{"floor":0,"eventType":"MoveCamera","duration":2,"position":[4,2]}""");
@@ -104,11 +166,30 @@ public sealed class CameraCurveTests
             Assert.That(timeline.PickedCameraEvent, Is.SameAs(source));
             Move(WidgetDraw.V2(target.x + (horizontal ? 12 : 0), target.y - (horizontal ? 0 : 12)));
             Move(WidgetDraw.V2(target.x + (horizontal ? 24 : 0), target.y - (horizontal ? 0 : 24)));
+            if (cancel)
+            {
+                Move(target);
+                Assert.That(document.ActionTokens.Count(), Is.EqualTo(1));
+                Move(WidgetDraw.V2(target.x + 30, target.y));
+                Assert.That(document.ActionTokens.Count(), Is.EqualTo(2));
+                ImGuiIO.AddKeyEvent(io, ImGuiKey.ImGuiKey_Escape, 1);
+                ImGui.NewFrame();
+                Assert.That(timeline.HandleCameraCurveKeys(true), Is.True);
+                ImGui.EndFrame();
+                ImGuiIO.AddKeyEvent(io, ImGuiKey.ImGuiKey_Escape, 0);
+                Button(0);
+                Assert.That(document.ActionTokens.Count(), Is.EqualTo(1));
+                Assert.That(JToken.DeepEquals(source, JObject.Parse("""{"floor":0,"eventType":"MoveCamera","duration":2,"position":[4,2]}""")), Is.True);
+                return;
+            }
             Button(0);
             if (horizontal)
             {
-                Assert.That((double?)source["duration"], Is.GreaterThan(2));
-                Assert.That((double?)source["position"]?[0], Is.EqualTo(4));
+                var independent = document.ActionTokens.OfType<JObject>().Last();
+                Assert.That((double?)independent["duration"], Is.GreaterThan(2));
+                Assert.That((double?)independent["position"]?[0], Is.EqualTo(4));
+                Assert.That(independent["position"]?[1]!.Type, Is.EqualTo(JTokenType.Null));
+                Assert.That((double?)source["duration"], Is.EqualTo(2));
             }
             else
             {
@@ -119,6 +200,7 @@ public sealed class CameraCurveTests
             document.Undo();
             Assert.That((double?)source["position"]?[0], Is.EqualTo(4));
             Assert.That((double?)source["duration"], Is.EqualTo(2));
+            Assert.That(document.ActionTokens.Count(), Is.EqualTo(1));
             Move(toggle);
             Button(1);
             Assert.That(timeline.CameraCurvesExpanded, Is.False);
@@ -150,15 +232,69 @@ public sealed class CameraCurveTests
         }
     }
 
-    private static (CameraTimeline Camera, CameraCurves Curves) Build(JObject[] actions, EventEnums.CamMovementType mode)
+    [Test, Combinatorial]
+    public void MovingOneChannelPreservesOtherPlaybackChannelsAndUndoesTheSplit(
+        [Values(0, 1, 2, 3)] int channelIndex, [Values] EventEnums.CamMovementType mode,
+        [Values(false, true)] bool legacy, [Values(false, true)] bool explicitMode)
+    {
+        var channel = (CameraCurveChannel)channelIndex;
+        var document = new EditorDocument();
+        document.Set(document.Settings, "relativeTo", "Global");
+        document.Set(document.Settings, "legacyCamRelativeTo", legacy);
+        var initial = JObject.Parse("""{"floor":0,"eventType":"MoveCamera","position":[1,2],"rotation":10,"zoom":120}""");
+        var source = JObject.Parse("""{"floor":1,"eventType":"MoveCamera","position":[4,6],"rotation":30,"zoom":160,"duration":2,"ease":"InQuad"}""");
+        if (explicitMode) source["relativeTo"] = mode.ToString();
+        document.Add(initial, decoration: false);
+        document.Add(source, decoration: false);
+        var original = (JObject)source.DeepClone();
+        var settings = new LevelPlaybackSettings
+        {
+            CameraRelativeTo = explicitMode ? EventEnums.CamMovementType.Global : mode,
+            CameraZoom = 100, LegacyCameraRelativeTo = legacy,
+        };
+        var (before, curves) = Build([initial, source], settings.CameraRelativeTo, settings);
+        var key = curves.Tracks[(int)channel].Keys.Single(key => ReferenceEquals(key.Source, source));
+        var edit = Timeline.PrepareCameraDurationEdit(document, key)!;
+        var group = new object();
+        document.SetCameraChannelDuration(edit, 3, group);
+        document.SetCameraChannelDuration(edit, 4, group);
+        var (after, changed) = Build(document.ActionTokens.OfType<JObject>().ToArray(), settings.CameraRelativeTo, settings);
+        Assert.That(changed.Tracks[(int)channel].Keys.Last().End, Is.EqualTo(3));
+        var independentKey = changed.Tracks[(int)channel].Keys.Single(key => ReferenceEquals(key.Source, edit.Channel));
+        Assert.That(Timeline.PrepareCameraDurationEdit(document, independentKey), Is.Null);
+        Assert.That(changed.Tracks[(int)channel].At(4), Is.EqualTo(curves.Tracks[(int)channel].At(4)).Within(1e-4));
+        foreach (double time in new[] { .5, 1, 1.25, 1.5, 2, 2.5, 3, 4 })
+        {
+            var oldPose = before.Evaluate(time, Vector2.Zero, 100);
+            var newPose = after.Evaluate(time, Vector2.Zero, 100);
+            if (channel != CameraCurveChannel.X) Assert.That(newPose.Position.X, Is.EqualTo(oldPose.Position.X).Within(1e-4));
+            if (channel != CameraCurveChannel.Y) Assert.That(newPose.Position.Y, Is.EqualTo(oldPose.Position.Y).Within(1e-4));
+            if (channel != CameraCurveChannel.Rotation) Assert.That(newPose.Rotation, Is.EqualTo(oldPose.Rotation).Within(1e-4));
+            if (channel != CameraCurveChannel.Zoom) Assert.That(newPose.Zoom, Is.EqualTo(oldPose.Zoom).Within(1e-4));
+        }
+        var savedActions = JArray.Parse(document.SnapshotForPlayback().actions.ToString()).OfType<JObject>().ToArray();
+        var (reopened, _) = Build(savedActions, settings.CameraRelativeTo, settings);
+        Assert.That(reopened.Evaluate(1.5, Vector2.Zero, 100), Is.EqualTo(after.Evaluate(1.5, Vector2.Zero, 100)));
+        document.Undo();
+        Assert.That(JToken.DeepEquals(source, original), Is.True);
+        Assert.That(document.ActionTokens.Count(), Is.EqualTo(2));
+        document.Redo();
+        Assert.That(document.ActionTokens.Count(), Is.EqualTo(3));
+        document.CancelEditGroup(group);
+        Assert.That(JToken.DeepEquals(source, original), Is.True);
+        Assert.That(document.ActionTokens.Count(), Is.EqualTo(2));
+    }
+
+    private static (CameraTimeline Camera, CameraCurves Curves) Build(JObject[] actions, EventEnums.CamMovementType mode,
+        LevelPlaybackSettings? playbackSettings = null, Floor[]? floors = null)
     {
         var document = new EditorDocument();
         var level = document.SnapshotForPlayback();
         foreach (var action in actions) level.actions.Add(action.DeepClone());
         var events = PlaybackEventBinder.BindForEditor(level);
-        Floor[] floors = [new(0, 180, default), new(0, 180, default), new(0, 180, default)];
+        floors ??= [new(0, 180, default), new(0, 180, default), new(0, 180, default)];
         var time = new LevelRenderer.PlaybackTimeline { EntryTimes = [0, 1, 2], FloorBpms = [120, 120, 120] };
-        var settings = new LevelPlaybackSettings { CameraRelativeTo = mode, CameraZoom = 100 };
+        var settings = playbackSettings ?? new LevelPlaybackSettings { CameraRelativeTo = mode, CameraZoom = 100 };
         var camera = CameraTimeline.Build(events, floors, time, settings, 2, playerAt: _ => Vector2.Zero)!;
         return (camera, new CameraCurves(camera.CaptureCurves(), actions, time.FloorBpms));
     }

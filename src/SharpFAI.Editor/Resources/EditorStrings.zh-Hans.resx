@@ -1194,5 +1194,5 @@
   <data name="CameraCurveDelete" xml:space="preserve"><value>删除摄像机事件</value></data>
   <data name="CameraCurveEase" xml:space="preserve"><value>缓动</value></data>
   <data name="CameraCurveSegmentHint" xml:space="preserve"><value>移动摄像头 · 第 {0} 砖 · {1}</value></data>
-  <data name="CameraCurveDragHint" xml:space="preserve"><value>上下拖动调整数值，左右拖动调整时长</value></data>
+  <data name="CameraCurveDragHint" xml:space="preserve"><value>上下拖动调整数值，左右拖动单独调整此属性的时长</value></data>
 </root>
