@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using SharpFAI.Editor.Widgets;
 using SharpFAI.Player.Engine;
@@ -16,6 +17,8 @@ public sealed class TimelineSelectionTests
     private static void Call(EditorWindow editor, string method, params object?[] args) =>
         typeof(EditorWindow).GetMethod(method, Private)!.Invoke(editor, args);
 
+    private delegate void SyncRange(ReadOnlySpan<double> times, double duration);
+
     [Test]
     public void RemovingTheTileRangeSelectionClearsItsYellowTimelineRange()
     {
@@ -27,7 +30,8 @@ public sealed class TimelineSelectionTests
         Set(editor, "_inspectDecoration", false);
         Set(editor, "_rangeAnchor", null);
 
-        Call(editor, "SyncSelectedFloorRange", new[] { 0d, 1d, 2d, 3d }, 4d);
+        typeof(EditorWindow).GetMethod("SyncSelectedFloorRange", Private)!.CreateDelegate<SyncRange>(editor)
+            ([0d, 1d, 2d, 3d], 4d);
 
         Assert.That(timeline.PlaybackRange, Is.Null);
         Assert.That(Get<(int First, int Last)?>(editor, "_timelineSelectedFloors"), Is.Null);
@@ -43,6 +47,7 @@ public sealed class TimelineSelectionTests
         Set(editor, "_hasFloorSelection", true);
         Set(editor, "_inspectDecoration", false);
         Set(editor, "_rangeAnchor", null);
+        Set(editor, "_selectedDecorations", new HashSet<JObject>());
 
         Call(editor, "CancelFloorSelection");
 
@@ -60,6 +65,7 @@ public sealed class TimelineSelectionTests
         Set(editor, "_hasFloorSelection", true);
         Set(editor, "_inspectDecoration", false);
         Set(editor, "_rangeAnchor", 2);
+        Set(editor, "_selectedDecorations", new HashSet<JObject>());
 
         Call(editor, "CancelFloorSelection");
 

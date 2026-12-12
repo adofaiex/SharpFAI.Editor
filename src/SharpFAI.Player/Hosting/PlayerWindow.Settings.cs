@@ -29,7 +29,7 @@ internal sealed unsafe partial class PlayerWindow
 
     private void ApplyApplicationSettings()
     {
-        _windowMode.Apply(this, _applicationSettings.WindowMode);
+        _windowMode.ApplySettings(this, _applicationSettings);
         _applicationSettings.ApplyFramePacing(this);
         _renderer.SkipAudio = SkipAudioFromCommandLine || _applicationSettings.SkipAudio;
         _renderer.ApplyVisualSettings(WithCommandLineColors(_applicationSettings));

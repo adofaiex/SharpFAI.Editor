@@ -56,6 +56,12 @@ internal sealed unsafe partial class EditorWindow
         _floor = floor;
         _hasFloorSelection = true;
         _rangeAnchor = null;
+        if (_document.IsBranchDocument)
+        {
+            _branchExitFocusFloor = center ? floor : null;
+            _branchSelectedFloor = -1;
+            return;
+        }
         _playbackFloor = floor;
         _centerEditFloor = center ? floor : null;
         _centerEditDecoration = null;
@@ -92,6 +98,13 @@ internal sealed unsafe partial class EditorWindow
 
     private void InsertTiles(double[] angles)
     {
+        if (_document.IsBranchDocument)
+        {
+            if (!_document.CanInsertTiles(_floor, angles)) return;
+            _document.InsertTiles(_floor, angles);
+            SelectFloor(_floor + angles.Length, false);
+            return;
+        }
         if (_pathLocked || !_document.CanInsertTiles(_floor, angles))
             return;
         if (_pendingTiles.Count > 0 && _pendingTiles[^1].Floor != _floor)
@@ -131,7 +144,7 @@ internal sealed unsafe partial class EditorWindow
         {
             ImGui.BringWindowToDisplayBack(ImGui.GetCurrentContext()->CurrentWindow);
             ApplySpeedWheel();
-            if (ImGui.IsWindowHovered(0) != 0 && ImGui.IsMouseClicked(0, 0) != 0)
+            if (ImGui.IsWindowHovered(0) != 0 && (ImGui.IsMouseClicked(0, 0) != 0 || ImGui.IsMouseClicked(1, 0) != 0))
                 _activeCanvasPane = CanvasPane.Main;
             if (_playbackView == PlaybackView.Edit)
                 DrawEditCanvas();
@@ -368,6 +381,9 @@ internal sealed unsafe partial class EditorWindow
         }
 
         bool hovered = ImGui.IsItemHovered() != 0;
+        if (ready && _hasFloorSelection && !_inspectDecoration && _rangeAnchor is not null)
+            DrawSpeedContext(_document, FloorRange, hovered && ImGui.IsMouseClicked(1, 0) != 0
+                ? renderer.PickFloor(cursor) : -1);
         _modUi?.DrawContext(SharpFAI.ModApi.MenuSlot.TileContext, "###mod-tile-context", () =>
         {
             int target = renderer.PickFloor(cursor);

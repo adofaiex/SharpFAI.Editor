@@ -150,7 +150,7 @@ internal sealed unsafe partial class EditorWindow
             try
             {
                 ApplySpeedWheel();
-                if (ImGui.IsWindowFocused((int)ImGuiFocusedFlags.ImGuiFocusedFlags_RootAndChildWindows) != 0)
+                if (ImGui.IsWindowFocused((int)ImGuiFocusedFlags.ImGuiFocusedFlags_ChildWindows) != 0)
                     _activeCanvasPane = CanvasPane.Main;
                 if (_playbackView == PlaybackView.Edit) DrawEditCanvas();
                 else DrawPlaybackCanvas();

@@ -10,6 +10,9 @@ public sealed unsafe partial class ApplicationSettingsWindow
 {
     private const string Popup = "###application-settings";
     private static readonly ApplicationWindowMode[] WindowModes = Enum.GetValues<ApplicationWindowMode>();
+    private static readonly ApplicationWindowResolution[] WindowResolutions =
+        [default, new(960, 640), new(1280, 720), new(1440, 860), new(1600, 900),
+            new(1920, 1080), new(2560, 1440), new(3840, 2160)];
     private static readonly int[] FrameLimits = [0, 30, 60, 120, 144, 240];
     private static readonly int[] TextureScales = [100, 75, 50, 25];
     private static readonly string?[] Languages = [null, "en", "zh-Hans"];
@@ -241,6 +244,11 @@ public sealed unsafe partial class ApplicationSettingsWindow
                             value => value == ApplicationWindowMode.Fullscreen ? Tr("全屏", "Fullscreen") : Tr("窗口化", "Windowed"),
                             out ApplicationWindowMode mode))
                         Change(_draft with { WindowMode = mode });
+                    if (!OperatingSystem.IsAndroid() &&
+                        Choice("window-resolution", Tr("窗口分辨率", "Window resolution"), WindowResolutions,
+                            _draft.WindowResolution, value => value == default ? Tr("默认", "Default")
+                                : $"{value.Width} × {value.Height}", out ApplicationWindowResolution resolution))
+                        Change(_draft with { WindowResolution = resolution });
                     Note(Tr("Alt+Enter 切换全屏", "Alt+Enter toggles fullscreen"));
                     Section(Tr("帧率", "Frame pacing"));
                     if (Choice("frame-limit", Tr("帧率上限", "Frame rate limit"), FrameLimits, _draft.FrameLimit,

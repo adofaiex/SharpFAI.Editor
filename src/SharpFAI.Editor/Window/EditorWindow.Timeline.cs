@@ -111,6 +111,7 @@ internal sealed unsafe partial class EditorWindow
         if (!canEditMeter) ImGui.BeginDisabled(1);
         if (ImGui.Button(meterLabel, default) != 0)
         {
+            _activeCanvasPane = CanvasPane.Main;
             double editBeat = meters.Snap(beat);
             if (clock.TimeAt(editBeat) > duration + 1e-7)
                 editBeat = meters.Snap(beat, previousOnly: true);
@@ -136,6 +137,9 @@ internal sealed unsafe partial class EditorWindow
             ? new(_document, _document.ChangeVersion, timing, duration, clock, meters) : null;
         bool moved = _chartTimeline.DrawChart("chart", duration, clock, meters, timing.EntryTimes, _timelineEventTracks, selectedFloor,
             _timelineRangeAnchor, editing, canSeek, renderer?.IsPlaying == true, _lastTimelinePosition, floorDrag, out int floor, out bool extend);
+        if (ImGui.IsItemClicked((int)ImGuiMouseButton.ImGuiMouseButton_Left) != 0 ||
+            ImGui.IsItemClicked((int)ImGuiMouseButton.ImGuiMouseButton_Right) != 0)
+            _activeCanvasPane = CanvasPane.Main;
         if (_chartTimeline.CompletedFloorDrag is { } drop && _document.ApplyTimelineFloorRetime(drop.Retime, drop.Time))
             SelectFloor(drop.Retime.Floor, center: true);
         if (canEditMeter && _chartTimeline.PickedTimeSignatureBeat is double pickedBeat)

@@ -216,6 +216,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             RequestClose();
         }
         ApplyViewShortcuts();
+        UpdateCanvasEditTargetFromFocus();
         if (_canvasOnly || !_showTimeline) EndTimelineRangePreview();
         if (_canvasOnly)
             ImGui.DockSpaceOverViewport(EditorDockspaceId, ImGui.GetMainViewport(),
@@ -234,7 +235,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         bool editorHandlesShortcuts = _modUi?.HandleShortcuts(ShortcutContextBlocked || _canvasOnly) != true && _modUi?.HasFocus != true;
         if (editorHandlesShortcuts && spaceModifiers is null)
             HandleShortcuts();
-        _branchCanvasFocused = _multiTrackWindowFocused = _multiTrackCanToggle = false;
+        _multiTrackWindowFocused = _multiTrackCanToggle = false;
         _numericDrawn = false;
         UpdatePlayback();
         UpdateBranchPlayback();
@@ -278,6 +279,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
                     _gpuTiming.Milliseconds, _gpuTiming.RendererName, _gpuTiming.IsSupported != false));
             DrawAudioMonitor();
             DrawFreqTrack();
+            DrawSpeedEnvelope();
             DrawMultiTrackWindow();
             DrawApplicationUpdate();
             DrawAbout();
@@ -618,7 +620,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             if (ImGui.BeginMenu(L.IsChinese ? "分轨" : "Branches") != 0)
             {
                 if (ImGui.MenuItem(L.IsChinese ? "创建分轨" : "Create branch", "Ctrl+Shift+B", 0,
-                        (byte)(CanCreateBranch() ? 1 : 0)) != 0)
+                        (byte)(BranchEditTarget is null && CanCreateBranch() ? 1 : 0)) != 0)
                     CreateBranchFromSelection();
                 if (ImGui.MenuItem(L.IsChinese ? "导入谱面为分轨…" : "Import chart as branch…", null, 0,
                         (byte)(CanCreateBranch() ? 1 : 0)) != 0)
@@ -629,7 +631,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
                 if (ImGui.MenuItem(L.IsChinese ? "显示分轨窗口" : "Show branch window", "Ctrl+Shift+M") != 0)
                     _showBranches = true;
                 if (ImGui.MenuItem(L.IsChinese ? "显示分轨画布" : "Show branch canvas") != 0)
-                    _showBranchCanvas = _branchEditor is not null;
+                    _focusBranchCanvas = _showBranchCanvas = _branchEditor is not null;
                 if (ImGui.MenuItem(L.IsChinese ? "多轨成品预览与导出…" : "Preview and export multi-track…", null, 0,
                         (byte)((_branchMain ?? _document).Branches.Count > 0 ? 1 : 0)) != 0)
                 {
@@ -643,8 +645,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             }
             ImGui.Separator();
             if (ImGui.MenuItem(L.T("FindFloorCommand"), "Alt+;") != 0) OpenFindFloor();
-            if (ImGui.MenuItem(L.T("GoToStart"), "Home") != 0) SelectFloor(0, true);
-            if (ImGui.MenuItem(L.T("GoToEnd"), "End") != 0) SelectFloor(_document.LastFloor, true);
+            if (ImGui.MenuItem(L.T("GoToStart"), "Home") != 0) WithActiveTrack(() => SelectFloor(0, true));
+            if (ImGui.MenuItem(L.T("GoToEnd"), "End") != 0) WithActiveTrack(() => SelectFloor(_document.LastFloor, true));
             ImGui.Separator();
             if (ImGui.MenuItem(L.T("ChartPreview"), null, (byte)(_playbackView == PlaybackView.Preview ? 1 : 0)) != 0)
                 SwitchPlaybackView(PlaybackView.Preview);
@@ -728,6 +730,15 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 
     private void DeleteSelection(bool backwards = true)
     {
+        if (_document.IsBranchDocument)
+        {
+            if (_hasFloorSelection)
+            {
+                var (first, last) = FloorRange;
+                DeleteFloorRange(first, last, first - 1);
+            }
+            return;
+        }
         _pendingTiles.Clear();
         if (_inspectDecoration && _decoration is not null)
         {
@@ -943,7 +954,12 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 
     private void ShowError(Exception error) { _error = error.Message; _openError = true; }
 
-    private void OpenFindFloor() { _findFloor = _floor; _findFloorDraft = null; _openFindFloor = true; }
+    private void OpenFindFloor()
+    {
+        _findFloor = BranchEditTarget is null ? _floor : _branchFloor;
+        _findFloorDraft = null;
+        _openFindFloor = true;
+    }
 
     private void DrawDialogs()
     {
@@ -963,7 +979,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             ImGui.EndDisabled();
             if (valid && (locate || submitted))
             {
-                SelectFloor(_findFloor, true);
+                WithActiveTrack(() => SelectFloor(_findFloor, true));
                 ImGui.CloseCurrentPopup();
             }
             ImGui.SameLine();

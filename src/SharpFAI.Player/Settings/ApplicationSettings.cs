@@ -22,6 +22,12 @@ public enum DecorationKinds
 
 public enum ApplicationWindowMode { Windowed, Fullscreen }
 
+public readonly record struct ApplicationWindowResolution(int Width, int Height)
+{
+    internal ApplicationWindowResolution Normalize() =>
+        Width is >= 960 and <= 7680 && Height is >= 620 and <= 4320 ? this : default;
+}
+
 [Flags]
 public enum SelectionStatisticsFields { None = 0, Angle = 1, Beats = 2, Count = 4, Duration = 8, All = Angle | Beats | Count | Duration }
 
@@ -34,6 +40,7 @@ public sealed record ApplicationSettings
 
     public bool VSync { get; init; }
     public ApplicationWindowMode WindowMode { get; init; }
+    public ApplicationWindowResolution WindowResolution { get; init; }
     public int FrameLimit { get; init; }
     public bool ShowFrameRate { get; init; } = true;
     public bool AllowSpacePause { get; init; } = true;
@@ -73,6 +80,7 @@ public sealed record ApplicationSettings
     public ApplicationSettings Normalize() => this with
     {
         WindowMode = WindowMode == ApplicationWindowMode.Fullscreen ? WindowMode : ApplicationWindowMode.Windowed,
+        WindowResolution = WindowResolution.Normalize(),
         FrameLimit = FrameLimit is 30 or 60 or 120 or 144 or 240 ? FrameLimit : 0,
         UiScale = float.IsFinite(UiScale) ? Math.Clamp(UiScale, .75f, 2f) : 1f,
         Theme = (Theme ?? new()).Normalize(),

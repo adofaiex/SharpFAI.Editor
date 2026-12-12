@@ -31,7 +31,7 @@ internal sealed unsafe partial class EditorWindow
     private void ApplyApplicationSettings()
     {
 #if !ANDROID
-        _windowMode.Apply(this, _applicationSettings.WindowMode);
+        _windowMode.ApplySettings(this, _applicationSettings);
         _applicationSettings.ApplyFramePacing(this);
 #endif
         L.Language = _applicationSettings.Language is { } language

@@ -30,6 +30,7 @@ public sealed class EditorTrackCommandTests
         Set(editor, "_branchEditor", branch);
         Set(editor, "_branchFloor", 2);
         Set(editor, "_branchHasFloorSelection", true);
+        Set(editor, "_showBranchCanvas", true);
         Set(editor, "_catalog", new EditorCatalog(null));
         var pane = typeof(EditorWindow).GetField("_activeCanvasPane", Fields)!;
         pane.SetValue(editor, Enum.Parse(pane.FieldType, "Branch"));

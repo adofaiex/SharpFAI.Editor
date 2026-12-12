@@ -561,6 +561,7 @@ internal sealed partial class EditorDocument
     private Edit CreateTileInsertion(int floor, double[] angles, JObject[] actions, JObject[] decorations, TileClipboard? clipboard)
     {
         int oldLast = LastFloor;
+        var speedCurves = RemapSpeedCurves(target => target > floor ? target + angles.Length : target);
         BranchTrack[]? branchesBefore = CaptureBranches();
         BranchTrack[]? branchesAfter = branchesBefore?.Select(branch => branch with
         {
@@ -581,6 +582,7 @@ internal sealed partial class EditorDocument
                 ShiftFloorAnchors(movedFloors, values.Length);
                 WriteReferences(references, true);
                 RestoreBranches(branchesAfter);
+                RestoreSpeedCurves(speedCurves?.After);
                 _tileReferences?.RecordReferenceMoves(references);
                 foreach (var item in events) AddAction(item);
                 foreach (var item in objects) _decorations.Add(item);
@@ -593,6 +595,7 @@ internal sealed partial class EditorDocument
                 ShiftFloorAnchors(movedFloors.Select(value => value + values.Length).ToArray(), -values.Length);
                 WriteReferences(references, false);
                 RestoreBranches(branchesBefore);
+                RestoreSpeedCurves(speedCurves?.Before);
             },
             false, Insertion: clipboard is null
                 ? new(floor, (double[])angles.Clone(), movedFloors.Length != 0 || references.Length != 0 ||
@@ -636,6 +639,8 @@ internal sealed partial class EditorDocument
     {
         int count = last - first + 1;
         int newLast = LastFloor - count;
+        var speedCurves = RemapSpeedCurves(target => target > last ? target - count :
+            target >= first ? Math.Min(first, newLast) : target);
         BranchTrack[]? branchesBefore = CaptureBranches();
         BranchTrack[]? branchesAfter = branchesBefore?.Select(branch =>
         {
@@ -647,7 +652,7 @@ internal sealed partial class EditorDocument
             insertionFloor: first - 1);
         JToken[] angles = new JToken[count];
         for (int i = 0; i < count; i++) angles[i] = _angles[first - 1 + i]!;
-        if (last == LastFloor && branchesBefore is null && references.Length == 0 &&
+        if (last == LastFloor && speedCurves is null && branchesBefore is null && references.Length == 0 &&
             !(_floorNumbers ??= IndexFloorNumbers()).HasAfter(first - 1))
         {
             return new(() => RemoveTailAngles(_angles, count), () => { foreach (var angle in angles) _angles.Add(angle); },
@@ -674,6 +679,7 @@ internal sealed partial class EditorDocument
                 MoveAnchors(moved, -count);
                 WriteReferences(references, true);
                 RestoreBranches(branchesAfter);
+                RestoreSpeedCurves(speedCurves?.After);
             },
             () =>
             {
@@ -685,6 +691,7 @@ internal sealed partial class EditorDocument
                 MoveAnchors(moved, 0);
                 WriteReferences(references, false);
                 RestoreBranches(branchesBefore);
+                RestoreSpeedCurves(speedCurves?.Before);
             }, true, DecorationList: true);
     }
 

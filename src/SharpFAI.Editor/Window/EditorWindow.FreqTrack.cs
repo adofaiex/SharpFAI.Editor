@@ -39,7 +39,7 @@ internal sealed unsafe partial class EditorWindow
         EditorDocument document = ActiveFrequencyDocument;
         int floor = ActiveFrequencyFloor;
         bool selected = ActiveFrequencySelection;
-        string target = _activeCanvasPane == CanvasPane.Branch && _branchEditor is not null
+        string target = BranchEditTarget is not null
             ? ActiveBranch?.Name ?? (L.IsChinese ? "分轨" : "Branch")
             : L.IsChinese ? "主轨" : "Main track";
         WidgetDraw.TextDisabled(string.Create(CultureInfo.InvariantCulture, $"{target} · F{floor}"));
@@ -147,18 +147,12 @@ internal sealed unsafe partial class EditorWindow
         {
             if (document.InsertFrequencyTrack(floor, [.. plan.Angles], plan.Bpm, plan.CorrectionBpm))
             {
-                if (ReferenceEquals(document, _branchEditor))
-                {
-                    SelectBranchFloor(floor, false);
-                    _activeCanvasPane = CanvasPane.Branch;
-                }
-                else
+                WithActiveTrack(() =>
                 {
                     SelectFloor(floor, true);
-                    _activeCanvasPane = CanvasPane.Main;
-                }
-                _eventType = "SetSpeed";
-                _eventPage = 0;
+                    _eventType = "SetSpeed";
+                    _eventPage = 0;
+                });
                 _freqTrackStatus = L.IsChinese
                     ? string.Create(CultureInfo.InvariantCulture,
                         $"已生成 {plan.Angles.Count} 个角度；已定位到 F{floor} 的 SetSpeed 事件。")
@@ -188,16 +182,13 @@ internal sealed unsafe partial class EditorWindow
         ImGui.End();
     }
 
-    private EditorDocument ActiveFrequencyDocument =>
-        _activeCanvasPane == CanvasPane.Branch && _branchEditor is not null
-            ? _branchEditor
-            : _branchMain ?? _document;
+    private EditorDocument ActiveFrequencyDocument => BranchEditTarget ?? _branchMain ?? _document;
 
     private int ActiveFrequencyFloor =>
-        _activeCanvasPane == CanvasPane.Branch && _branchEditor is not null ? _branchFloor : _floor;
+        BranchEditTarget is not null ? _branchFloor : _floor;
 
     private bool ActiveFrequencySelection =>
-        _activeCanvasPane == CanvasPane.Branch && _branchEditor is not null
+        BranchEditTarget is not null
             ? _branchHasFloorSelection
             : _hasFloorSelection && !_inspectDecoration && _rangeAnchor is null;
 

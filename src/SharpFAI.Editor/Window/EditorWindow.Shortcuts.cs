@@ -87,14 +87,11 @@ internal sealed unsafe partial class EditorWindow
             {
                 if (!_canvasOnly && _playbackView != PlaybackView.Auto)
                 {
-                    if (_activeCanvasPane == CanvasPane.Branch && _branchEditor is { } branch &&
-                        _branchHasFloorSelection && _branchRangeAnchor is null)
+                    WithActiveTrack(() =>
                     {
-                        if (branch.FullSpinAngle(_branchFloor) is { } angle)
-                            InsertBranchTile(angle);
-                    }
-                    else if (!_inspectDecoration && _hasFloorSelection && _rangeAnchor is null)
-                        InsertFullSpin();
+                        if (!_inspectDecoration && _hasFloorSelection && _rangeAnchor is null)
+                            InsertFullSpin();
+                    });
                 }
                 return;
             }
@@ -104,7 +101,7 @@ internal sealed unsafe partial class EditorWindow
                 return;
         }
         if (!_multiTrackWindowFocused && rate is { } playbackRate)
-            StartFromShortcut(playbackRate, _branchCanvasFocused);
+            StartFromShortcut(playbackRate);
     }
 
     private static bool WidgetOwnsKeyboard()
@@ -120,7 +117,7 @@ internal sealed unsafe partial class EditorWindow
         ImGuiIO* io = ImGui.GetIO();
         if (ShortcutContextBlocked || _freeAngle)
             return;
-        if (_showTimeline && _chartTimeline.HandleCameraCurveKeys(HasTimelineSnapshot))
+        if (BranchEditTarget is null && _showTimeline && _chartTimeline.HandleCameraCurveKeys(HasTimelineSnapshot))
             return;
         if (io->WantTextInput != 0 || ImGui.IsAnyItemActive() != 0)
             return;
@@ -133,7 +130,7 @@ internal sealed unsafe partial class EditorWindow
                 _queuedRateShortcut = PlaybackRate.Normal;
             return;
         }
-        if (_showSceneView && _sceneHovered && _playbackView == PlaybackView.Edit && !shift && !alt &&
+        if (BranchEditTarget is null && _showSceneView && _sceneHovered && _playbackView == PlaybackView.Edit && !shift && !alt &&
             io->KeyCtrl == 0 && io->KeySuper == 0 && Pressed(ImGuiKey.ImGuiKey_F))
         {
             _sceneFocus = true;
@@ -141,8 +138,6 @@ internal sealed unsafe partial class EditorWindow
         }
         if (io->KeyCtrl != 0 || io->KeySuper != 0)
         {
-            if (TryHandleBranchEditingShortcuts())
-                return;
             HandleControlShortcuts(shift, alt);
             return;
         }
@@ -150,16 +145,32 @@ internal sealed unsafe partial class EditorWindow
         {
             if (Pressed(ImGuiKey.ImGuiKey_Semicolon)) OpenFindFloor();
             if (Pressed(ImGuiKey.ImGuiKey_F)) _openFindComment = true;
-            if (_activeCanvasPane != CanvasPane.Branch && Pressed(ImGuiKey.ImGuiKey_B)) ToggleBookmark();
-            if (Pressed(ImGuiKey.ImGuiKey_LeftArrow)) JumpToBookmark(previous: true);
-            if (Pressed(ImGuiKey.ImGuiKey_RightArrow)) JumpToBookmark(previous: false);
+            WithActiveTrack(() =>
+            {
+                if (!_document.IsBranchDocument && Pressed(ImGuiKey.ImGuiKey_B)) ToggleBookmark();
+                if (Pressed(ImGuiKey.ImGuiKey_LeftArrow)) JumpToBookmark(previous: true);
+                if (Pressed(ImGuiKey.ImGuiKey_RightArrow)) JumpToBookmark(previous: false);
+                if (_document.IsBranchDocument)
+                {
+                    if (Pressed(ImGuiKey.ImGuiKey_Comma)) TransformSelection(new(_applicationSettings.TrackRotationStep));
+                    if (Pressed(ImGuiKey.ImGuiKey_Period)) TransformSelection(new(-_applicationSettings.TrackRotationStep));
+                }
+            });
             if (Pressed(ImGuiKey.ImGuiKey_A)) SetManualPlayMode(!_manualPlay);
             if (Pressed(ImGuiKey.ImGuiKey_N)) SetNoFail(!_noFail);
             return;
         }
 
-        if (TryHandleBranchEditingShortcuts())
+        if (Pressed(ImGuiKey.ImGuiKey_P))
+        {
+            _queuedRateShortcut = PlaybackRate.Normal;
             return;
+        }
+        WithActiveTrack(() => HandleTrackShortcuts(shift));
+    }
+
+    private void HandleTrackShortcuts(bool shift)
+    {
         if (Pressed(ImGuiKey.ImGuiKey_LeftBracket)) ChangeEventPage(-1, shift);
         if (Pressed(ImGuiKey.ImGuiKey_RightBracket)) ChangeEventPage(1, shift);
         if (Pressed(ImGuiKey.ImGuiKey_UpArrow)) { if (shift) CycleEventInstance(-1); else CycleEvent(-1); }
@@ -170,23 +181,28 @@ internal sealed unsafe partial class EditorWindow
         if (Pressed(ImGuiKey.ImGuiKey_End)) MoveFloorSelection(_document.LastFloor, shift);
         if (Pressed(ImGuiKey.ImGuiKey_Minus) || Pressed(ImGuiKey.ImGuiKey_KeypadSubtract)) ZoomByKey(-1);
         if (Pressed(ImGuiKey.ImGuiKey_Equal) || Pressed(ImGuiKey.ImGuiKey_KeypadAdd)) ZoomByKey(1);
-        if (Pressed(ImGuiKey.ImGuiKey_P))
-        {
-            _queuedRateShortcut = PlaybackRate.Normal;
-            return;
-        }
         if (_playbackView == PlaybackView.Auto)
             return;
         if (Pressed(ImGuiKey.ImGuiKey_Escape))
         {
-            if (_playbackView == PlaybackView.Edit)
+            if (_document.IsBranchDocument)
             {
-                CancelFloorSelection();
+                _hasFloorSelection = false;
+                _rangeAnchor = null;
             }
+            else if (_playbackView == PlaybackView.Edit)
+                CancelFloorSelection();
             return;
         }
         if (Pressed(ImGuiKey.ImGuiKey_Delete)) DeleteSelection(backwards: false);
         if (Pressed(ImGuiKey.ImGuiKey_Backspace)) DeleteSelection(backwards: true);
+
+        if (_document.IsBranchDocument)
+        {
+            if (Pressed(ImGuiKey.ImGuiKey_Comma)) TransformSelection(new(90));
+            if (Pressed(ImGuiKey.ImGuiKey_Period)) TransformSelection(new(-90));
+            if (Pressed(ImGuiKey.ImGuiKey_Slash)) TransformSelection(new(180));
+        }
 
         if (_inspectDecoration || !_hasFloorSelection || _rangeAnchor is not null)
             return;
@@ -222,13 +238,26 @@ internal sealed unsafe partial class EditorWindow
             else Confirm(Open);
         }
         if (Pressed(ImGuiKey.ImGuiKey_S)) Save(shift);
-        if (shift && Pressed(ImGuiKey.ImGuiKey_B)) CreateBranchFromSelection();
+        if (shift && BranchEditTarget is null && Pressed(ImGuiKey.ImGuiKey_B)) CreateBranchFromSelection();
         if (shift && Pressed(ImGuiKey.ImGuiKey_M)) _showBranches = true;
-        if (Pressed(ImGuiKey.ImGuiKey_Z)) { CancelPropertyEdits(); if (shift) Redo(); else Undo(); }
-        if (Pressed(ImGuiKey.ImGuiKey_Y)) { CancelPropertyEdits(); Redo(); }
+        if (Pressed(ImGuiKey.ImGuiKey_Z)) ExecuteTrackEdit(shift ? TrackEditCommand.Redo : TrackEditCommand.Undo);
+        if (Pressed(ImGuiKey.ImGuiKey_Y)) ExecuteTrackEdit(TrackEditCommand.Redo);
         if (Pressed(ImGuiKey.ImGuiKey_Q)) RequestClose();
         if (Pressed(ImGuiKey.ImGuiKey_F)) { if (shift) OpenFindFloor(); else _showBrickNumbers = !_showBrickNumbers; }
         if (Pressed(ImGuiKey.ImGuiKey_P)) _queuedRateShortcut = PlaybackRate.Half;
+        if (Pressed(ImGuiKey.ImGuiKey_Minus)) ScaleUi(-0.1f);
+        if (Pressed(ImGuiKey.ImGuiKey_Equal)) ScaleUi(0.1f);
+        if (!shift && !alt)
+        {
+            if (Pressed(ImGuiKey.ImGuiKey_C)) ExecuteTrackEdit(TrackEditCommand.Copy);
+            if (Pressed(ImGuiKey.ImGuiKey_X)) ExecuteTrackEdit(TrackEditCommand.Cut);
+            if (Pressed(ImGuiKey.ImGuiKey_V)) ExecuteTrackEdit(TrackEditCommand.Paste);
+        }
+        WithActiveTrack(() => HandleTrackControlShortcuts(shift, alt));
+    }
+
+    private void HandleTrackControlShortcuts(bool shift, bool alt)
+    {
         if (Pressed(ImGuiKey.ImGuiKey_LeftArrow)) MoveFloorSelection(0, shift);
         if (Pressed(ImGuiKey.ImGuiKey_RightArrow)) MoveFloorSelection(_document.LastFloor, shift);
 
@@ -236,11 +265,12 @@ internal sealed unsafe partial class EditorWindow
         int[] categories = AvailableCategories().ToArray();
         if (!shift && !alt && number >= 0 && number < categories.Length)
             SelectCategory(categories[number]);
-        if (Pressed(ImGuiKey.ImGuiKey_Minus)) ScaleUi(-0.1f);
-        if (Pressed(ImGuiKey.ImGuiKey_Equal)) ScaleUi(0.1f);
-        if (Pressed(ImGuiKey.ImGuiKey_C)) CopySelection(shift || alt, alt, cut: false);
-        if (Pressed(ImGuiKey.ImGuiKey_X)) CopySelection(shift || alt, alt, cut: true);
-        if (Pressed(ImGuiKey.ImGuiKey_V)) PasteSelection(events: shift, includeDecorations: !alt);
+        if (shift || alt)
+        {
+            if (Pressed(ImGuiKey.ImGuiKey_C)) CopySelection(events: true, allOfType: alt, cut: false);
+            if (Pressed(ImGuiKey.ImGuiKey_X)) CopySelection(events: true, allOfType: alt, cut: true);
+            if (Pressed(ImGuiKey.ImGuiKey_V)) PasteSelection(events: shift, includeDecorations: !alt);
+        }
         if (Pressed(ImGuiKey.ImGuiKey_D) && _inspectDecoration)
             _document.PasteDecorations(_selectedDecorations);
         if (!alt && Pressed(ImGuiKey.ImGuiKey_L))
@@ -251,7 +281,7 @@ internal sealed unsafe partial class EditorWindow
             else
                 TransformSelection(shift ? TrackTransform.VerticalFlip : TrackTransform.HorizontalFlip);
         }
-        if (!alt || _applicationSettings.FineTrackRotation)
+        if (!alt || _applicationSettings.FineTrackRotation || _document.IsBranchDocument)
         {
             double step = alt ? _applicationSettings.TrackRotationStep : 90;
             if (Pressed(ImGuiKey.ImGuiKey_Comma)) TransformSelection(new(step));
@@ -287,7 +317,7 @@ internal sealed unsafe partial class EditorWindow
 
     private void MoveFloorSelection(int floor, bool extend)
     {
-        int anchor = _rangeAnchor ?? _floor;
+        int? anchor = _hasFloorSelection ? _rangeAnchor ?? _floor : null;
         SelectFloor(floor, true);
         if (extend && anchor != _floor)
             _rangeAnchor = anchor;
@@ -342,7 +372,7 @@ internal sealed unsafe partial class EditorWindow
         var (first, last) = FloorRange;
         if (_decorationClipboard is { } decorations)
         {
-            if (events || decorations.Length == 0) return;
+            if (_document.IsBranchDocument || events || decorations.Length == 0) return;
             if (_hasFloorSelection && !_inspectDecoration)
                 _document.PasteDecorationsOnTiles(decorations, first, last);
             else
@@ -356,11 +386,11 @@ internal sealed unsafe partial class EditorWindow
             _document.PasteTileContents(first, last, clipboard, includeDecorations, overwrite: false, catalog: _catalog);
             return;
         }
-        if (_pathLocked && !clipboard.IsSingle)
+        if (!_document.IsBranchDocument && _pathLocked && !clipboard.IsSingle)
             return;
         if (_document.PasteTiles(first, last, clipboard, includeDecorations, _catalog) is not int selected)
             return;
-        if (!clipboard.IsSingle)
+        if (!_document.IsBranchDocument && !clipboard.IsSingle)
             _pendingTiles.Clear();
         SelectFloor(selected, true);
         if (clipboard.IsSingle && _document.Events(selected).FirstOrDefault() is { } pasted)
@@ -372,18 +402,18 @@ internal sealed unsafe partial class EditorWindow
 
     private void DeleteFloorRange(int first, int last, int select, bool center = false)
     {
-        if (_pathLocked || first < 1 || last > _document.LastFloor || first > last)
+        if ((!_document.IsBranchDocument && _pathLocked) || first < 1 || last > _document.LastFloor || first > last)
             return;
-        _pendingTiles.Clear();
+        if (!_document.IsBranchDocument) _pendingTiles.Clear();
         _document.DeleteTiles(first, last);
         SelectFloor(select, center);
     }
 
     private void TransformSelection(TrackTransform transform)
     {
-        if (_pathLocked || !_hasFloorSelection || _inspectDecoration)
+        if (!_hasFloorSelection || _inspectDecoration || (!_document.IsBranchDocument && _pathLocked))
             return;
-        _pendingTiles.Clear();
+        if (!_document.IsBranchDocument) _pendingTiles.Clear();
         var (first, last) = FloorRange;
         _document.TransformTiles(first, last, transform.Angle, _applicationSettings.SyncTrackEventPositions ? transform : null);
     }
@@ -454,6 +484,12 @@ internal sealed unsafe partial class EditorWindow
         }
         if (ImGui.BeginPopupModal(popup) == 0)
             return;
+        WithActiveTrack(DrawFindCommentContents);
+        ImGui.EndPopup();
+    }
+
+    private void DrawFindCommentContents()
+    {
         if (EditText("##comment-search", L.T("SearchComment"), _commentSearch, true) is { } search)
             _commentSearch = search;
         if (ImGui.BeginChild("##comments", WidgetDraw.V2(340, 195)) != 0)
@@ -477,7 +513,6 @@ internal sealed unsafe partial class EditorWindow
         ImGui.EndChild();
         if (ImGui.Button(L.T("Close"), default) != 0 || Pressed(ImGuiKey.ImGuiKey_Escape))
             ImGui.CloseCurrentPopup();
-        ImGui.EndPopup();
     }
 
     private void ToggleBookmark()
@@ -497,9 +532,9 @@ internal sealed unsafe partial class EditorWindow
         SelectFloor(next, true);
     }
 
-    private void StartFromShortcut(PlaybackRate rate = PlaybackRate.Normal, bool fromBranch = false)
+    private void StartFromShortcut(PlaybackRate rate = PlaybackRate.Normal)
     {
-        if (fromBranch && _playbackView == PlaybackView.Edit && _branchEditor is { } branch)
+        if (_playbackView == PlaybackView.Edit && BranchEditTarget is { } branch)
         {
             int floor = _branchHasFloorSelection ? BranchFloorRange.First : 0;
             SwitchPlaybackView(PlaybackView.Auto, rate, branchStart: (branch, floor));

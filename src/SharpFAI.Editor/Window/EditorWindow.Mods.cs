@@ -17,10 +17,11 @@ internal sealed partial class EditorWindow
             Culture = () => L.Language,
             ChartAntennaTypes = GetChartAntennaTypes,
         };
-        _modUi = new(host, () => ModContext(false), fullscreen =>
+        _modUi = new(host, () => ModContext(snapshot: false, activeTrack: true), fullscreen =>
         {
             if (_windowMode.IsFullscreen != fullscreen) _windowMode.RequestToggle();
-        }, ModTransport, CommitModEdit, () => ModContext(true));
+        }, ModTransport, (revision, edit) => CommitModEdit(revision, edit, activeTrack: true),
+            () => ModContext(snapshot: true, activeTrack: true));
         var inspection = new ModEditorInspection(this, _modUi);
         var resolveUiService = host.ExternalService;
         host.ExternalService = type =>
@@ -33,16 +34,22 @@ internal sealed partial class EditorWindow
         _modUi.Initialize();
     }
 
-    private EditResult CommitModEdit(ChartRevision revision, ChartEditRequest edit)
+    private EditResult CommitModEdit(ChartRevision revision, ChartEditRequest edit, bool activeTrack = false)
     {
         if (_playbackView != PlaybackView.Edit || _videoExport?.Request is not null) return EditResult.Invalid;
         FinishNumericEdit();
+        if (activeTrack && BranchEditTarget is { } branch)
+        {
+            EditResult branchResult = branch.ApplyModEdits(revision, edit);
+            if (branchResult == EditResult.Applied) ClampBranchSelection();
+            return branchResult;
+        }
         EditResult result = _document.ApplyModEdits(revision, edit);
         if (result == EditResult.Applied) ClampSelection();
         return result;
     }
 
-    private CommandContext ModContext(bool snapshot)
+    private CommandContext ModContext(bool snapshot, bool activeTrack = false)
     {
         PlaybackMode mode = _playbackView switch
         {
@@ -51,8 +58,12 @@ internal sealed partial class EditorWindow
             PlaybackView.Manual => PlaybackMode.Manual,
             _ => PlaybackMode.Edit,
         };
-        return new(_document.ModView(_floor, snapshot), new(mode, _playback?.PlayTime ?? 0,
-            _playback?.Duration ?? 0, _playback?.CurrentIndex ?? _floor, _playback?.IsPlaying == true));
+        bool branch = activeTrack && BranchEditTarget is not null;
+        var document = branch ? _branchEditor! : _document;
+        var renderer = branch ? _branchPlayback : _playback;
+        int floor = branch ? _branchFloor : _floor;
+        return new(document.ModView(floor, snapshot), new(mode, renderer?.PlayTime ?? 0,
+            renderer?.Duration ?? 0, renderer?.CurrentIndex ?? floor, renderer?.IsPlaying == true));
     }
 
     private void TickMods() => _modUi?.Tick(new(new(ClientSize.X, ClientSize.Y),

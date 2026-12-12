@@ -99,7 +99,7 @@ public sealed class PlaybackTransportTests
 
         void Toggle()
         {
-            if (shortcut) Call(editor, "StartFromShortcut", rate, false);
+            if (shortcut) Call(editor, "StartFromShortcut", rate);
             else Call(editor, "TogglePlaybackTransport", rate, null);
         }
     }
@@ -168,7 +168,9 @@ public sealed class PlaybackTransportTests
             Set(editor, "_branchEditor", EditorDocument.CreateBranchDocument(null, track.Source));
             Set(editor, "_activeBranchId", track.Id);
             Set(editor, "_branchHasFloorSelection", true);
-            Set(editor, "_branchCanvasFocused", true);
+            Set(editor, "_showBranchCanvas", true);
+            var pane = typeof(EditorWindow).GetField("_activeCanvasPane", PrivateInstance)!;
+            pane.SetValue(editor, Enum.Parse(pane.FieldType, "Branch"));
             Set(editor, "_branchFloor", 6);
             double mainEnd = main.Duration;
 
@@ -383,6 +385,9 @@ public sealed class PlaybackTransportTests
         Set(editor, "_playbackClock", new Stopwatch());
         Set(editor, "_applicationSettings", ApplicationSettings.PlayerDefaults);
         Set(editor, "_branchEditor", branchDocument);
+        Set(editor, "_showBranchCanvas", true);
+        var pane = typeof(EditorWindow).GetField("_activeCanvasPane", PrivateInstance)!;
+        pane.SetValue(editor, Enum.Parse(pane.FieldType, "Branch"));
         Set(editor, "_activeBranchId", track.Id);
         Set(editor, "_branchPlayback", branch);
         Set(editor, "_branchFloor", 1);

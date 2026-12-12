@@ -537,9 +537,10 @@ internal sealed unsafe partial class EditorWindow
         ImGui.SetNextItemWidth(90 * _uiScale);
         bool submitted = DrawArbitraryAngleInput(out bool valid);
         ImGui.SameLine();
-        ImGui.BeginDisabled((byte)(valid && _hasFloorSelection ? 0 : 1));
-        if (ImGui.Button(L.T("AddTile"), default) != 0 || submitted && valid && _hasFloorSelection)
-            InsertArbitraryAngle();
+        bool selected = BranchEditTarget is null ? _hasFloorSelection : _branchHasFloorSelection;
+        ImGui.BeginDisabled((byte)(valid && selected ? 0 : 1));
+        if (ImGui.Button(L.T("AddTile"), default) != 0 || submitted && valid && selected)
+            WithActiveTrack(InsertArbitraryAngle);
         ImGui.EndDisabled();
         ImGui.End();
     }

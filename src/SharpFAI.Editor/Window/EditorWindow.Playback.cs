@@ -971,9 +971,10 @@ internal sealed unsafe partial class EditorWindow
         if (_playbackView == PlaybackView.Edit)
             return;
 
-        int? floor = _displayedRevision?.Document == _document && _playback is { Level: not null } renderer
+        bool branchActive = BranchEditTarget is not null;
+        int? floor = !branchActive && _displayedRevision?.Document == _document && _playback is { Level: not null } renderer
             ? Math.Clamp(renderer.CurrentIndex, 0, _document.LastFloor) : null;
-        KeepBranchViewOnReturnToEdit(selectPlaybackFloor);
+        KeepBranchViewOnReturnToEdit(branchActive && selectPlaybackFloor);
         SwitchPlaybackView(PlaybackView.Edit);
         if (floor is int index)
         {

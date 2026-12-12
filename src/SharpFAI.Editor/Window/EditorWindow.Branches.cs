@@ -52,7 +52,10 @@ internal sealed unsafe partial class EditorWindow
     private void OpenBranch(string id)
     {
         if (_activeBranchId == id && _branchEditor is not null)
+        {
+            _focusBranchCanvas = _showBranchCanvas = true;
             return;
+        }
         EditorDocument main = _branchMain ?? _document;
         if (_branchMain is not null && !CommitActiveBranch())
             return;
@@ -78,8 +81,10 @@ internal sealed unsafe partial class EditorWindow
         _branchFloor = 0;
         _branchHasFloorSelection = true;
         _branchRangeAnchor = null;
+        _branchEventType = null;
+        _branchEventPage = 0;
         _showBranches = true;
-        _showBranchCanvas = true;
+        _focusBranchCanvas = _showBranchCanvas = true;
         if (previous is not null)
             DisposeBranchPlayback();
     }
@@ -101,7 +106,11 @@ internal sealed unsafe partial class EditorWindow
     {
         if (!CommitActiveBranch())
             return false;
+        _focusBranchCanvas = false;
         _activeCanvasPane = CanvasPane.Main;
+        ImGui.SetWindowFocus(_glassPreferences.WindowedCanvas
+            ? _glassPreferences.CanvasMaximized ? MaximizedCanvasWindow : WindowedCanvasWindow
+            : CanvasWindow);
         return true;
     }
 
@@ -116,6 +125,7 @@ internal sealed unsafe partial class EditorWindow
         _deleteBranchId = null;
         _branchFileStatus = null;
         _showBranchCanvas = false;
+        _focusBranchCanvas = false;
     }
 
     private void CloseBranchSession()

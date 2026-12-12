@@ -19,7 +19,7 @@ internal sealed unsafe partial class EditorWindow
     private enum TrackEditCommand { Undo, Redo, Copy, Cut, Paste, Delete }
 
     private CanvasPane _activeCanvasPane;
-    private bool _branchCanvasFocused;
+    private bool _focusBranchCanvas;
     private LevelRenderer? _branchPlayback;
     private int _branchLoadedVersion = -1;
     private double _branchLoadedPlaybackRate;
@@ -59,30 +59,72 @@ internal sealed unsafe partial class EditorWindow
             return;
         ImGui.SetNextWindowSize(WidgetDraw.V2(720 * _uiScale, 560 * _uiScale),
             (int)ImGuiCond.ImGuiCond_FirstUseEver);
+        if (_focusBranchCanvas)
+        {
+            ImGui.SetNextWindowFocus();
+            _focusBranchCanvas = false;
+        }
         bool visible = ImGui.Begin(BranchCanvasWindow, ref _showBranchCanvas) != 0;
-        _branchCanvasFocused = ImGui.IsWindowFocused((int)ImGuiFocusedFlags.ImGuiFocusedFlags_RootAndChildWindows) != 0;
         if (visible)
         {
-            if (ImGui.IsWindowHovered(0) != 0 && ImGui.IsMouseClicked(0, 0) != 0)
+            if (ImGui.IsWindowFocused((int)ImGuiFocusedFlags.ImGuiFocusedFlags_ChildWindows) != 0 ||
+                ImGui.IsWindowHovered(0) != 0 && ImGui.IsMouseClicked(0, 0) != 0)
                 _activeCanvasPane = CanvasPane.Branch;
             DrawBranchCanvas();
         }
         ImGui.End();
+        if (!_showBranchCanvas)
+            _activeCanvasPane = CanvasPane.Main;
+    }
+
+    private void UpdateCanvasEditTargetFromFocus()
+    {
+        if (!_showBranchCanvas || _branchEditor is null)
+        {
+            _activeCanvasPane = CanvasPane.Main;
+            return;
+        }
+        if (_canvasOnly || _focusBranchCanvas) return;
+
+        var branch = ImGui.FindWindowByName(BranchCanvasWindow);
+        var main = ImGui.FindWindowByName(_glassPreferences.WindowedCanvas
+            ? _glassPreferences.CanvasMaximized ? MaximizedCanvasWindow : WindowedCanvasWindow
+            : CanvasWindow);
+        var settings = _showSettings ? ImGui.FindWindowByName(SettingsWindow) : null;
+        var decorations = _showDecorations ? ImGui.FindWindowByName(DecorationsWindow) : null;
+        for (var window = ImGui.GetCurrentContext()->NavWindow; window != null; window = window->ParentWindow)
+        {
+            if (window == branch)
+            {
+                _activeCanvasPane = CanvasPane.Branch;
+                return;
+            }
+            if (window == main || window == settings || window == decorations)
+            {
+                _activeCanvasPane = CanvasPane.Main;
+                return;
+            }
+        }
     }
 
     private void DrawInspectorInActiveCanvas()
     {
-        if (_activeCanvasPane == CanvasPane.Branch && _branchEditor is not null)
-            WithBranchEditingContext(DrawInspector);
-        else
-            DrawInspector();
+        WithActiveTrack(DrawInspector);
     }
 
     private float DrawEventPaletteInActiveCanvas(float timelineHeight)
     {
-        if (_activeCanvasPane == CanvasPane.Branch && _branchEditor is not null)
+        if (BranchEditTarget is not null)
             return WithBranchEditingContext(() => DrawEventPalette(timelineHeight));
         return DrawEventPalette(timelineHeight);
+    }
+
+    private void WithActiveTrack(Action action)
+    {
+        if (BranchEditTarget is not null)
+            WithBranchEditingContext(action);
+        else
+            action();
     }
 
     private void WithBranchEditingContext(Action action)
@@ -307,9 +349,6 @@ internal sealed unsafe partial class EditorWindow
     {
         if (_branchEditor is null || ActiveBranch is not { } branch)
             return;
-        if (ImGui.IsWindowHovered(0) != 0 && ImGui.IsMouseClicked(0, 0) != 0)
-            _activeCanvasPane = CanvasPane.Branch;
-
         ImGui.TextUnformatted(L.IsChinese ? "分轨打击音" : "Branch hitsound");
         ImGui.SameLine();
         ImGui.SetNextItemWidth(120 * _uiScale);
@@ -345,6 +384,9 @@ internal sealed unsafe partial class EditorWindow
             _branchHeight / Math.Max(1, end.y - origin.y));
         Vector2 cursor = new((io->MousePos.x - origin.x) * scale.X, (io->MousePos.y - origin.y) * scale.Y);
         Vector2 delta = new(io->MouseDelta.x * scale.X, io->MouseDelta.y * scale.Y);
+        if (_branchHasFloorSelection && _branchRangeAnchor is not null)
+            DrawSpeedContext(_branchEditor, BranchFloorRange, _branchHovered && ImGui.IsMouseClicked(1, 0) != 0
+                ? renderer.PickFloor(cursor) : -1);
         if (_branchHovered && io->MouseWheel != 0)
             renderer.Zoom(io->MouseWheel, cursor);
         if (_branchHovered && ImGui.IsMouseClicked(0, 0) != 0)
@@ -567,7 +609,8 @@ internal sealed unsafe partial class EditorWindow
         return true;
     }
 
-    private EditorDocument? BranchEditTarget => _activeCanvasPane == CanvasPane.Branch ? _branchEditor : null;
+    private EditorDocument? BranchEditTarget =>
+        !_canvasOnly && _showBranchCanvas && _activeCanvasPane == CanvasPane.Branch ? _branchEditor : null;
 
     private void ExecuteTrackEdit(TrackEditCommand command)
     {
@@ -613,120 +656,6 @@ internal sealed unsafe partial class EditorWindow
         }
     }
 
-    private bool TryHandleBranchEditingShortcuts()
-    {
-        if (BranchEditTarget is not { } editor)
-            return false;
-        ImGuiIO* io = ImGui.GetIO();
-        bool ctrl = io->KeyCtrl != 0 || io->KeySuper != 0;
-        bool shift = io->KeyShift != 0;
-        bool alt = io->KeyAlt != 0;
-        if (alt)
-        {
-            double step = _applicationSettings.TrackRotationStep;
-            if (Pressed(ImGuiKey.ImGuiKey_Comma)) { TransformBranchSelection(new(step)); return true; }
-            if (Pressed(ImGuiKey.ImGuiKey_Period)) { TransformBranchSelection(new(-step)); return true; }
-            return false;
-        }
-        if (ctrl)
-        {
-            if (Pressed(ImGuiKey.ImGuiKey_Z))
-            {
-                ExecuteTrackEdit(shift ? TrackEditCommand.Redo : TrackEditCommand.Undo);
-                return true;
-            }
-            if (Pressed(ImGuiKey.ImGuiKey_Y))
-            {
-                ExecuteTrackEdit(TrackEditCommand.Redo);
-                return true;
-            }
-            if (Pressed(ImGuiKey.ImGuiKey_L))
-            {
-                TransformBranchSelection(shift ? TrackTransform.VerticalFlip : TrackTransform.HorizontalFlip);
-                return true;
-            }
-            if (Pressed(ImGuiKey.ImGuiKey_Delete) || Pressed(ImGuiKey.ImGuiKey_Backspace))
-            {
-                ExecuteTrackEdit(TrackEditCommand.Delete);
-                return true;
-            }
-            if (Pressed(ImGuiKey.ImGuiKey_C))
-            {
-                ExecuteTrackEdit(TrackEditCommand.Copy);
-                return true;
-            }
-            if (Pressed(ImGuiKey.ImGuiKey_X))
-            {
-                ExecuteTrackEdit(TrackEditCommand.Cut);
-                return true;
-            }
-            if (Pressed(ImGuiKey.ImGuiKey_V))
-            {
-                ExecuteTrackEdit(TrackEditCommand.Paste);
-                return true;
-            }
-            return false;
-        }
-        if (Pressed(ImGuiKey.ImGuiKey_Escape))
-        {
-            _branchHasFloorSelection = false;
-            _branchRangeAnchor = null;
-            return true;
-        }
-        if (Pressed(ImGuiKey.ImGuiKey_LeftArrow)) { MoveBranchFloorSelection(_branchFloor - 1, shift); return true; }
-        if (Pressed(ImGuiKey.ImGuiKey_RightArrow)) { MoveBranchFloorSelection(_branchFloor + 1, shift); return true; }
-        if (Pressed(ImGuiKey.ImGuiKey_Home)) { MoveBranchFloorSelection(0, shift); return true; }
-        if (Pressed(ImGuiKey.ImGuiKey_End)) { MoveBranchFloorSelection(editor.LastFloor, shift); return true; }
-        if (Pressed(ImGuiKey.ImGuiKey_Delete) || Pressed(ImGuiKey.ImGuiKey_Backspace))
-        {
-            ExecuteTrackEdit(TrackEditCommand.Delete);
-            return true;
-        }
-        if (!_branchHasFloorSelection)
-            return false;
-        if (Pressed(ImGuiKey.ImGuiKey_Tab)) { InsertBranchTile(999); return true; }
-        if (Pressed(ImGuiKey.ImGuiKey_F5)) { InsertBranchPolygon(5, shift); return true; }
-        if (Pressed(ImGuiKey.ImGuiKey_F7)) { InsertBranchPolygon(7, shift); return true; }
-        foreach (var direction in Directions)
-            if (Pressed(direction.Key))
-            {
-                InsertBranchTile(direction.AngleFor(FineDirections));
-                return true;
-            }
-        if (Pressed(ImGuiKey.ImGuiKey_X)) { InsertBranchTile(270); return true; }
-        if (Pressed(ImGuiKey.ImGuiKey_Comma))
-        {
-            TransformBranchSelection(new(90));
-            return true;
-        }
-        if (Pressed(ImGuiKey.ImGuiKey_Period))
-        {
-            TransformBranchSelection(new(-90));
-            return true;
-        }
-        if (Pressed(ImGuiKey.ImGuiKey_Slash)) { TransformBranchSelection(new(180)); return true; }
-        int eventNumber = PressedNumber();
-        if (eventNumber >= 0)
-        {
-            WithBranchEditingContext(() =>
-            {
-                string[] events = AvailableEvents().ToArray();
-                if (eventNumber < events.Length)
-                    ActivatePaletteEvent(events[eventNumber]);
-            });
-            return true;
-        }
-        return false;
-    }
-
-    private void MoveBranchFloorSelection(int floor, bool extend)
-    {
-        int? anchor = extend && _branchHasFloorSelection ? _branchRangeAnchor ?? _branchFloor : null;
-        SelectBranchFloor(floor, false);
-        if (anchor != _branchFloor && anchor is not null)
-            _branchRangeAnchor = anchor;
-    }
-
     private void SelectBranchFloor(int floor, bool extend)
     {
         if (_branchEditor is null)
@@ -765,35 +694,6 @@ internal sealed unsafe partial class EditorWindow
         _branchFloor = Math.Clamp(first - 1, 0, editor.LastFloor);
         _branchRangeAnchor = null;
         _branchHasFloorSelection = true;
-        _branchSelectedFloor = -1;
-    }
-
-    private void TransformBranchSelection(TrackTransform transform)
-    {
-        if (_branchEditor is not { } editor || !_branchHasFloorSelection)
-            return;
-        var range = BranchFloorRange;
-        editor.TransformTiles(range.First, range.Last, transform.Angle, transform);
-        _branchSelectedFloor = -1;
-    }
-
-    private void InsertBranchPolygon(int sides, bool reverse)
-    {
-        if (_branchEditor is not { } editor || !_branchHasFloorSelection)
-            return;
-        double heading = editor.IncomingAngle(_branchFloor);
-        double turn = (reverse ? -1 : 1) * 360.0 / sides;
-        var angles = new double[sides];
-        for (int i = 0; i < sides; i++)
-        {
-            heading = (heading + turn + 360) % 360;
-            angles[i] = heading;
-        }
-        if (!editor.CanInsertTiles(_branchFloor, angles))
-            return;
-        editor.InsertTiles(_branchFloor, angles);
-        _branchFloor += sides;
-        _branchRangeAnchor = null;
         _branchSelectedFloor = -1;
     }
 

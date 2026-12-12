@@ -18,6 +18,7 @@ public sealed class TestApplicationSettings
         var settings = new ApplicationSettings
         {
             VSync = true, WindowMode = ApplicationWindowMode.Fullscreen, FrameLimit = 144, ShowFrameRate = false,
+            WindowResolution = new(1920, 1080),
             FirePlanetColor = "#AD15E0", IcePlanetColor = "#39FF88",
             VisibleDecorations = DecorationKinds.Image | DecorationKinds.Planet,
             MasterVolume = 50, MusicVolume = 70, HitsoundVolume = 25, AudioMonitorPeakCount = 8,
@@ -42,7 +43,8 @@ public sealed class TestApplicationSettings
     {
         string path = Path.Combine(_directory.FullName, "settings.json");
         File.WriteAllText(path, """
-            {"WindowMode":99,"FrameLimit":10,"MasterVolume":-3,"MusicVolume":101,"HitsoundVolume":63,"Language":"bad",
+            {"WindowMode":99,"WindowResolution":{"Width":1920,"Height":0},
+             "FrameLimit":10,"MasterVolume":-3,"MusicVolume":101,"HitsoundVolume":63,"Language":"bad",
              "DecorationTexturePercent":0,"DecorationTextureMaxSize":-1,"PlanetTrailPercent":250,"AudioMonitorPeakCount":12,
              "FirePlanetColor":"a123c9","IcePlanetColor":"invalid","VisibleDecorations":257}
             """);
