@@ -51,12 +51,12 @@ internal static class EventSoundMix
         return frames == 0 ? null : new(2, Rate, frames, () => new Reader(fixedSounds, triggered, frames));
     }
 
-    private sealed class Reader(Index sounds, Func<Index>? triggered, long length) : AudioFrameReader
+    private sealed class Reader(Index sounds, Func<Index>? triggered, long length) : FloatAudioReader
     {
-        private readonly Dictionary<Voice, AudioSampleWindow> _windows = [];
+        private readonly Dictionary<Voice, MixSampleWindow> _windows = [];
         private HashSet<DecodedAudio>? _unreadable;
         private long _position;
-        private float[] _mix = [];
+        protected override int Channels => 2;
         public override long Position => _position;
         public override void Seek(long frame)
         {
@@ -69,31 +69,29 @@ internal static class EventSoundMix
             _windows.Clear();
             _unreadable?.Clear();
         }
-        public override int Read(Span<short> samples)
+        public override int ReadFloat(Span<float> samples)
         {
             int count = (int)Math.Min(samples.Length / 2, length - _position);
             if (count <= 0) return 0;
-            int size = count * 2;
-            if (_mix.Length < size) _mix = new float[size]; else Array.Clear(_mix, 0, size);
+            var mix = samples[..(count * 2)];
+            mix.Clear();
             long end = _position + count;
-            Mix(sounds, 0, sounds.Voices.Length, end);
-            if (triggered?.Invoke() is { } live) Mix(live, 0, live.Voices.Length, end);
-            for (int i = 0; i < size; i++)
-                samples[i] = (short)MathF.Round(Math.Clamp(_mix[i], short.MinValue, short.MaxValue));
+            Mix(sounds, 0, sounds.Voices.Length, end, mix);
+            if (triggered?.Invoke() is { } live) Mix(live, 0, live.Voices.Length, end, mix);
             _position = end;
             return count;
         }
 
-        private void Mix(Index index, int lo, int hi, long end)
+        private void Mix(Index index, int lo, int hi, long end, Span<float> mix)
         {
             if (lo >= hi || index.Voices[lo].Start >= end) return;
             int mid = lo + (hi - lo) / 2;
             if (index.Ends[mid] <= _position) return;
-            Mix(index, lo, mid, end);
+            Mix(index, lo, mid, end, mix);
             var v = index.Voices[mid];
             if (v.End > _position && v.Start < end && _unreadable?.Contains(v.Clip) != true)
             {
-                try { Add(v, end); }
+                try { Add(v, end, mix); }
                 catch (Exception ex) when (v.Clip.IsStreamed && ex is (IOException or UnauthorizedAccessException or InvalidDataException))
                 {
                     // A chart asset can disappear after probing but before its first sample is requested.
@@ -102,18 +100,19 @@ internal static class EventSoundMix
                     if (_windows.Remove(v, out var window)) window.Dispose();
                 }
             }
-            Mix(index, mid + 1, hi, end);
+            Mix(index, mid + 1, hi, end, mix);
         }
 
-        private void Add(Voice v, long end)
+        private void Add(Voice v, long end, Span<float> mix)
         {
             long first = Math.Max(_position, v.Start), last = Math.Min(end, v.End);
             int channels = v.Clip.Channels;
             long frames = v.Clip.FrameCount;
-            AudioSampleWindow? window = null;
+            MixSampleWindow? window = null;
             if (v.Clip.IsStreamed && !_windows.TryGetValue(v, out window))
                 _windows.Add(v, window = new(v.Clip));
-            ReadOnlySpan<short> data = window is null ? MemoryMarshal.Cast<byte, short>(v.Clip.Pcm) : default;
+            ReadOnlySpan<short> pcm = window is null ? MemoryMarshal.Cast<byte, short>(v.Clip.Pcm) : default;
+            ReadOnlySpan<float> data = default;
             long baseFrame = 0;
             int dest = (int)(first - _position) * 2;
             for (long i = first; i < last; i++, dest += 2)
@@ -130,17 +129,17 @@ internal static class EventSoundMix
                     if (data.Length / channels <= b - a) break;
                 }
                 int left = (int)(a - baseFrame) * channels, next = (int)(b - baseFrame) * channels;
-                float mix = (float)(position - a);
-                float l = data[left] + (data[next] - data[left]) * mix;
-                float r = channels == 1 ? l : data[left + 1] + (data[next + 1] - data[left + 1]) * mix;
+                float fraction = (float)(position - a);
+                float l = Sample(pcm, data, left, next, fraction);
+                float r = channels == 1 ? l : Sample(pcm, data, left + 1, next + 1, fraction);
                 float gl = v.Gain, gr = v.Gain;
                 if (v.ProtectAttack)
                 {
-                    gl *= Math.Max(0, 1 - Math.Abs(_mix[dest]) / 32768);
-                    gr *= Math.Max(0, 1 - Math.Abs(_mix[dest + 1]) / 32768);
+                    gl *= Math.Max(0, 1 - Math.Abs(mix[dest]));
+                    gr *= Math.Max(0, 1 - Math.Abs(mix[dest + 1]));
                 }
-                _mix[dest] += l * gl;
-                _mix[dest + 1] += r * gr;
+                mix[dest] += l * gl;
+                mix[dest + 1] += r * gr;
             }
             if (window is not null && last == v.End)
             {
@@ -148,5 +147,9 @@ internal static class EventSoundMix
                 window.Dispose();
             }
         }
+
+        private static float Sample(ReadOnlySpan<short> pcm, ReadOnlySpan<float> data, int first, int next, float fraction) =>
+            data.IsEmpty ? (pcm[first] + (pcm[next] - pcm[first]) * fraction) / 32768f
+                : data[first] + (data[next] - data[first]) * fraction;
     }
 }

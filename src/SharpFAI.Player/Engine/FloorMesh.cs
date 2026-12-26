@@ -266,10 +266,38 @@ public sealed class FloorMesh
         else
         {
             GetPositions(Angle0Degrees, Angle1Degrees, width, length, curvaturePoints);
+            if (pathOverlaps && shortAngle < Angle5)
+                RepairDegenerateInset();
             GenerateMesh();
         }
 
         return CreateResult();
+    }
+
+    private void RepairDegenerateInset()
+    {
+        // Near a U-turn, almost parallel inset lines can intersect far outside the tile.
+        // Keep the original perimeter and shadow, and collapse only the invalid interior
+        // onto the same two-point spine used by an exact U-turn.
+        float radiusSquared = length * length + width * width;
+        bool Outside(List<Vector2> ring)
+        {
+            foreach (var point in ring)
+                if (!(point.LengthSquared() <= radiusSquared + 1e-4f)) return true;
+            return false;
+        }
+        if (!Outside(mainPolygon1) && !Outside(mainPolygon2) && !Outside(mainPolygon3)) return;
+
+        mainPolygon1 = [Normalized(vector + vector3) * (length - width), origin];
+        mainPolygon2.Clear();
+        mainPolygon3.Clear();
+        mainPolygon0Conn.Clear();
+        mainPolygon1Conn.Clear();
+        mainPolygon2Conn.Clear();
+        for (int i = 0; i < mainPolygon0.Count; i++)
+            mainPolygon0Conn.Add(i >= cornerPointIndex && i < cornerPointIndex + cwCornerPoints.Count ? 1 : 0);
+        insetDistance0 = width;
+        insetDistance1 = insetDistance2 = 0f;
     }
 
     private FloorMeshResult CreateResult()

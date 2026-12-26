@@ -1,6 +1,7 @@
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using SharpFAI.Player.Engine;
+using SharpFAI.Player.Engine.Audio;
 using SharpFAI.ModApi;
 using SharpFAI.Player.ModSupport;
 using System.Diagnostics;
@@ -82,16 +83,25 @@ internal sealed class VideoExportSession(LevelRenderer renderer) : IDisposable
             return;
         }
 
-        if (_exportFrame >= _exportFrameCount)
-        {
-            FinishExport(request);
-            return;
-        }
-
         VideoReadback readback = _videoReadback!;
         VideoFrameWriter writer = _videoWriter!;
         long batchStart = Stopwatch.GetTimestamp();
-        while (budget-- > 0 && _exportFrame < _exportFrameCount && !writer.Failed)
+        if (_interactive)
+        {
+            while (writer.CanAcceptFrame && !writer.Failed && readback.HasReadyFrame())
+            {
+                writer.Enqueue(readback.Take());
+                if (Stopwatch.GetElapsedTime(batchStart).TotalMilliseconds >= 12.0)
+                    return;
+            }
+        }
+        if (_exportFrame >= _exportFrameCount)
+        {
+            if (!_interactive || readback.Pending == 0 || writer.Failed)
+                FinishExport(request);
+            return;
+        }
+        while (budget-- > 0 && _exportFrame < _exportFrameCount && !writer.Failed && !readback.Full)
         {
             if (_prerollRemaining > 0)
             {
@@ -109,7 +119,7 @@ internal sealed class VideoExportSession(LevelRenderer renderer) : IDisposable
 
             _videoColorConverter?.Pack(_exportColor);
             readback.Submit();
-            if (readback.Full)
+            if (!_interactive && readback.Full)
                 writer.Enqueue(readback.Take());
 
             _exportFrame++;
@@ -150,6 +160,7 @@ internal sealed class VideoExportSession(LevelRenderer renderer) : IDisposable
         double musicStart = _exportTiming.Start;
         double hitsoundStart = musicStart / _renderer.PlaybackRate;
         double audioWarmup = (_exportTiming.Start - _exportTiming.TimeAt(-_exportTiming.PrerollFrames)) / _renderer.PlaybackRate;
+        audioWarmup = Math.Min(hitsoundStart, Math.Max(audioWarmup, MasterMix.WarmupSeconds));
         if (music is null && musicPath is not null && File.Exists(musicPath) && !VideoExporter.IsVideoPath(musicPath))
         {
             double lead = audioWarmup * _renderer.PlaybackRate;
@@ -173,8 +184,8 @@ internal sealed class VideoExportSession(LevelRenderer renderer) : IDisposable
                 hitsoundRate: 1.0, processMix: _renderer.Mods?.Entries<AudioHook>(UiHost.Export)
                     .Any(entry => entry.Value.Bus == AudioBus.Mix) == true
                     ? audio => _renderer.ProcessModAudio(audio, AudioBus.Mix, CancellationToken.None, UiHost.Export)! : null,
-                realtimeMix: _renderer.RenderOfflineModMix(music, hitsound, seconds, musicStart, hitsoundStart, audioWarmup),
-                musicStart: musicStart, hitsoundStart: hitsoundStart);
+                musicStart: musicStart, hitsoundStart: hitsoundStart,
+                effects: _renderer.Mods?.Entries<RealtimeAudioHook>(UiHost.Export), preroll: audioWarmup);
 
             return path;
         }
@@ -418,7 +429,7 @@ internal sealed class VideoExportSession(LevelRenderer renderer) : IDisposable
         try
         {
             _videoReadback = new VideoReadback(_videoColorConverter?.Width ?? _exportWidth,
-                _videoColorConverter?.Height ?? _exportHeight, encoder is { PackedNv12: true });
+                _videoColorConverter?.Height ?? _exportHeight, encoder is { PackedNv12: true }, nonBlocking: _interactive);
             _videoWriter = new VideoFrameWriter(encoder, encoder is null || request.KeepFrames ? frameDirectory : null,
                 _exportWidth, _exportHeight);
         }

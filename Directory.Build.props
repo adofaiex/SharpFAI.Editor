@@ -7,7 +7,7 @@
                             '$(MSBuildProjectName)' == 'SharpFAI.Player' Or
                             '$(MSBuildProjectName)' == 'SharpFAI.SourceGenerator' Or
                             '$(MSBuildProjectName)' == 'PrepareGameAssets'">
-    <VersionPrefix>1.1.7</VersionPrefix>
+    <VersionPrefix>1.1.8</VersionPrefix>
   </PropertyGroup>
   <!-- The player supplies seekable event mixes through Thrust's PCM reader constructor. -->
   <ItemGroup Condition="'$(MSBuildProjectName)' == 'Thrust'">

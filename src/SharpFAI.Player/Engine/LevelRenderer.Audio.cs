@@ -85,7 +85,7 @@ public sealed unsafe partial class LevelRenderer
         if (_audioBackendReady)
         {
             _music = new AudioClip { Name = "Music", Volume = PlaybackMusicGain };
-            _hitsound = new AudioClip { Name = "Hitsound", Volume = _hitsoundVolume * _hitsoundOutputGain };
+            _hitsound = new AudioClip { Name = "Hitsound", Volume = PlaybackHitsoundGain };
             if (_audioMusic is { } music)
                 _music.LoadDecoded(music, _pitch);
             if (_audioHitsound is { } hitsound)
@@ -122,7 +122,7 @@ public sealed unsafe partial class LevelRenderer
             float musicGain = PlaybackMusicGain;
             if (musicClip.Volume != musicGain)
                 musicClip.Volume = musicGain;
-            float hitsoundGain = _hitsoundVolume * _hitsoundOutputGain;
+            float hitsoundGain = PlaybackHitsoundGain;
             if (hitsoundClip.Volume != hitsoundGain)
                 hitsoundClip.Volume = hitsoundGain;
         }
@@ -219,7 +219,7 @@ public sealed unsafe partial class LevelRenderer
             return false;
         }
 
-        clip.Volume = _hitsoundVolume * _hitsoundOutputGain;
+        clip.Volume = PlaybackHitsoundGain;
         _audioHitsound = decoded;
         _triggeredAudio = null;
 
@@ -238,7 +238,6 @@ public sealed unsafe partial class LevelRenderer
         // A follower's host clock does not stop for rendering. A hidden or unready branch canvas
         // must not hold its audio at a seek while the main track keeps playing.
         bool eventChanged = _triggeredAudio?.RefreshPlayback(ManualAttemptActive) == true;
-        if (eventChanged && _modAudio is not null) _audioNeedsResync = true;
         if (WaitingForSeekFrame && !UseExternalPlaybackClock) return false;
         if (EnableAudioOutput && !_settings.SkipAudio)
         {
@@ -260,7 +259,8 @@ public sealed unsafe partial class LevelRenderer
                 if (!connected) return true;
             }
         }
-        bool? mixedAudioReady = SyncModAudio(audioStartTime ?? _playTime);
+        double mixedStart = audioStartTime is { } entryTime ? Math.Clamp(entryTime, 0, Math.Max(0, _playTime)) : _playTime;
+        bool? mixedAudioReady = SyncModAudio(mixedStart, eventChanged);
         if (mixedAudioReady.HasValue || !_audioAvailable || _progressScrubbing)
         {
             ClearNativeAudioBuffering();
@@ -379,23 +379,27 @@ public sealed unsafe partial class LevelRenderer
     /// </summary>
     public float MusicVolumeExport => _musicVolume;
 
-    /// <summary>导出时将谱面打击音增益翻倍 / Double the chart hitsound gain for the export mix.</summary>
-    public float HitsoundVolumeExport => _hitsoundVolume * 2f;
+    /// <summary>Additional hitsound gain for export. The chart gain is already included in the stem.</summary>
+    public float HitsoundVolumeExport => _hitsoundVolume;
 
     private float _playbackOutputGain = 1f;
+    private float _listenerGain = MasterMix.DefaultListenerGain;
     private float _musicOutputGain = 1f;
     private float _hitsoundOutputGain = 1f;
-    private float PlaybackMusicGain => _musicVolume * _musicOutputGain *
+    private float MusicBusGain => _musicVolume * _musicOutputGain *
         (ManualAttemptActive ? PlaySession.PauseStartMusicGain : 1);
+    private float PlaybackMusicGain => MusicBusGain * _listenerGain;
+    private float PlaybackHitsoundGain => _hitsoundVolume * _hitsoundOutputGain * _listenerGain;
 
     // Local monitoring gains are independent of the chart and the export mix.
     public void SetPlaybackOutputVolumes(int master, int music, int hitsound)
     {
         _playbackOutputGain = Math.Clamp(master, 0, 100) / 100f;
-        _musicOutputGain = _playbackOutputGain * (Math.Clamp(music, 0, 100) / 100f);
-        _hitsoundOutputGain = _playbackOutputGain * (Math.Clamp(hitsound, 0, 100) / 100f);
+        _listenerGain = MasterMix.ListenerGain(master);
+        _musicOutputGain = MasterMix.BusGain(music);
+        _hitsoundOutputGain = MasterMix.BusGain(hitsound);
         _music?.Volume = PlaybackMusicGain;
-        _hitsound?.Volume = _hitsoundVolume * _hitsoundOutputGain;
+        _hitsound?.Volume = PlaybackHitsoundGain;
     }
 
     /// <summary>Music volume.</summary>
@@ -416,7 +420,7 @@ public sealed unsafe partial class LevelRenderer
         set
         {
             _hitsoundVolume = Math.Clamp(value, 0f, 1f);
-            _hitsound?.Volume = _hitsoundVolume * _hitsoundOutputGain;
+            _hitsound?.Volume = PlaybackHitsoundGain;
         }
     }
 

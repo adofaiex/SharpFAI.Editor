@@ -25,7 +25,7 @@ public sealed class TestModRealtimeMix
         {
             Span<short> samples = stackalloc short[8];
             renderer.Render(7, samples, new(1, 1));
-            Assert.That(samples.ToArray(), Is.All.EqualTo((short)6144));
+            Assert.That(samples.ToArray(), Is.All.EqualTo((short)3072));
             Assert.That(stem.Start, Is.EqualTo(7));
             Assert.That(mix.Start, Is.EqualTo(7));
             Assert.That(owner.Active, Is.EqualTo(2));

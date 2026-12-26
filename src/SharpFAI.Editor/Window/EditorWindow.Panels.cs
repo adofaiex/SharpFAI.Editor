@@ -1110,16 +1110,7 @@ internal sealed unsafe partial class EditorWindow
         int flags = (int)ImGuiWindowFlags.ImGuiWindowFlags_NoBackground;
         if (_glassPreferences.LockLayout)
             flags |= (int)(ImGuiWindowFlags.ImGuiWindowFlags_NoMove | ImGuiWindowFlags.ImGuiWindowFlags_NoResize);
-        // Native docking backgrounds are square. Keep native tabs and input,
-        // while the shared glass renderer supplies the rounded panel surface.
-        if (!_glassPreferences.WindowedCanvas)
-        {
-            ImGui.PushStyleColor((int)ImGuiCol.ImGuiCol_TitleBg, default(ImVec4));
-            ImGui.PushStyleColor((int)ImGuiCol.ImGuiCol_TitleBgActive, default(ImVec4));
-            ImGui.PushStyleColor((int)ImGuiCol.ImGuiCol_TitleBgCollapsed, default(ImVec4));
-        }
         bool visible = ImGui.Begin(title, ref open, flags) != 0;
-        if (!_glassPreferences.WindowedCanvas) ImGui.PopStyleColor(3);
         if (visible)
         {
             DrawGlassPanelBackdrop();

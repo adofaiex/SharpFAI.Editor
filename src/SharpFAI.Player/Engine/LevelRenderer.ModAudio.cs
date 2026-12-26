@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-using SharpFAI.ModApi;
 using SharpFAI.Player.ModSupport;
 using Thrust.Audio;
 
@@ -10,6 +8,7 @@ public sealed partial class LevelRenderer
     private RealtimeModAudioStream? _modAudio;
     private int _modAudioGeneration = -1;
     private int _modAudioFailureGeneration = -1;
+    private bool _refillingMixedEvents;
     private MetronomeSamples? _editorMetronome;
 
     internal void SetEditorMetronome(MetronomeSamples? metronome)
@@ -22,7 +21,7 @@ public sealed partial class LevelRenderer
     }
 
     // Null leaves output to the native tracks; otherwise the result says whether the chart can advance.
-    private bool? SyncModAudio(double audioStartTime)
+    private bool? SyncModAudio(double audioStartTime, bool eventChanged)
     {
         var mods = Mods;
         var effects = mods?.Entries<RealtimeAudioHook>(ModTarget) ?? [];
@@ -31,24 +30,34 @@ public sealed partial class LevelRenderer
         if (_modAudioGeneration != generation || _audioNeedsResync || _progressScrubbing || !_isPlaying)
             StopModAudio();
         _modAudioGeneration = generation;
-        if (!_audioBackendReady || _settings.SkipAudio || (effects.Count == 0 && metronome is null) || generation == _modAudioFailureGeneration)
+        bool hasStems = _audioMusic is not null || _audioHitsound is not null;
+        if (!_audioBackendReady || _settings.SkipAudio || (!hasStems && effects.Count == 0 && metronome is null) ||
+            generation == _modAudioFailureGeneration)
             return null;
         if (!_isPlaying || _progressScrubbing) return true;
 
+        if (eventChanged && _modAudio is not null)
+        {
+            StopModAudio();
+            _refillingMixedEvents = true;
+        }
         _music?.Pause();
         _hitsound?.Pause();
-        var gains = new ModMixGains(_musicEnabled ? PlaybackMusicGain : 0,
-            _hitsoundEnabled ? _hitsoundVolume * _hitsoundOutputGain : 0, _playbackOutputGain);
+        var gains = new ModMixGains(_musicEnabled ? MusicBusGain : 0,
+            _hitsoundEnabled ? _hitsoundVolume * _hitsoundOutputGain : 0, _playbackOutputGain, _listenerGain);
         try
         {
             _modAudio ??= new(effects, new(_audioMusic, _audioHitsound, _pitch, 1,
-                AudioClockShift, HitsoundClockShift / _pitch, metronome), audioStartTime / _pitch, gains);
+                AudioClockShift, HitsoundClockShift / _pitch, metronome), audioStartTime / _pitch, gains,
+                warmup: hasStems && !_refillingMixedEvents && effects.Count == 0);
             if (_modAudio.Failed)
                 throw new InvalidOperationException("The realtime audio worker stopped.");
             _modAudio.SetGains(gains);
             bool alreadyPlaying = _modAudio.Pump();
             _audioNeedsResync = false;
-            return metronome is null || alreadyPlaying;
+            bool mayAdvance = alreadyPlaying || _refillingMixedEvents;
+            if (alreadyPlaying) _refillingMixedEvents = false;
+            return mayAdvance;
         }
         catch (Exception error)
         {
@@ -66,38 +75,6 @@ public sealed partial class LevelRenderer
     {
         _modAudio?.Dispose();
         _modAudio = null;
-    }
-
-    internal DecodedAudio? RenderOfflineModMix(DecodedAudio? music, DecodedAudio? hitsounds, double seconds,
-        double musicStart, double hitsoundStart, double preroll)
-    {
-        var effects = Mods?.Entries<RealtimeAudioHook>(UiHost.Export);
-        if (effects is not { Count: > 0 }) return null;
-        var format = RealtimeModMixer.Format;
-        int frames = checked((int)Math.Max(1, Math.Ceiling(seconds * format.SampleRate)));
-        var bytes = new byte[checked(frames * format.Channels * sizeof(short))];
-        var samples = MemoryMarshal.Cast<byte, short>(bytes.AsSpan());
-        var gains = new ModMixGains(MusicVolumeExport, HitsoundVolumeExport);
-        long startFrame = (long)(hitsoundStart * format.SampleRate);
-        long warmupStart = Math.Max(0, startFrame - (long)(preroll * format.SampleRate));
-        double clockStart = startFrame / (double)format.SampleRate;
-        using var mixer = new RealtimeModMixer(effects,
-            new(music, hitsounds, PlaybackRate, 1, musicStart - clockStart * PlaybackRate, hitsoundStart - clockStart),
-            warmupStart, offline: true);
-        if (warmupStart < startFrame)
-        {
-            Span<short> scratch = stackalloc short[RealtimeModMixer.BlockFrames * format.Channels];
-            for (long first = warmupStart; first < startFrame; first += RealtimeModMixer.BlockFrames)
-            {
-                int count = (int)Math.Min(RealtimeModMixer.BlockFrames, startFrame - first);
-                mixer.Render(first, scratch[..(count * format.Channels)], gains);
-            }
-        }
-        for (int first = 0; first < frames; first += RealtimeModMixer.BlockFrames)
-        {
-            int count = Math.Min(RealtimeModMixer.BlockFrames, frames - first);
-            mixer.Render(startFrame + first, samples.Slice(first * format.Channels, count * format.Channels), gains);
-        }
-        return new DecodedAudio { Pcm = bytes, SampleRate = format.SampleRate, Channels = format.Channels };
+        _refillingMixedEvents = false;
     }
 }

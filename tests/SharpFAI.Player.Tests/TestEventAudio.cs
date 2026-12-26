@@ -77,8 +77,8 @@ public class TestEventAudio
         string output = Path.Combine(_folder.FullName, "mix.wav");
         VideoExporter.WriteMixedWav(null, hits, 0, 1, .01, output, playbackRate: 2, hitsoundRate: 1, hitsoundStart: first);
         var wav = File.ReadAllBytes(output);
-        Assert.That(BitConverter.ToInt16(wav, 44), Is.EqualTo(500).Within(1));
-        Assert.That(BitConverter.ToInt16(wav, 46), Is.EqualTo(-1000).Within(1));
+        Assert.That(BitConverter.ToInt16(wav, 44), Is.EqualTo(250).Within(1));
+        Assert.That(BitConverter.ToInt16(wav, 46), Is.EqualTo(-500).Within(1));
         Assert.That(wav.AsSpan(44 + 192 * 4).ContainsAnyExcept((byte)0), Is.False);
     }
 

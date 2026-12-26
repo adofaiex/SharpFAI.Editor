@@ -87,6 +87,37 @@ public sealed class TestPlaybackAudioSync
 
     [Test]
     [Explicit("Requires an OpenAL output device. ALSOFT_DRIVERS=null works for unattended tests.")]
+    public void NormalPlaybackQueuesTheMasterMixWithoutModsOrMetronome()
+    {
+        Assert.That(AudioEngine.Initialize(), Is.True);
+        try
+        {
+            using var renderer = new LevelRenderer();
+            Set("_audioMusic", new DecodedAudio
+                { Pcm = new byte[Frames * sizeof(short)], Channels = 1, SampleRate = SampleRate });
+            Set("_audioBackendReady", true);
+            Set("_isPlaying", true);
+            Set("_playTime", 2d);
+            renderer.AudioDelayMs = 150;
+            var sync = typeof(LevelRenderer).GetMethod("SyncAudio", PrivateInstance)!;
+            Assert.That(sync.Invoke(renderer, null), Is.False);
+            var timer = Stopwatch.StartNew();
+            while (sync.Invoke(renderer, null) is false && timer.Elapsed < TimeSpan.FromSeconds(3))
+                Thread.Sleep(4);
+            var stream = (RealtimeModAudioStream?)typeof(LevelRenderer).GetField("_modAudio", PrivateInstance)!.GetValue(renderer);
+            double position = 0;
+            Assert.That(stream?.TryGetPosition(out position), Is.True);
+            Assert.That(position, Is.EqualTo(2).Within(.15));
+            renderer.Pause();
+            Assert.That(typeof(LevelRenderer).GetField("_modAudio", PrivateInstance)!.GetValue(renderer), Is.Null);
+
+            void Set(string name, object value) => typeof(LevelRenderer).GetField(name, PrivateInstance)!.SetValue(renderer, value);
+        }
+        finally { AudioEngine.Shutdown(); }
+    }
+
+    [Test]
+    [Explicit("Requires an OpenAL output device. ALSOFT_DRIVERS=null works for unattended tests.")]
     public void EditorMetronomeStartsOnTheMixedClockEvenWithoutMusicOrHitsounds()
     {
         using var renderer = new LevelRenderer();

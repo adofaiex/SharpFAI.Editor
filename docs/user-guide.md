@@ -1,6 +1,6 @@
 # SharpFAI Editor 使用手册与功能介绍
 
-适用版本 **1.1.7**。SharpFAI Editor 是《冰与火之舞》（ADOFAI）的非官方谱面编辑器，可用于铺设轨道、编辑事件与装饰、校对节奏，以及预览、试玩和导出谱面视频。同一程序也能以 SharpFAI Player 模式独立播放和渲染。
+适用版本 **1.1.8**。SharpFAI Editor 是《冰与火之舞》（ADOFAI）的非官方谱面编辑器，可用于铺设轨道、编辑事件与装饰、校对节奏，以及预览、试玩和导出谱面视频。同一程序也能以 SharpFAI Player 模式独立播放和渲染。
 
 - [下载与第一次制作](#下载与第一次制作)
 - [Android 客户端](#android-客户端)
@@ -18,15 +18,15 @@
 
 ## 下载与第一次制作
 
-发布版自带 .NET 运行时，桌面版需要支持 **OpenGL 4.1** 的图形环境，Android 版需要 OpenGL ES 3.0 和 Android 7.0 或更高版本。选择和系统架构一致的文件。 [GitHub Release v1.1.7](https://github.com/adofaiex/SharpFAI.Editor/releases/tag/v1.1.7)
+发布版自带 .NET 运行时，桌面版需要支持 **OpenGL 4.1** 的图形环境，Android 版需要 OpenGL ES 3.0 和 Android 7.0 或更高版本。选择和系统架构一致的文件。 [GitHub Release v1.1.8](https://github.com/adofaiex/SharpFAI.Editor/releases/tag/v1.1.8)
 
 | 平台 | 下载文件 | 启动方式 |
 | --- | --- | --- |
-| Windows x64 | `SharpFAI.Editor-win-x64-1.1.7.exe` | 双击，或从 PowerShell 启动 |
-| Linux x64 | `SharpFAI.Editor-linux-x64-1.1.7` | 执行 `chmod +x SharpFAI.Editor-linux-x64-1.1.7`，再执行 `./SharpFAI.Editor-linux-x64-1.1.7` |
-| macOS Intel | `SharpFAI.Editor-osx-x64-1.1.7` | 在终端用 `chmod +x` 授予执行权限，再用 `./文件名` 启动 |
-| macOS Apple Silicon | `SharpFAI.Editor-osx-arm64-1.1.7` | 同上，选择 arm64 版本 |
-| Android arm64 | `SharpFAI.Editor-android-arm64-1.1.7.apk` | 允许当前来源安装后点击 APK 安装 |
+| Windows x64 | `SharpFAI.Editor-win-x64-1.1.8.exe` | 双击，或从 PowerShell 启动 |
+| Linux x64 | `SharpFAI.Editor-linux-x64-1.1.8` | 执行 `chmod +x SharpFAI.Editor-linux-x64-1.1.8`，再执行 `./SharpFAI.Editor-linux-x64-1.1.8` |
+| macOS Intel | `SharpFAI.Editor-osx-x64-1.1.8` | 在终端用 `chmod +x` 授予执行权限，再用 `./文件名` 启动 |
+| macOS Apple Silicon | `SharpFAI.Editor-osx-arm64-1.1.8` | 同上，选择 arm64 版本 |
+| Android arm64 | `SharpFAI.Editor-android-arm64-1.1.8.apk` | 允许当前来源安装后点击 APK 安装 |
 
 使用多平台 ZIP 时，先解压到可写目录，再启动其中对应平台的文件。若使用文件夹版预览构建，运行目录内的可执行文件，随附的 DLL 和资源需要与程序一起保留。源码编译及原版素材准备见 [构建指南](build.md)。
 
@@ -36,7 +36,7 @@ Android 版与桌面编辑器共用菜单、面板、谱面画布和分轨编辑
 
 **从旧版迁移**时，请先保存并备份谱面和素材。自 1.1.6 起，包名由 `com.sharpfai.editor` 改为 `cn.starray.sharpfai`。Android 会将新版安装为独立应用。请先在新版中授权存储访问并确认谱面和素材能正常打开，再按需卸载旧版。
 
-1. 从 GitHub Release 下载 `SharpFAI.Editor-android-arm64-1.1.7.apk`。
+1. 从 GitHub Release 下载 `SharpFAI.Editor-android-arm64-1.1.8.apk`。
 2. 首次安装时允许文件管理器或浏览器“安装未知应用”，然后打开 APK。
 3. 首次启动时允许 SharpFAI 访问共享存储。文件对话框默认进入 `/storage/emulated/0/SharpFAI`。
 4. 单指用于选择、拖动和铺砖；可拖动分轨窗口边缘调整大小，双指可缩放谱面画布、时间轴和性能波形。
@@ -302,7 +302,9 @@ ZIP 会解压到原压缩包旁边以无后缀文件名命名的文件夹，例�
 | 轨道编辑 | 选区统计、旋转步长、同步变换事件坐标 |
 | Mod 管理 | 安装、启用、停用和配置扩展 |
 
-调整后点「应用」。「不后处理打击音效」默认关闭；开启后合成时直接叠加原始打击采样，密集段落可能削波。编辑器会重新生成预览，播放器需重新加载谱面。装饰纹理尺寸和跳过音频加载在下次加载关卡时生效。在 Windows 上，编辑器和播放器分别使用应用数据目录下的 `editor-settings.json` 与 `player-settings.json`。
+调整后点「应用」。「不后处理打击音效」默认关闭，开启后密集打击使用完整采样，混音仍经过总线压缩。编辑器会重新生成预览，播放器需重新加载谱面。装饰纹理尺寸和跳过音频加载在下次加载关卡时生效。在 Windows 上，编辑器和播放器分别使用应用数据目录下的 `editor-settings.json` 与 `player-settings.json`。
+
+实时播放、视频导出及独立打击音合成使用原版 `MasterMixer` 的压缩参数。视频使用谱面中的音量和原版默认总输出增益。导出选区时会先用选区前的音频预热压缩器，以便保留截取点的增益状态。
 
 桌面端的「窗口分辨率」在窗口化模式下生效。全屏时可先保存选项，切回窗口化后应用。大于当前显示器可用区域的尺寸会缩小至可用范围。
 
@@ -346,16 +348,16 @@ ZIP 会解压到原压缩包旁边以无后缀文件名命名的文件夹，例�
 .\SharpFAI.Editor-win-x64-latest.exe --open "D:\Charts\谱面包.zip" --language zh-Hans --no-audio --no-mods
 
 # 启动独立播放器
-.\SharpFAI.Editor-win-x64-1.1.7.exe --player --open ".\chart\level.adofai"
+.\SharpFAI.Editor-win-x64-1.1.8.exe --player --open ".\chart\level.adofai"
 
 # 保存第 12.5 秒的画面
-.\SharpFAI.Editor-win-x64-1.1.7.exe --player --open ".\chart\level.adofai" --shot ".\sample.png" --time 12.5
+.\SharpFAI.Editor-win-x64-1.1.8.exe --player --open ".\chart\level.adofai" --shot ".\sample.png" --time 12.5
 
 # 以 1080p60 导出视频
-.\SharpFAI.Editor-win-x64-1.1.7.exe --player --open ".\chart\level.adofai" --video ".\level.mp4" --size 1920x1080 --fps 60
+.\SharpFAI.Editor-win-x64-1.1.8.exe --player --open ".\chart\level.adofai" --video ".\level.mp4" --size 1920x1080 --fps 60
 
 # 查看播放器参数
-.\SharpFAI.Editor-win-x64-1.1.7.exe --player --help
+.\SharpFAI.Editor-win-x64-1.1.8.exe --player --help
 ```
 
 播放器内，自动模式可用空格或 `P` 播放暂停，`R` 回到开头，`M` 进入手打，进行手打时可用 `Esc` 退出手打。独立播放器也遵循「允许空格暂停播放」设置：关闭后，播放中的空格交给谱面，在手打时可作为打击键。命令行可用 `--select` 为截图定位砖块，用 `--software-encoding` 软件编码，用 `--keep-frames` 保留视频帧，用 `--no-audio` 排查音频设备初始化问题。

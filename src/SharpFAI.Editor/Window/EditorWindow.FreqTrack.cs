@@ -32,13 +32,12 @@ internal sealed unsafe partial class EditorWindow
             return;
         ImGui.SetNextWindowSize(WidgetDraw.V2(480, 540), (int)ImGuiCond.ImGuiCond_FirstUseEver);
         using var theme = WindowThemeRuntime.Push(FreqTrackWindow);
-        if (ImGui.Begin(FreqTrackWindow, ref _showFreqTrack) == 0)
+        if (!BeginPanel(FreqTrackWindow, ref _showFreqTrack))
         {
             ImGui.End();
             return;
         }
 
-        WindowThemeRuntime.DrawBackground();
         EditorDocument document = ActiveFrequencyDocument;
         int floor = ActiveFrequencyFloor;
         bool selected = ActiveFrequencySelection;

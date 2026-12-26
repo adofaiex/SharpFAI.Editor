@@ -4,8 +4,9 @@ namespace SharpFAI.Player.Engine.Audio;
 
 internal sealed class HitsoundPcmCache(long maxBytes, int maxEntries)
 {
-    internal readonly record struct Key(string Identity, float Volume, long? RateBits = null, bool SkipPostProcessing = false);
-    private sealed record Entry(Key Key, DecodedAudio Audio);
+    internal readonly record struct Key(string Identity, float Volume, long? RateBits = null, bool SkipPostProcessing = false,
+        bool FloatStem = false);
+    private sealed record Entry(Key Key, DecodedAudio Audio, long Bytes);
 
     private readonly Lock _gate = new();
     private readonly Dictionary<Key, LinkedListNode<Entry>> _entries = [];
@@ -13,7 +14,7 @@ internal sealed class HitsoundPcmCache(long maxBytes, int maxEntries)
     private readonly Dictionary<Key, Lazy<DecodedAudio?>> _pending = [];
     private long _bytes;
 
-    public DecodedAudio? GetOrAdd(Key key, Func<DecodedAudio?> synthesize)
+    public DecodedAudio? GetOrAdd(Key key, Func<DecodedAudio?> synthesize, long streamedBytes = 0)
     {
         Lazy<DecodedAudio?> work;
         lock (_gate)
@@ -42,18 +43,18 @@ internal sealed class HitsoundPcmCache(long maxBytes, int maxEntries)
                 if (_pending.TryGetValue(key, out var current) && ReferenceEquals(current, work))
                 {
                     _pending.Remove(key);
-                    if (audio is { IsStreamed: false } && audio.Pcm.LongLength <= maxBytes && maxEntries > 0)
+                    long cost = audio is null ? 0 : audio.IsStreamed ? streamedBytes : Math.Max(1, audio.Pcm.LongLength);
+                    if (audio is not null && cost > 0 && cost <= maxBytes && maxEntries > 0)
                     {
-                        long cost = audio.Pcm.LongLength;
                         while (_bytes > maxBytes - cost || _entries.Count >= maxEntries)
                         {
                             Entry oldest = _recent.Last!.Value;
                             _recent.RemoveLast();
                             _entries.Remove(oldest.Key);
-                            _bytes -= oldest.Audio.Pcm.LongLength;
+                            _bytes -= oldest.Bytes;
                         }
 
-                        _entries.Add(key, _recent.AddFirst(new Entry(key, audio)));
+                        _entries.Add(key, _recent.AddFirst(new Entry(key, audio, cost)));
                         _bytes += cost;
                     }
                 }

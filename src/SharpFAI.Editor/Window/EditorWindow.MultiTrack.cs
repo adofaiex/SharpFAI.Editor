@@ -90,7 +90,7 @@ internal sealed unsafe partial class EditorWindow
         ImGui.SetNextWindowSize(WidgetDraw.V2(980 * _uiScale, 620 * _uiScale),
             (int)ImGuiCond.ImGuiCond_FirstUseEver);
         using var theme = WindowThemeRuntime.Push(MultiTrackWindow);
-        bool visible = ImGui.Begin(MultiTrackWindow, ref _showMultiTrackWindow) != 0;
+        bool visible = BeginPanel(MultiTrackWindow, ref _showMultiTrackWindow);
         _multiTrackWindowFocused = ImGui.IsWindowFocused((int)ImGuiFocusedFlags.ImGuiFocusedFlags_RootAndChildWindows) != 0;
         if (!visible)
         {
@@ -102,7 +102,6 @@ internal sealed unsafe partial class EditorWindow
             return;
         }
 
-        WindowThemeRuntime.DrawBackground();
         EditorDocument document = _branchMain ?? _document;
         if (_multiTrackPendingRevision is { } previous && previous.Document != document)
             DisposeMultiTrackPreview();

@@ -104,7 +104,7 @@ public class TestHitsoundSynth
 
         DecodedAudio audio = LevelRenderer.BuildAudio(chart, Path.Combine(AppContext.BaseDirectory,
             $"{Guid.NewGuid():N}.adofai"), floors, timeline, new LevelPlaybackSettings()).Hitsound!;
-        DecodedAudio single = HitsoundSynth.Synthesize(Guid.NewGuid().ToString(), [entries[1]], entries[1] + .45);
+        DecodedAudio single = HitsoundSynth.SynthesizeTimeline([0, entries[1]], timeline.Pitch)!;
         int reference = Peak(single, entries[1], entries[1] + .4);
         int stride = audio.Channels * sizeof(short);
         int firstHit = (int)(entries[1] * audio.SampleRate) * stride;
@@ -123,8 +123,8 @@ public class TestHitsoundSynth
         const int first = 16375; // The first shortened voice crosses a mixer block boundary.
         double Time(int frame) => (frame + .25) / sample.SampleRate;
         double[] times = Enumerable.Range(0, 32).Select(i => Time(first + i * gap)).ToArray();
-        DecodedAudio audio = HitsoundSynth.Synthesize(Guid.NewGuid().ToString(), times, times[^1] + .3);
-        DecodedAudio single = HitsoundSynth.Synthesize(Guid.NewGuid().ToString(), [times[^1]], times[^1] + .3);
+        DecodedAudio audio = HitsoundSynth.SynthesizeTimeline(times, 1, includeFirstFloorHit: true)!;
+        DecodedAudio single = HitsoundSynth.SynthesizeTimeline([0, times[^1]], 1)!;
         int reference = Peak(single, times[^1], times[^1] + .23);
         int stride = audio.Channels * sizeof(short);
         for (int hit = 0; hit < times.Length - 1; hit++)
@@ -224,12 +224,13 @@ public class TestHitsoundSynth
 
     private static int Peak(DecodedAudio audio, double start, double end)
     {
+        byte[] pcm = audio.Pcm;
         int stride = audio.Channels * sizeof(short);
         int first = (int)(start * audio.SampleRate) * stride;
-        int last = Math.Min(audio.Pcm.Length, (int)(end * audio.SampleRate) * stride);
+        int last = Math.Min(pcm.Length, (int)(end * audio.SampleRate) * stride);
         int peak = 0;
         for (int offset = first; offset < last; offset += sizeof(short))
-            peak = Math.Max(peak, Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(audio.Pcm.AsSpan(offset))));
+            peak = Math.Max(peak, Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(offset))));
         return peak;
     }
 }

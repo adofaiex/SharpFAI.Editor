@@ -75,10 +75,29 @@ internal static unsafe class EditorControls
 
     internal static bool Toggle(string label, ref bool value, bool stretch = false)
     {
-        if (value) PushSelected();
-        bool pressed = AnimatedButton(label, stretch ? WidgetDraw.V2(-1, 0) : default);
-        if (value) ImGui.PopStyleColor();
+        bool pressed = ChoiceButton(label, stretch ? WidgetDraw.V2(-1, 0) : default, value, toggle: true);
         if (pressed) value = !value;
+        return pressed;
+    }
+
+    internal static bool ChoiceButton(string label, ImVec2 size, bool selected, bool toggle = false)
+    {
+        if (selected)
+        {
+            ImGui.PushStyleColor((int)ImGuiCol_Button, *ImGui.GetStyleColorVec4((int)ImGuiCol_Header));
+            ImGui.PushStyleColor((int)ImGuiCol_ButtonHovered, *ImGui.GetStyleColorVec4((int)ImGuiCol_HeaderHovered));
+            ImGui.PushStyleColor((int)ImGuiCol_ButtonActive, *ImGui.GetStyleColorVec4((int)ImGuiCol_HeaderActive));
+        }
+        bool pressed = ImGui.Button(label, size) != 0;
+        if (selected) ImGui.PopStyleColor(3);
+        bool showSelection = pressed ? !toggle || !selected : selected;
+        if (showSelection && ImGui.IsItemVisible() != 0)
+        {
+            ImVec2 min = ImGui.GetItemRectMin(), max = ImGui.GetItemRectMax();
+            ImDrawList.AddRect(ImGui.GetWindowDrawList(), WidgetDraw.V2(min.x + 1, min.y + 1),
+                WidgetDraw.V2(max.x - 1, max.y - 1), WidgetDraw.ThemeColor(ImGuiCol_CheckMark),
+                ImGui.GetStyle()->FrameRounding, 1.5f);
+        }
         return pressed;
     }
 

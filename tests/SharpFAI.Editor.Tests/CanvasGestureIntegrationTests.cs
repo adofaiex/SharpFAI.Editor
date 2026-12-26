@@ -96,6 +96,34 @@ public sealed class CanvasGestureIntegrationTests
             Assert.That(Get<bool>("_canvasOnly"), Is.False, "Unmodified H must leave the UI visible.");
             AltH();
             Assert.That(Get<bool>("_canvasOnly"), Is.True);
+            Send(new(EditorWindowInputKind.Move, X: .5, Y: .5));
+            Send(new(EditorWindowInputKind.Button, X: .5, Y: .5, Down: true));
+            Send(new(EditorWindowInputKind.Button, X: .5, Y: .5, Down: false));
+
+            var canvas = ImGui.FindWindowByName("###chart-only");
+            var exit = ImGui.FindWindowByName("###glass-zen-exit");
+            Assert.That(canvas != null && exit != null && exit->Active != 0, Is.True);
+            var drawLists = ImGui.GetDrawData()->CmdLists.AsSpan();
+            int canvasLayer = -1, exitLayer = -1;
+            for (int i = 0; i < drawLists.Length; i++)
+            {
+                if ((ImDrawList*)drawLists[i] == canvas->DrawList) canvasLayer = i;
+                if ((ImDrawList*)drawLists[i] == exit->DrawList) exitLayer = i;
+            }
+            Assert.That(canvasLayer, Is.GreaterThanOrEqualTo(0));
+            Assert.That(exitLayer, Is.GreaterThan(canvasLayer),
+                "A canvas click must leave the exit button above the chart.");
+
+            double exitX = (exit->Pos.x + exit->Size.x * .5) / window.ClientSize.X;
+            double exitY = (exit->Pos.y + exit->Size.y * .5) / window.ClientSize.Y;
+            Send(new(EditorWindowInputKind.Move, X: exitX, Y: exitY));
+            Send(new(EditorWindowInputKind.Button, X: exitX, Y: exitY, Down: true));
+            Send(new(EditorWindowInputKind.Button, X: exitX, Y: exitY, Down: false));
+            Frame();
+            Assert.That(Get<bool>("_canvasOnly"), Is.False, "The exit button must still accept clicks.");
+
+            AltH();
+            Assert.That(Get<bool>("_canvasOnly"), Is.True);
             AltH();
             Assert.That(Get<bool>("_canvasOnly"), Is.False);
 

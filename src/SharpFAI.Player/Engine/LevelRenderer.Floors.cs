@@ -188,7 +188,7 @@ public sealed unsafe partial class LevelRenderer
         if (_visibleFloorIndex is not { } visibility ||
             (_residentRegion.Contains((_sceneRenderView?.Coverage ?? FloorRegion.FromView(_camera))
                 .Expand(Vector2.Abs(_editorAngleOffset))) &&
-             _residentTime.Contains(_playTime)))
+             _residentTime.Contains(_playTime) && UsingStaticTrack == StaticTrackReady))
         {
             return;
         }
@@ -199,6 +199,12 @@ public sealed unsafe partial class LevelRenderer
 
     private void SetResidentGeometry(VisibleFloorIndex visibility, FloorRegion coverage, TrackStyleInfo? style, string? directory)
     {
+        if (TryUseStaticTrack(visibility, style, directory)) return;
+        if (UsingStaticTrack)
+        {
+            _activeFloorChunks = null;
+            _floorVisualTime = double.NaN;
+        }
         FloorTimeRange time = _runtimeTrackActive ? new FloorTimeRange(_playTime, _playTime + .10) : FloorTimeRange.All;
         if (_officialRenderer is { } levelRenderer && levelRenderer.UsesLevelStream(visibility.Shapes))
         {
@@ -389,6 +395,9 @@ public sealed unsafe partial class LevelRenderer
 
     private void ClearFloorChunks()
     {
+        _staticTrack?.Dispose();
+        _staticTrack = null;
+        _staticTrackChecked = false;
         foreach (ResidentFloorChunk chunk in _floorChunks.Values)
         {
             chunk.Renderer.Dispose();

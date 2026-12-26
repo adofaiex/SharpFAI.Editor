@@ -42,6 +42,18 @@ public class TestLevelPlaybackSettings
         Assert.That(measurement.Count, Is.EqualTo(2));
     }
 
+    [TestCase(-120)]
+    [TestCase(0)]
+    [TestCase(120)]
+    public void CalibrationClickShiftsInTheDirectionShownByTheDelayControl(int delayMs)
+    {
+        DecodedAudio audio = AudioCalibrationWindow.CreateClickTrack(delayMs);
+        int start = (int)((1.5 + delayMs / 1000.0) * audio.SampleRate);
+        var samples = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(audio.Pcm.AsSpan());
+        Assert.That(samples[start - 1], Is.Zero);
+        Assert.That(samples[start + 1], Is.Not.Zero);
+    }
+
     [Test]
     public void AuthoredValuesAreReadWithoutModifyingTheChart()
     {
@@ -130,8 +142,8 @@ public class TestLevelPlaybackSettings
             VideoExporter.WriteMixedWav(source, null, .5f, 0f, 3.0 / 48000.0, path, playbackRate: 2);
             byte[] wav = File.ReadAllBytes(path);
             Assert.That(BitConverter.ToInt16(wav, 44), Is.EqualTo(0));
-            Assert.That(BitConverter.ToInt16(wav, 48), Is.InRange(999, 1000));
-            Assert.That(BitConverter.ToInt16(wav, 52), Is.InRange(1999, 2000));
+            Assert.That(BitConverter.ToInt16(wav, 48), Is.EqualTo(500).Within(1));
+            Assert.That(BitConverter.ToInt16(wav, 52), Is.EqualTo(1000).Within(1));
         }
         finally
         {
@@ -152,7 +164,7 @@ public class TestLevelPlaybackSettings
                 playbackRate: .5, hitsoundRate: 1.0);
             byte[] wav = File.ReadAllBytes(path);
             for (int i = 0; i < 4; i++)
-                Assert.That(BitConverter.ToInt16(wav, 44 + 4 * i), Is.EqualTo(BitConverter.ToInt16(pcm, 2 * i)).Within(1));
+                Assert.That(BitConverter.ToInt16(wav, 44 + 4 * i), Is.EqualTo(BitConverter.ToInt16(pcm, 2 * i) * .5).Within(1));
         }
         finally
         {
@@ -171,9 +183,9 @@ public class TestLevelPlaybackSettings
             VideoExporter.WriteMixedWav(Clip(music), Clip(hitsound), 1f, 1f, 3.0 / 48000.0, path,
                 playbackRate: 2);
             byte[] wav = File.ReadAllBytes(path);
-            Assert.That(BitConverter.ToInt16(wav, 44), Is.EqualTo(1500).Within(1));
-            Assert.That(BitConverter.ToInt16(wav, 48), Is.EqualTo(3500).Within(1));
-            Assert.That(BitConverter.ToInt16(wav, 52), Is.EqualTo(5500).Within(1));
+            Assert.That(BitConverter.ToInt16(wav, 44), Is.EqualTo(750).Within(1));
+            Assert.That(BitConverter.ToInt16(wav, 48), Is.EqualTo(1750).Within(1));
+            Assert.That(BitConverter.ToInt16(wav, 52), Is.EqualTo(2750).Within(1));
         }
         finally
         {
@@ -181,10 +193,10 @@ public class TestLevelPlaybackSettings
         }
     }
 
-    [TestCase(0f, 2000)]
-    [TestCase(.25f, 2250)]
-    [TestCase(1f, 3000)]
-    public void ExportMixDoublesOnlyTheChartHitsoundGain(float hitsoundVolume, int expected)
+    [TestCase(0f, 1000)]
+    [TestCase(.25f, 1062)]
+    [TestCase(1f, 1250)]
+    public void ExportMixUsesTheAuthoredHitsoundGainWithoutBoostingIt(float hitsoundVolume, int expected)
     {
         using LevelRenderer renderer = new() { MusicVolume = 1f, HitsoundVolume = hitsoundVolume };
         string path = Path.GetTempFileName();
@@ -193,7 +205,7 @@ public class TestLevelPlaybackSettings
             VideoExporter.WriteMixedWav(Clip([1000, 2000]), Clip([0, 500]), renderer.MusicVolumeExport,
                 renderer.HitsoundVolumeExport, 2.0 / 48000.0, path);
             byte[] wav = File.ReadAllBytes(path);
-            Assert.That(BitConverter.ToInt16(wav, 44), Is.EqualTo(1000).Within(1));
+            Assert.That(BitConverter.ToInt16(wav, 44), Is.EqualTo(500).Within(1));
             Assert.That(BitConverter.ToInt16(wav, 48), Is.EqualTo(expected).Within(1));
         }
         finally

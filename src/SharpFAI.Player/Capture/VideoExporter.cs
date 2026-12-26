@@ -1,8 +1,9 @@
 using SharpFAI.Player.Engine;
+using SharpFAI.Player.Engine.Audio;
+using SharpFAI.Player.ModSupport;
 using SharpFAI.Serialization;
 using Thrust.Audio;
 using System.Diagnostics;
-using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 
 namespace SharpFAI.Player.Capture;
@@ -500,75 +501,40 @@ internal static class VideoExporter
         double totalSeconds,
         string path,
         double playbackRate = 1.0,
-        double? hitsoundRate = null, Func<DecodedAudio, DecodedAudio>? processMix = null, DecodedAudio? realtimeMix = null,
-        double musicStart = 0, double hitsoundStart = 0)
+        double? hitsoundRate = null, Func<DecodedAudio, DecodedAudio>? processMix = null,
+        double musicStart = 0, double hitsoundStart = 0,
+        IReadOnlyList<ModRegistration<RealtimeAudioHook>>? effects = null, double preroll = 0)
     {
-        if (realtimeMix is not null)
-        {
-            var pcm = processMix?.Invoke(realtimeMix) ?? realtimeMix;
-            byte[] bytes = pcm.Pcm;
-            using var realtimeWriter = BeginWav(path, bytes.Length, pcm.SampleRate, pcm.Channels);
-            realtimeWriter.Write(bytes);
-            return;
-        }
-        const int Rate = 48000, Channels = 2, BlockFrames = 4096;
-        int sampleCount = Math.Max(1, checked((int)Math.Ceiling(Math.Max(totalSeconds, 0.0) * Rate)));
-        int dataBytes = checked(sampleCount * Channels * sizeof(short));
-        using var writer = BeginWav(path, dataBytes, Rate, Channels);
-        using var musicWindow = music is { Channels: > 0 } && musicVolume > 0 ? new AudioSampleWindow(music) : null;
-        using var hitsoundWindow = hitsound is { Channels: > 0 } && hitsoundVolume > 0 ? new AudioSampleWindow(hitsound) : null;
-        var mix = new float[BlockFrames * Channels];
-        var block = new byte[BlockFrames * Channels * sizeof(short)];
+        var format = RealtimeModMixer.Format;
+        const int blockFrames = RealtimeModMixer.BlockFrames;
+        int sampleCount = Math.Max(1, checked((int)Math.Ceiling(Math.Max(totalSeconds, 0.0) * format.SampleRate)));
+        int frameBytes = format.Channels * sizeof(short);
+        int dataBytes = checked(sampleCount * frameBytes);
+        var samples = new short[blockFrames * format.Channels];
         byte[]? fullMix = processMix is null ? null : new byte[dataBytes];
+        long startFrame = (long)(hitsoundStart * format.SampleRate);
+        double clockStart = startFrame / (double)format.SampleRate;
+        long warmupStart = Math.Max(0, startFrame - (long)(format.SampleRate * Math.Max(preroll, MasterMix.WarmupSeconds)));
+        var gains = new ModMixGains(musicVolume, hitsoundVolume);
+        using var mixer = new RealtimeModMixer(effects ?? [],
+            new(music, hitsound, playbackRate, hitsoundRate ?? playbackRate, musicStart - clockStart * playbackRate,
+                hitsoundStart - clockStart * (hitsoundRate ?? playbackRate)), warmupStart, offline: true);
+        mixer.Warmup(warmupStart, startFrame, gains);
+        using var writer = BeginWav(path, dataBytes, format.SampleRate, format.Channels);
 
         for (int first = 0; first < sampleCount;)
         {
-            int frames = Math.Min(BlockFrames, sampleCount - first);
-            var samples = mix.AsSpan(0, frames * Channels);
-            samples.Clear();
-            if (musicWindow is not null)
-                Accumulate(music!, musicWindow, musicVolume, samples, Rate, Channels, playbackRate, musicStart, first);
-            if (hitsoundWindow is not null)
-                Accumulate(hitsound!, hitsoundWindow, hitsoundVolume, samples, Rate, Channels,
-                    hitsoundRate ?? playbackRate, hitsoundStart, first);
-
-            var bytes = block.AsSpan(0, samples.Length * sizeof(short));
-            for (int i = 0; i < samples.Length; i++)
-                BinaryPrimitives.WriteInt16LittleEndian(bytes[(i * sizeof(short))..],
-                    (short)MathF.Round(Math.Clamp(samples[i], -1f, 1f) * 32767f));
+            int frames = Math.Min(blockFrames, sampleCount - first);
+            var block = samples.AsSpan(0, frames * format.Channels);
+            mixer.Render(startFrame + first, block, gains);
+            var bytes = MemoryMarshal.AsBytes(block);
             if (fullMix is null) writer.Write(bytes);
-            else bytes.CopyTo(fullMix.AsSpan(first * Channels * sizeof(short)));
+            else bytes.CopyTo(fullMix.AsSpan(first * frameBytes));
             first += frames;
         }
 
         if (fullMix is not null)
-            writer.Write(processMix!(new DecodedAudio { Pcm = fullMix, SampleRate = Rate, Channels = Channels }).Pcm);
-    }
-
-    private static void Accumulate(DecodedAudio source, AudioSampleWindow window, float volume, Span<float> destination,
-        int rate, int channels, double playbackRate, double start, int first)
-    {
-        int sourceChannels = source.Channels;
-        long sourceFrames = source.FrameCount;
-        double step = (double)source.SampleRate / rate * playbackRate;
-        double position = start * source.SampleRate + first * step;
-
-        for (int frame = 0; frame < destination.Length / channels && position < sourceFrames; frame++, position += step)
-        {
-            if (position < 0) continue;
-            long index = (long)position;
-            var input = window.Read(index, 2);
-            if (input.IsEmpty) break;
-            int next = input.Length >= sourceChannels * 2 ? sourceChannels : 0;
-            float fraction = (float)(position - index);
-            for (int channel = 0; channel < channels; channel++)
-            {
-                int sourceChannel = Math.Min(channel, sourceChannels - 1);
-                float a = input[sourceChannel] / 32768f;
-                float b = input[next + sourceChannel] / 32768f;
-                destination[frame * channels + channel] += (a + (b - a) * fraction) * volume;
-            }
-        }
+            writer.Write(processMix!(new DecodedAudio { Pcm = fullMix, SampleRate = format.SampleRate, Channels = format.Channels }).Pcm);
     }
 
 

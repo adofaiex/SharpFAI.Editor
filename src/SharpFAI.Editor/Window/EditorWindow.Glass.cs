@@ -165,25 +165,11 @@ internal sealed unsafe partial class EditorWindow
         var min = node == null ? window->Pos : node->Pos;
         var size = node == null ? window->Size : node->Size;
         var max = WidgetDraw.V2(min.x + size.x, min.y + size.y);
-        var viewport = ImGui.GetMainViewport();
-        // Windowed scene images are on native window draw lists. Paint other panel
-        // bodies in the same window stack so floating tools still cover the scene.
-        bool inWindow = !overlay && _glassPreferences.WindowedCanvas;
-        var draw = overlay || inWindow ? ImGui.GetWindowDrawList() : ImGui.GetBackgroundDrawList(viewport);
-        if (inWindow)
-        {
-            bool capsule = node == null && (window->Flags & (int)ImGuiWindowFlags.ImGuiWindowFlags_NoTitleBar) != 0;
-            if (capsule)
-                ImDrawList.PushClipRect(draw, viewport->Pos,
-                    WidgetDraw.V2(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y), 0);
-            else
-                ImDrawList.PushClipRect(draw, window->InnerClipRect.Min, window->InnerClipRect.Max, 1);
-        }
-        // Modal surfaces must cover the dock panels and dim layer. Their shadow
-        // also needs to extend beyond the popup's normal content clip rectangle.
-        if (overlay)
-            ImDrawList.PushClipRect(draw, viewport->Pos,
-                WidgetDraw.V2(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y), 0);
+        var draw = ImGui.GetWindowDrawList();
+        bool capsule = node == null && (window->Flags & (int)ImGuiWindowFlags.ImGuiWindowFlags_NoTitleBar) != 0;
+        // Dock tabs and floating title bars are painted by ImGui before the panel body.
+        var bodyMin = overlay || capsule ? min : WidgetDraw.V2(min.x, window->InnerRect.Min.y);
+        ImDrawList.PushClipRect(draw, bodyMin, max, 0);
         var mouse = ImGui.GetIO()->MousePos;
         bool hovered = mouse.x >= min.x && mouse.x < max.x && mouse.y >= min.y && mouse.y < max.y;
         if (!_glassSurfaceMotion.TryGetValue(id, out GlassSurfaceMotion? motion))
@@ -194,23 +180,21 @@ internal sealed unsafe partial class EditorWindow
         for (int i = 3; i > 0; i--)
             ImDrawList.AddRectFilled(draw, WidgetDraw.V2(min.x - i * 2, min.y - i + 3),
                 WidgetDraw.V2(max.x + i * 2, max.y + i * 2 + 3), _uiTheme.Packed("GlassShadow", (12 + i * 3) / 255f * reveal), radius + i * 2);
-        if (_glassBackdrop.Texture != 0 && (!_glassPreferences.WindowedCanvas || _mainCanvasInputWindowId != 0))
+        if (_glassBackdrop.Texture != 0 && _mainCanvasInputWindowId != 0)
         {
-            var sampleOrigin = _glassPreferences.WindowedCanvas ? _mainCanvasContentMin : viewport->Pos;
-            var sampleSize = _glassPreferences.WindowedCanvas
-                ? WidgetDraw.V2(Math.Max(1, _mainCanvasContentMax.x - sampleOrigin.x),
-                    Math.Max(1, _mainCanvasContentMax.y - sampleOrigin.y)) : viewport->Size;
+            var sampleOrigin = _mainCanvasContentMin;
+            var sampleSize = WidgetDraw.V2(Math.Max(1, _mainCanvasContentMax.x - sampleOrigin.x),
+                Math.Max(1, _mainCanvasContentMax.y - sampleOrigin.y));
             var uv0 = WidgetDraw.V2((min.x - sampleOrigin.x) / sampleSize.x,
                 1 - (min.y - sampleOrigin.y) / sampleSize.y);
             var uv1 = WidgetDraw.V2((max.x - sampleOrigin.x) / sampleSize.x,
                 1 - (max.y - sampleOrigin.y) / sampleSize.y);
             // Sample only where the actual scene lies, rather than stretching the
             // window's texture across unrelated panels or repeating it outside the view.
-            if (_glassPreferences.WindowedCanvas)
-                ImDrawList.PushClipRect(draw, _mainCanvasContentMin, _mainCanvasContentMax, 1);
+            ImDrawList.PushClipRect(draw, _mainCanvasContentMin, _mainCanvasContentMax, 1);
             ImDrawList.AddImageRounded(draw, new ImTextureRef { _TexID = (uint)_glassBackdrop.Texture },
                 min, max, uv0, uv1, WidgetDraw.WithAlpha(uint.MaxValue, reveal), radius, 0);
-            if (_glassPreferences.WindowedCanvas) ImDrawList.PopClipRect(draw);
+            ImDrawList.PopClipRect(draw);
         }
         float alpha = (opacity ?? (_glassPanelOpacity +
             (_glassPreferences.Opacity - _glassPanelOpacity) * motion.Hover)) * reveal;
@@ -232,8 +216,7 @@ internal sealed unsafe partial class EditorWindow
                 ImGui.ColorConvertFloat4ToU32(in borderColor), radius, ImGui.GetStyle()->WindowBorderSize);
         ImDrawList.AddLine(draw, WidgetDraw.V2(min.x + radius, min.y),
             WidgetDraw.V2(max.x - radius, min.y), _uiTheme.Packed("GlassHighlight", reveal), ImGui.GetStyle()->SeparatorSize);
-        if (overlay) ImDrawList.PopClipRect(draw);
-        if (inWindow) ImDrawList.PopClipRect(draw);
+        ImDrawList.PopClipRect(draw);
     }
 
     private void PrepareGlassPanel(string title)
@@ -265,17 +248,17 @@ internal sealed unsafe partial class EditorWindow
         ImGui.SetNextWindowBgAlpha(hovered ? _glassPreferences.Opacity : _glassPanelOpacity);
     }
 
-    private void DrawGlassDockspace()
+    private void DrawGlassDockspace(bool keepAlive = false)
     {
         var viewport = ImGui.GetMainViewport();
         var b = GlassBounds;
-        if (_glassPreferences.WindowedCanvas)
+        if (!keepAlive && _glassPreferences.WindowedCanvas)
             ImDrawList.AddRectFilled(ImGui.GetBackgroundDrawList(viewport), viewport->Pos,
                 WidgetDraw.V2(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y),
                 _uiTheme.Packed("WorkspaceBackground"));
         // An empty dockspace can be omitted when ImGui restores a floating workspace.
         // Let DockSpace recreate that host without replacing the saved panel layout.
-        if (_resetLayout) ResetDockspace(EditorDockspaceId, viewport);
+        if (!keepAlive && _resetLayout) ResetDockspace(EditorDockspaceId, viewport);
         ImGui.SetNextWindowPos(WidgetDraw.V2(viewport->Pos.x + b.Margin, viewport->Pos.y + b.ContentTop),
             (int)ImGuiCond.ImGuiCond_Always, default);
         ImGui.SetNextWindowSize(WidgetDraw.V2(b.ContentWidth, b.ContentHeight), (int)ImGuiCond.ImGuiCond_Always);
@@ -288,6 +271,7 @@ internal sealed unsafe partial class EditorWindow
         bool open = true;
         ImGui.Begin("###glass-dock-host", ref open, (int)flags);
         var dockFlags = GlassDockLayout.CanvasFlags(_glassPreferences.WindowedCanvas);
+        if (keepAlive) dockFlags |= ImGuiDockNodeFlags.ImGuiDockNodeFlags_KeepAliveOnly;
         if (_glassPreferences.LockLayout)
             dockFlags |= ImGuiDockNodeFlags.ImGuiDockNodeFlags_NoUndocking | ImGuiDockNodeFlags.ImGuiDockNodeFlags_NoResize;
         // Each panel paints its own rounded glass background. An opaque root fill
@@ -295,13 +279,13 @@ internal sealed unsafe partial class EditorWindow
         ImGui.PushStyleColor((int)ImGuiCol.ImGuiCol_WindowBg, default(ImVec4));
         ImGui.DockSpace(EditorDockspaceId, default, (int)dockFlags, null);
         ImGui.PopStyleColor();
-        if (_restoreLayoutDocks)
+        if (!keepAlive && _restoreLayoutDocks)
         {
             var root = ImGui.DockBuilderGetNode(EditorDockspaceId);
             if (root != null) RestoreDockspaceSlots(root);
         }
         var floating = ImGui.DockBuilderGetNode(GlassDockLayout.FloatingLeftId);
-        if (floating != null)
+        if (!keepAlive && floating != null)
         {
             if (_glassFitPanels && floating->ParentNode == null)
             {
@@ -610,6 +594,8 @@ internal sealed unsafe partial class EditorWindow
         BeginGlassCapsule("###glass-zen-exit", WidgetDraw.V2(origin.x + b.Width - b.Margin - width,
             origin.y + b.Margin), WidgetDraw.V2(width, height), ImGuiWindowFlags.ImGuiWindowFlags_NoBackground,
             drawBackdrop: false);
+        // Clicking the chart can raise its window above the exit overlay.
+        ImGui.BringWindowToDisplayFront(ImGui.GetCurrentContext()->CurrentWindow);
         if (ImGui.Button(label, WidgetDraw.V2(-1, 0)) != 0)
             _canvasOnlyToggleRequested = true;
         ImGui.End();

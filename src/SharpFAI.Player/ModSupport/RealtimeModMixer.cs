@@ -1,4 +1,5 @@
 using SharpFAI.ModApi;
+using SharpFAI.Player.Engine.Audio;
 using Thrust.Audio;
 
 namespace SharpFAI.Player.ModSupport;
@@ -7,7 +8,8 @@ internal delegate void MetronomeSamples(long firstFrame, double step, double off
 
 internal readonly record struct ModMixSources(DecodedAudio? Music, DecodedAudio? Hitsounds,
     double MusicRate, double HitsoundRate, double MusicOffset, double HitsoundOffset, MetronomeSamples? Metronome = null);
-internal readonly record struct ModMixGains(float Music, float Hitsounds, float Metronome = 0);
+internal readonly record struct ModMixGains(float Music, float Hitsounds, float Metronome = 0,
+    float Listener = MasterMix.DefaultListenerGain);
 
 internal sealed class RealtimeModMixer : IDisposable
 {
@@ -27,8 +29,9 @@ internal sealed class RealtimeModMixer : IDisposable
     private readonly float[]? _metronome;
     private readonly ModMixSources _sources;
     private readonly bool _offline;
-    private readonly AudioSampleWindow? _musicWindow;
-    private readonly AudioSampleWindow? _hitsoundWindow;
+    private readonly MixSampleWindow? _musicWindow;
+    private readonly MixSampleWindow? _hitsoundWindow;
+    private readonly MasterMix _master = new(Format.SampleRate);
 
     public RealtimeModMixer(IReadOnlyList<ModRegistration<RealtimeAudioHook>> entries,
         ModMixSources sources, long firstFrame, bool offline)
@@ -36,8 +39,8 @@ internal sealed class RealtimeModMixer : IDisposable
         _offline = offline;
         _sources = sources;
         if (!offline && sources.Metronome is not null) _metronome = new float[BlockFrames];
-        if (sources.Music is { Channels: 1 or 2 } music) _musicWindow = new(music);
-        if (sources.Hitsounds is { Channels: 1 or 2 } hitsounds) _hitsoundWindow = new(hitsounds);
+        if (sources.Music is { Channels: > 0 } music) _musicWindow = new(music);
+        if (sources.Hitsounds is { Channels: > 0 } hitsounds) _hitsoundWindow = new(hitsounds);
         var processors = new List<Processor>();
         try
         {
@@ -82,6 +85,7 @@ internal sealed class RealtimeModMixer : IDisposable
         for (int i = 0; i < mix.Length; i++)
             mix[i] = music[i] * gains.Music + hitsounds[i] * gains.Hitsounds;
         Apply(AudioBus.Mix, block, mix);
+        _master.Process(mix, Format.Channels, gains.Listener);
         if (_metronome is not null && gains.Metronome > 0)
         {
             var clicks = _metronome.AsSpan(0, mix.Length / 2);
@@ -95,6 +99,19 @@ internal sealed class RealtimeModMixer : IDisposable
         }
         for (int i = 0; i < mix.Length; i++)
             output[i] = float.IsFinite(mix[i]) ? (short)MathF.Round(Math.Clamp(mix[i], -1, 1) * 32767) : (short)0;
+    }
+
+    internal void Warmup(long from, long to, ModMixGains gains, CancellationToken token = default)
+    {
+        if (from >= to) return;
+        Span<short> samples = stackalloc short[BlockFrames * 2];
+        while (from < to)
+        {
+            token.ThrowIfCancellationRequested();
+            int frames = (int)Math.Min(BlockFrames, to - from);
+            Render(from, samples[..(frames * Format.Channels)], gains);
+            from += frames;
+        }
     }
 
     private void Apply(AudioBus bus, in RealtimeAudioBlock block, Span<float> samples)
@@ -114,7 +131,7 @@ internal sealed class RealtimeModMixer : IDisposable
         }
     }
 
-    private static void Read(DecodedAudio? source, AudioSampleWindow? window, long firstFrame, double rate, double offset, Span<float> output)
+    private static void Read(DecodedAudio? source, MixSampleWindow? window, long firstFrame, double rate, double offset, Span<float> output)
     {
         output.Clear();
         if (source is null || window is null) return;
@@ -133,9 +150,9 @@ internal sealed class RealtimeModMixer : IDisposable
             for (int channel = 0; channel < 2; channel++)
             {
                 int inputChannel = Math.Min(channel, source.Channels - 1);
-                short from = samples[inputChannel];
-                short to = samples[next + inputChannel];
-                output[i * 2 + channel] = (from + (to - from) * fraction) / 32768f;
+                float from = samples[inputChannel];
+                float to = samples[next + inputChannel];
+                output[i * 2 + channel] = from + (to - from) * fraction;
             }
         }
     }

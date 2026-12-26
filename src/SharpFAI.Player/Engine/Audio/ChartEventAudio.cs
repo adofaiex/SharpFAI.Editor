@@ -37,7 +37,7 @@ internal static class ChartEventAudio
         {
             if (normal == "Kick" && volume > 0)
                 regular = HitsoundSynth.SynthesizeTimeline(timeline.EntryTimes, rate, .85f * volume,
-                    floors, raw, firstHit, delayed);
+                    floors, raw, firstHit, delayed, floatStem: true);
         }
         else
         {
@@ -147,7 +147,7 @@ internal static class ChartEventAudio
                     double origin = Math.Floor(notes[0] * EventSoundMix.Rate) / EventSoundMix.Rate;
                     double[] times = notes.Select(t => t - origin).ToArray();
                     var group = HitsoundSynth.SynthesizeTimeline(times, 1, gain, skipPostProcessing: raw,
-                        includeFirstFloorHit: true, preset: runSound!);
+                        includeFirstFloorHit: true, preset: runSound!, floatStem: true);
                     if (EventSoundMix.Voice.At(group, origin, 1) is { } v) voices.Add(v);
                 }
                 else foreach (double start in notes)

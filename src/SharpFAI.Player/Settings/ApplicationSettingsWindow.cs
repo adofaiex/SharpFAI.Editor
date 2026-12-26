@@ -332,8 +332,8 @@ public sealed unsafe partial class ApplicationSettingsWindow
                     if (Toggle("skip-hitsound-post-processing", Tr("不后处理打击音效", "Skip hitsound post-processing"),
                         _draft.SkipHitsoundPostProcessing, out bool skipHitsoundProcessing))
                         Change(_draft with { SkipHitsoundPostProcessing = skipHitsoundProcessing });
-                    ImGui.TextWrapped(Tr("关闭合成打击音效的防爆音处理，密集打击可能出现削波；播放器需重新加载谱面。",
-                        "Bypasses anti-clipping processing during hitsound synthesis. Dense hits may clip; reload the chart in the player."));
+                    ImGui.TextWrapped(Tr("密集打击保留完整音头和尾音，叠加后的声音仍进入总线压缩。播放器需重新加载谱面。",
+                        "Keeps full samples on closely spaced hits. The result still goes through master compression. Reload the chart in the player."));
                     Section(Tr("音频加载", "Audio loading"));
                     if (Toggle("skip-audio", Tr("跳过音频加载", "Skip audio loading"), _draft.SkipAudio, out bool skipAudio))
                         Change(_draft with { SkipAudio = skipAudio });

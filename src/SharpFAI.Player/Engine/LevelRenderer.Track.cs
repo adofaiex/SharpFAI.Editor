@@ -145,6 +145,11 @@ public sealed unsafe partial class LevelRenderer
     {
         RuntimeTrackTimeline? runtime = _runtimeTrackActive ? _trackRuntime : null;
         runtime?.Advance(_playTime);
+        if (UsingStaticTrack)
+        {
+            _floorVisualTime = _playTime;
+            return;
+        }
         var states = runtime?.States ?? _trackStates;
         float? volume = null;
         if (_activeFloorChunks is { } chunks)

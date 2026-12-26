@@ -62,6 +62,7 @@ internal sealed class VideoFrameWriter : IDisposable
     }
 
     public bool Failed => _error is not null;
+    public bool CanAcceptFrame => _frames.Count < _frames.BoundedCapacity;
 
     public void Enqueue(byte[] pixels) => _frames.Add(pixels);
 

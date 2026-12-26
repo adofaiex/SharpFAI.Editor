@@ -33,6 +33,39 @@ public class TestOrderedFloorBatches
         Assert.That(BitConverter.ToSingle(vertices, last * stride + 3 * sizeof(float)), Is.Zero);
     }
 
+    [TestCase(201.254150390625, -158.72715759277344)]
+    [TestCase(241.9622039794922, -118.01910400390625)]
+    [TestCase(117.78239440917969, 117.80108642578125)]
+    public void NearUTurnKeepsTheInsetInsideTheTile(double entry, double exit)
+    {
+        var style = TrackStyleInfo.Standard;
+        var shape = new OfficialFloorMeshBaker.Shape(entry, exit, style.TileWidth, style.TileLength, 40, false);
+        var mesh = shape.Build();
+        Assert.That(mesh.Collider.Length, Is.GreaterThan(3));
+        Assert.That(mesh.Indices, Is.Not.Empty);
+        foreach (int index in mesh.Indices)
+        {
+            Assert.That(index, Is.InRange(0, mesh.Vertices.Length - 1));
+            Assert.That(mesh.Vertices[index].Length(), Is.LessThan(110f));
+        }
+        Assert.That(new FloorShapeLibrary().Add(shape), Is.LessThan(110f));
+    }
+
+    [Test]
+    public void StaticTrackRequiresStableAppearanceAndFitsTheTextureBudget()
+    {
+        FloorTrackState state = new(TrackStyleInfo.Standard, Vector4.One, Vector4.One,
+            TrackColorMode.Single, 0, 1, 1, 0, 0, 0);
+        Assert.That(LevelRenderer.CacheableFloor(state), Is.True);
+        Assert.That(LevelRenderer.CacheableFloor(state with { Mode = TrackColorMode.Volume }), Is.False);
+        Assert.That(LevelRenderer.CacheableFloor(state with { Appear = TrackAnimation.Fade }), Is.False);
+        Assert.That(LevelRenderer.CacheableFloor(state with { Disappear = TrackAnimation.Scatter }), Is.False);
+        Assert.That(LevelRenderer.TryStaticTrackSize(new(5400, 7500), 8192, out var size), Is.True);
+        Assert.That(size.X * size.Y, Is.LessThanOrEqualTo(48 * 1024 * 1024));
+        Assert.That(size.Y, Is.LessThanOrEqualTo(8192));
+        Assert.That(LevelRenderer.TryStaticTrackSize(new(50000, 70000), 8192, out _), Is.False);
+    }
+
     [Test]
     public void StreamSharesShapeVerticesAndPreservesTheOrderedIndexStream()
     {

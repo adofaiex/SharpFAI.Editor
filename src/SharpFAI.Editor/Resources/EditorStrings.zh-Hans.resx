@@ -1195,4 +1195,244 @@
   <data name="CameraCurveEase" xml:space="preserve"><value>缓动</value></data>
   <data name="CameraCurveSegmentHint" xml:space="preserve"><value>移动摄像头 · 第 {0} 砖 · {1}</value></data>
   <data name="CameraCurveDragHint" xml:space="preserve"><value>上下拖动调整数值，左右拖动单独调整此属性的时长</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_AAA_SuperComputer" xml:space="preserve"><value>超级计算机</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_AAA_SuperHexagon" xml:space="preserve"><value>超级六边形</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_AAA_WaterDrop" xml:space="preserve"><value>水滴</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Alien_Vision" xml:space="preserve"><value>异星视野</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Atmosphere_Rain" xml:space="preserve"><value>雨</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Atmosphere_Rain_Pro" xml:space="preserve"><value>高级雨效</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Atmosphere_Snow_8bits" xml:space="preserve"><value>8 位雪花</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Blend" xml:space="preserve"><value>双摄像机混合 · 混合</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_BlueScreen" xml:space="preserve"><value>双摄像机混合 · 蓝幕</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Color" xml:space="preserve"><value>双摄像机混合 · 颜色</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_ColorBurn" xml:space="preserve"><value>双摄像机混合 · 颜色加深</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_ColorDodge" xml:space="preserve"><value>双摄像机混合 · 颜色减淡</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Darken" xml:space="preserve"><value>双摄像机混合 · 变暗</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_DarkerColor" xml:space="preserve"><value>双摄像机混合 · 较深颜色</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Difference" xml:space="preserve"><value>双摄像机混合 · 差值</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Divide" xml:space="preserve"><value>双摄像机混合 · 划分</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Exclusion" xml:space="preserve"><value>双摄像机混合 · 排除</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_GreenScreen" xml:space="preserve"><value>双摄像机混合 · 绿幕</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_HardLight" xml:space="preserve"><value>双摄像机混合 · 强光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_HardMix" xml:space="preserve"><value>双摄像机混合 · 实色混合</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Hue" xml:space="preserve"><value>双摄像机混合 · 色相</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Lighten" xml:space="preserve"><value>双摄像机混合 · 变亮</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_LighterColor" xml:space="preserve"><value>双摄像机混合 · 较浅颜色</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_LinearBurn" xml:space="preserve"><value>双摄像机混合 · 线性加深</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_LinearDodge" xml:space="preserve"><value>双摄像机混合 · 线性减淡</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_LinearLight" xml:space="preserve"><value>双摄像机混合 · 线性光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Luminosity" xml:space="preserve"><value>双摄像机混合 · 明度</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Multiply" xml:space="preserve"><value>双摄像机混合 · 正片叠底</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Overlay" xml:space="preserve"><value>双摄像机混合 · 叠加</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_PhotoshopFilters" xml:space="preserve"><value>双摄像机混合 · 图像处理滤镜</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_PinLight" xml:space="preserve"><value>双摄像机混合 · 点光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Saturation" xml:space="preserve"><value>双摄像机混合 · 饱和度</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Screen" xml:space="preserve"><value>双摄像机混合 · 滤色</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_SoftLight" xml:space="preserve"><value>双摄像机混合 · 柔光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_SplitScreen" xml:space="preserve"><value>双摄像机混合 · 分屏</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_Subtract" xml:space="preserve"><value>双摄像机混合 · 减去</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blend2Camera_VividLight" xml:space="preserve"><value>双摄像机混合 · 亮光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blizzard" xml:space="preserve"><value>暴风雪</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Bloom" xml:space="preserve"><value>泛光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_BlurHole" xml:space="preserve"><value>圆孔模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Blurry" xml:space="preserve"><value>朦胧模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_DitherOffset" xml:space="preserve"><value>抖动偏移模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Dithering2x2" xml:space="preserve"><value>2×2 抖动模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Focus" xml:space="preserve"><value>对焦模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_GaussianBlur" xml:space="preserve"><value>高斯模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Movie" xml:space="preserve"><value>电影模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Noise" xml:space="preserve"><value>噪声模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Radial" xml:space="preserve"><value>径向模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Radial_Fast" xml:space="preserve"><value>快速径向模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Regular" xml:space="preserve"><value>普通模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Steam" xml:space="preserve"><value>蒸汽模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Tilt_Shift" xml:space="preserve"><value>移轴模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Tilt_Shift_Hole" xml:space="preserve"><value>圆孔移轴模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Blur_Tilt_Shift_V" xml:space="preserve"><value>垂直移轴模糊</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Color_BrightContrastSaturation" xml:space="preserve"><value>亮度、对比度与饱和度</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Color_Chromatic_Aberration" xml:space="preserve"><value>色差</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Color_Contrast" xml:space="preserve"><value>对比度</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Color_GrayScale" xml:space="preserve"><value>灰度</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Color_Invert" xml:space="preserve"><value>反色</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Color_Noise" xml:space="preserve"><value>颜色噪声</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Color_Sepia" xml:space="preserve"><value>怀旧棕褐</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Color_Switching" xml:space="preserve"><value>颜色切换</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Color_YUV" xml:space="preserve"><value>YUV 色彩</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Colors_Adjust_ColorRGB" xml:space="preserve"><value>RGB 色彩调节</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Colors_Adjust_FullColors" xml:space="preserve"><value>全色彩调节</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Colors_Adjust_PreFilters" xml:space="preserve"><value>前置色彩调节</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Colors_BleachBypass" xml:space="preserve"><value>跳漂</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Colors_Brightness" xml:space="preserve"><value>亮度</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Colors_DarkColor" xml:space="preserve"><value>暗色</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Colors_HSV" xml:space="preserve"><value>HSV 色彩</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Colors_HUE_Rotate" xml:space="preserve"><value>色相旋转</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Colors_NewPosterize" xml:space="preserve"><value>色调分离</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Colors_RgbClamp" xml:space="preserve"><value>RGB 限幅</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Colors_Threshold" xml:space="preserve"><value>阈值</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Aspiration" xml:space="preserve"><value>吸入</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_BigFace" xml:space="preserve"><value>大脸</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_BlackHole" xml:space="preserve"><value>黑洞</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Dissipation" xml:space="preserve"><value>消散</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Dream" xml:space="preserve"><value>梦境</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Dream2" xml:space="preserve"><value>梦境 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_FishEye" xml:space="preserve"><value>鱼眼</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Flag" xml:space="preserve"><value>旗面波动</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Flush" xml:space="preserve"><value>冲刷</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Half_Sphere" xml:space="preserve"><value>半球</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Heat" xml:space="preserve"><value>热浪</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Lens" xml:space="preserve"><value>镜头畸变</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Noise" xml:space="preserve"><value>噪声畸变</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_ShockWave" xml:space="preserve"><value>冲击波</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Twist" xml:space="preserve"><value>扭曲</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Twist_Square" xml:space="preserve"><value>方形扭曲</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Water_Drop" xml:space="preserve"><value>水滴</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Distortion_Wave_Horizontal" xml:space="preserve"><value>水平波纹</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_BluePrint" xml:space="preserve"><value>蓝图</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_CellShading" xml:space="preserve"><value>卡通着色</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_CellShading2" xml:space="preserve"><value>卡通着色 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Comics" xml:space="preserve"><value>漫画描边</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Crosshatch" xml:space="preserve"><value>交叉排线</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Curve" xml:space="preserve"><value>曲线绘制</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_EnhancedComics" xml:space="preserve"><value>增强漫画描边</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Halftone" xml:space="preserve"><value>半色调</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Lines" xml:space="preserve"><value>线条</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Manga" xml:space="preserve"><value>日漫</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Manga2" xml:space="preserve"><value>日漫 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Manga3" xml:space="preserve"><value>日漫 3</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Manga4" xml:space="preserve"><value>日漫 4</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Manga5" xml:space="preserve"><value>日漫 5</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Manga_Color" xml:space="preserve"><value>彩色日漫</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Manga_Flash" xml:space="preserve"><value>日漫闪光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Manga_FlashWhite" xml:space="preserve"><value>日漫白闪</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Manga_Flash_Color" xml:space="preserve"><value>日漫彩色闪光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_NewCellShading" xml:space="preserve"><value>新版卡通着色</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Paper" xml:space="preserve"><value>纸张</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Paper2" xml:space="preserve"><value>纸张 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Paper3" xml:space="preserve"><value>纸张 3</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Toon" xml:space="preserve"><value>卡通</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_EXTRA_Rotation" xml:space="preserve"><value>画面旋转</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Edge_Edge_filter" xml:space="preserve"><value>边缘检测</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Edge_Neon" xml:space="preserve"><value>霓虹描边</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Edge_Sigmoid" xml:space="preserve"><value>S 形边缘增强</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_EyesVision_1" xml:space="preserve"><value>视觉效果 1</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_EyesVision_2" xml:space="preserve"><value>视觉效果 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_8bits" xml:space="preserve"><value>8 位像素</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_8bits_gb" xml:space="preserve"><value>掌机配色</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Ascii" xml:space="preserve"><value>ASCII 字符画</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_DarkMatter" xml:space="preserve"><value>暗物质</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_DigitalMatrix" xml:space="preserve"><value>数字矩阵</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_DigitalMatrixDistortion" xml:space="preserve"><value>数字矩阵扭曲</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Dot_Circle" xml:space="preserve"><value>圆点</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Drunk" xml:space="preserve"><value>醉酒摇晃</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_EarthQuake" xml:space="preserve"><value>地震</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Glitch1" xml:space="preserve"><value>故障 1</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Glitch2" xml:space="preserve"><value>故障 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Glitch3" xml:space="preserve"><value>故障 3</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Grid" xml:space="preserve"><value>网格</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Hexagon_Black" xml:space="preserve"><value>黑色六边形</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Hypno" xml:space="preserve"><value>催眠</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Psycho" xml:space="preserve"><value>迷幻</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Scan" xml:space="preserve"><value>扫描</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Screens" xml:space="preserve"><value>多屏幕</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_ZebraColor" xml:space="preserve"><value>斑马条纹</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Film_ColorPerfection" xml:space="preserve"><value>胶片色彩</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Film_Grain" xml:space="preserve"><value>胶片颗粒</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Fly_Vision" xml:space="preserve"><value>复眼视野</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Glitch_Mozaic" xml:space="preserve"><value>故障马赛克</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Glow_Glow" xml:space="preserve"><value>辉光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Glow_Glow_Color" xml:space="preserve"><value>彩色辉光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Gradients_Ansi" xml:space="preserve"><value>渐变 · ANSI 渐变</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Gradients_Desert" xml:space="preserve"><value>渐变 · 沙漠</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Gradients_ElectricGradient" xml:space="preserve"><value>渐变 · 电光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Gradients_FireGradient" xml:space="preserve"><value>渐变 · 火焰</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Gradients_Hue" xml:space="preserve"><value>渐变 · 色相</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Gradients_NeonGradient" xml:space="preserve"><value>渐变 · 霓虹</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Gradients_Rainbow" xml:space="preserve"><value>渐变 · 彩虹</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Gradients_Stripe" xml:space="preserve"><value>渐变 · 条纹</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Gradients_Tech" xml:space="preserve"><value>渐变 · 科技</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Gradients_Therma" xml:space="preserve"><value>渐变 · 热成像</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Light_Rainbow" xml:space="preserve"><value>彩虹光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Light_Rainbow2" xml:space="preserve"><value>彩虹光 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Light_Water" xml:space="preserve"><value>水光</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Light_Water2" xml:space="preserve"><value>水光 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_NightVision_4" xml:space="preserve"><value>夜视 4</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_NightVisionFX" xml:space="preserve"><value>夜视效果</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Noise_TV" xml:space="preserve"><value>电视噪声</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Noise_TV_2" xml:space="preserve"><value>电视噪声 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Noise_TV_3" xml:space="preserve"><value>电视噪声 3</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Oculus_NightVision1" xml:space="preserve"><value>夜视 1</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Oculus_NightVision2" xml:space="preserve"><value>夜视 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Oculus_NightVision3" xml:space="preserve"><value>夜视 3</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Oculus_NightVision5" xml:space="preserve"><value>夜视 5</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Oculus_ThermaVision" xml:space="preserve"><value>热成像</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_OldFilm_Cutting1" xml:space="preserve"><value>老电影划痕 1</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_OldFilm_Cutting2" xml:space="preserve"><value>老电影划痕 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Pixel_Pixelisation" xml:space="preserve"><value>像素化</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Pixelisation_Dot" xml:space="preserve"><value>圆点像素</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Pixelisation_OilPaint" xml:space="preserve"><value>油画</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Pixelisation_OilPaintHQ" xml:space="preserve"><value>高画质油画</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Real_VHS" xml:space="preserve"><value>真实 VHS 录像带</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Retro_Loading" xml:space="preserve"><value>复古加载画面</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Sharpen_Sharpen" xml:space="preserve"><value>锐化</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Special_Bubble" xml:space="preserve"><value>气泡</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_50" xml:space="preserve"><value>50 年代</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_80" xml:space="preserve"><value>80 年代</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_ARCADE" xml:space="preserve"><value>街机</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_ARCADE_2" xml:space="preserve"><value>街机 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_ARCADE_3" xml:space="preserve"><value>街机 3</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_ARCADE_Fast" xml:space="preserve"><value>快速街机</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Artefact" xml:space="preserve"><value>画面伪影</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_BrokenGlass" xml:space="preserve"><value>碎玻璃</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_BrokenGlass2" xml:space="preserve"><value>碎玻璃 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Chromatical" xml:space="preserve"><value>色差</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Chromatical2" xml:space="preserve"><value>色差 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_CompressionFX" xml:space="preserve"><value>压缩失真</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Distorted" xml:space="preserve"><value>电视失真</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Horror" xml:space="preserve"><value>恐怖电视</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_LED" xml:space="preserve"><value>LED 屏幕</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Noise" xml:space="preserve"><value>电视噪声</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Old" xml:space="preserve"><value>老电视</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Old_Movie" xml:space="preserve"><value>老电影</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Old_Movie_2" xml:space="preserve"><value>老电影 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_PlanetMars" xml:space="preserve"><value>火星</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Posterize" xml:space="preserve"><value>色调分离</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Rgb" xml:space="preserve"><value>RGB 屏幕</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Tiles" xml:space="preserve"><value>画面分块</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_VHS" xml:space="preserve"><value>VHS 录像带</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_VHS_Rewind" xml:space="preserve"><value>VHS 倒带</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Vcr" xml:space="preserve"><value>录像机</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Vintage" xml:space="preserve"><value>复古电视</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_WideScreenCircle" xml:space="preserve"><value>圆形宽屏</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_WideScreenHV" xml:space="preserve"><value>横纵宽屏</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_WideScreenHorizontal" xml:space="preserve"><value>水平宽屏</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_WideScreenVertical" xml:space="preserve"><value>垂直宽屏</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_VHS_Tracking" xml:space="preserve"><value>VHS 磁迹跟踪</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Vision_Aura" xml:space="preserve"><value>光晕</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Vision_AuraDistortion" xml:space="preserve"><value>扭曲光晕</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Vision_Crystal" xml:space="preserve"><value>水晶</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Vision_Drost" xml:space="preserve"><value>德罗斯特递归</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Vision_Plasma" xml:space="preserve"><value>等离子</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Vision_Psycho" xml:space="preserve"><value>迷幻视野</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Vision_Rainbow" xml:space="preserve"><value>彩虹视野</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Vision_Tunnel" xml:space="preserve"><value>隧道</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Vision_Warp" xml:space="preserve"><value>空间扭曲</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Vision_Warp2" xml:space="preserve"><value>空间扭曲 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Antialiasing_FXAA" xml:space="preserve"><value>FXAA 抗锯齿</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Color_RGB" xml:space="preserve"><value>RGB 色彩</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Drawing_Laplacian" xml:space="preserve"><value>拉普拉斯描边</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Edge_BlackLine" xml:space="preserve"><value>黑线描边</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Edge_Golden" xml:space="preserve"><value>金色描边</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_Edge_Sobel" xml:space="preserve"><value>Sobel 边缘检测</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Drunk2" xml:space="preserve"><value>醉酒摇晃 2</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Funk" xml:space="preserve"><value>放克色彩</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Hexagon" xml:space="preserve"><value>六边形</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_InverChromiLum" xml:space="preserve"><value>反转色度与亮度</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Mirror" xml:space="preserve"><value>镜像</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Plasma" xml:space="preserve"><value>等离子</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_Spot" xml:space="preserve"><value>光斑</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FX_superDot" xml:space="preserve"><value>圆点网格</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_FlipScreen" xml:space="preserve"><value>画面翻转</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Video3D" xml:space="preserve"><value>3D 电视</value></data>
+  <data name="Option_AdvancedFilter_CameraFilterPack_TV_Videoflip" xml:space="preserve"><value>电视画面翻转</value></data>
+  <data name="Option_AdvancedFilter_PolarScreen" xml:space="preserve"><value>极坐标屏幕</value></data>
 </root>

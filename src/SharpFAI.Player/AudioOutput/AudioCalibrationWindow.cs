@@ -17,6 +17,7 @@ internal sealed unsafe class AudioCalibrationWindow : IDisposable
     private bool _opening;
     private bool _open;
     private int? _measuredDelay;
+    private int _clickDelayMs;
 
     public bool IsOpen => _opening || _open;
     public bool IsMeasuring { get; private set; }
@@ -53,8 +54,6 @@ internal sealed unsafe class AudioCalibrationWindow : IDisposable
             renderer.Pause();
             if (_clicks is null && PlaybackAudio.Initialize())
                 _clicks = new AudioClip { Volume = _volume };
-            if (_clicks is { IsLoaded: false })
-                _clicks.LoadDecoded(CreateClickTrack());
             BeginMeasurement();
             ImGui.OpenPopup(title, 0);
         }
@@ -78,6 +77,7 @@ internal sealed unsafe class AudioCalibrationWindow : IDisposable
                 : Tr(chinese, "可跟拍自动校准，也可对照声音和闪光微调。", "Tap to calibrate or match the flash to the sound manually."));
             if (_clicks is { IsLoaded: true } clicks)
             {
+                LoadClickTrack(IsMeasuring ? 0 : renderer.AudioDelayMs);
                 clicks.Update();
                 if (!clicks.IsPlaying)
                     Restart();
@@ -87,7 +87,7 @@ internal sealed unsafe class AudioCalibrationWindow : IDisposable
                 ImGui.TextUnformatted(Tr(chinese, "音频设备不可用", "Audio device unavailable"));
             }
 
-            DrawFlash(IsMeasuring ? 0.0 : (_clicks?.Position ?? 0) + renderer.AudioDelayMs / 1000.0);
+            DrawFlash(IsMeasuring ? 0.0 : _clicks?.Position ?? 0.0);
             if (IsMeasuring)
             {
                 ImGui.ProgressBar(_measurement.Count / (float)TapMeasurement.RequiredTaps, new ImVec2 { x = -1f },
@@ -98,7 +98,8 @@ internal sealed unsafe class AudioCalibrationWindow : IDisposable
             else
             {
                 if (_measuredDelay is int measured)
-                    ImGui.TextUnformatted(chinese ? $"跟拍结果 {measured:+0;-0;0} ms，已应用" : $"Applied {measured:+0;-0;0} ms");
+                    ImGui.TextUnformatted(chinese ? $"跟拍偏差 {-measured:+0;-0;0} ms，已应用偏移 {measured:+0;-0;0} ms"
+                        : $"Tap error {-measured:+0;-0;0} ms. Applied offset {measured:+0;-0;0} ms.");
                 DrawDelay(renderer, chinese);
                 if (!available)
                     ImGui.BeginDisabled();
@@ -164,15 +165,16 @@ internal sealed unsafe class AudioCalibrationWindow : IDisposable
         ImDrawList.AddRectFilled(ImGui.GetWindowDrawList(), min, max, color, 6f, 0);
     }
 
-    private static DecodedAudio CreateClickTrack()
+    internal static DecodedAudio CreateClickTrack(int delayMs)
     {
         const int rate = 48000;
-        int length = (int)((FirstBeat + BeatInterval * BeatCount + 1.0) * rate);
+        int shift = ApplicationSettings.ClampAudioDelay(delayMs) * (rate / 1000);
+        int length = (int)((FirstBeat + BeatInterval * BeatCount + 1.0) * rate) + Math.Max(0, shift);
         byte[] pcm = new byte[length * sizeof(short)];
         Span<short> samples = MemoryMarshal.Cast<byte, short>(pcm.AsSpan());
         for (int beat = 0; beat < BeatCount; beat++)
         {
-            int start = (int)((FirstBeat + BeatInterval * beat) * rate);
+            int start = (int)((FirstBeat + BeatInterval * beat) * rate) + shift;
             double frequency = beat % BeatsPerBar == 0 ? 1680.0 : 980.0;
             for (int i = 0; i < rate / 40; i++)
             {
@@ -187,8 +189,19 @@ internal sealed unsafe class AudioCalibrationWindow : IDisposable
     {
         _measurement.Reset();
         _measuredDelay = null;
+        LoadClickTrack(0);
         IsMeasuring = _clicks is { IsLoaded: true };
         Restart();
+    }
+
+    private void LoadClickTrack(int delayMs)
+    {
+        if (_clicks is not { } clicks || clicks.IsLoaded && _clickDelayMs == delayMs) return;
+        double position = clicks.Position;
+        if (!clicks.LoadDecoded(CreateClickTrack(delayMs))) return;
+        _clickDelayMs = delayMs;
+        clicks.Seek(Math.Min(position, clicks.Duration));
+        clicks.Play();
     }
 
     private void Restart()

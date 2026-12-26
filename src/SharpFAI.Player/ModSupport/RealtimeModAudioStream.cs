@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using OpenTK.Audio.OpenAL;
+using SharpFAI.Player.Engine.Audio;
 
 namespace SharpFAI.Player.ModSupport;
 
@@ -23,9 +24,9 @@ internal sealed class RealtimeModAudioStream : IDisposable
     private bool _disposed;
 
     public RealtimeModAudioStream(IReadOnlyList<ModRegistration<RealtimeAudioHook>> effects,
-        ModMixSources sources, double seconds, ModMixGains gains)
+        ModMixSources sources, double seconds, ModMixGains gains, bool warmup = false)
     {
-        _endFrame = Math.Max(0, (long)Math.Round(seconds * RealtimeModMixer.Format.SampleRate));
+        _endFrame = (long)Math.Round(seconds * RealtimeModMixer.Format.SampleRate);
         _gains = new(gains);
         _source = AL.GenSource();
         try
@@ -47,7 +48,7 @@ internal sealed class RealtimeModAudioStream : IDisposable
             throw;
         }
         long first = _endFrame;
-        _producer = Task.Run(() => Produce(effects, sources, first, _cancellation.Token));
+        _producer = Task.Run(() => Produce(effects, sources, first, warmup, _cancellation.Token));
     }
 
     public bool Failed => _producer.IsFaulted;
@@ -58,11 +59,14 @@ internal sealed class RealtimeModAudioStream : IDisposable
     }
 
     private async Task Produce(IReadOnlyList<ModRegistration<RealtimeAudioHook>> effects,
-        ModMixSources sources, long firstFrame, CancellationToken token)
+        ModMixSources sources, long firstFrame, bool warmup, CancellationToken token)
     {
-        using var mixer = new RealtimeModMixer(effects, sources, firstFrame, offline: false);
+        long start = warmup && firstFrame > 0
+            ? Math.Max(0, firstFrame - (long)(MasterMix.WarmupSeconds * RealtimeModMixer.Format.SampleRate)) : firstFrame;
+        using var mixer = new RealtimeModMixer(effects, sources, start, offline: false);
         try
         {
+            mixer.Warmup(start, firstFrame, Volatile.Read(ref _gains).Value with { Metronome = 0 }, token);
             while (!token.IsCancellationRequested)
             {
                 short[] samples = await _free.Reader.ReadAsync(token).ConfigureAwait(false);

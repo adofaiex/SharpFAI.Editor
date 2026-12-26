@@ -50,8 +50,8 @@ public sealed class TestVideoRenderSettings
                 musicStart: 2d / 48000, hitsoundStart: 1d / 48000);
             byte[] wav = File.ReadAllBytes(path);
             Assert.That(wav.Length, Is.EqualTo(52));
-            Assert.That(BitConverter.ToInt16(wav, 44), Is.EqualTo(2020).Within(1));
-            Assert.That(BitConverter.ToInt16(wav, 48), Is.EqualTo(4040).Within(1));
+            Assert.That(BitConverter.ToInt16(wav, 44), Is.EqualTo(1010).Within(1));
+            Assert.That(BitConverter.ToInt16(wav, 48), Is.EqualTo(2020).Within(1));
         }
         finally { File.Delete(path); }
     }

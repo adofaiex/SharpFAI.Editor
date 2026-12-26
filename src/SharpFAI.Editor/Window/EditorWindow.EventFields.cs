@@ -61,12 +61,8 @@ internal sealed unsafe partial class EditorWindow
 
         bool DrawButton(string label, int index)
         {
-            bool active = index == selected;
-            if (active)
-                ImGui.PushStyleColor((int)ImGuiCol.ImGuiCol_Button,
-                    *ImGui.GetStyleColorVec4((int)ImGuiCol.ImGuiCol_Header));
-            bool clicked = ImGui.Button(label + "###" + index, WidgetDraw.V2(buttonWidth, 0)) != 0;
-            if (active) ImGui.PopStyleColor();
+            bool clicked = EditorControls.ChoiceButton(label + "###" + index, WidgetDraw.V2(buttonWidth, 0),
+                index == selected);
             if (ImGui.CalcTextSize(label).x + 2 * ImGui.GetStyle()->FramePadding.x > buttonWidth)
                 WidgetDraw.ItemTooltip(label);
             return clicked;

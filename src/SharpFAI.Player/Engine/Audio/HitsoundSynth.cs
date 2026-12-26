@@ -20,7 +20,7 @@ public static class HitsoundSynth
     public static void ClearCache() => SynthCache.Clear();
 
     /// <summary>
-    /// Synthesize the hitsound track from the given note times, cached, using the embedded kick.
+    /// Synthesize and master a standalone hitsound track using the embedded kick.
     /// </summary>
     /// <param name="cacheKey">Caller-provided identity for the note times and duration.</param>
     /// <param name="noteTimesSeconds">Note times in seconds.</param>
@@ -31,11 +31,11 @@ public static class HitsoundSynth
         IReadOnlyList<double> noteTimesSeconds,
         double totalDuration,
         float volume = 0.85f)
-        => SynthCache.GetOrAdd(new(cacheKey, volume), () => SynthesizeCore(noteTimesSeconds, totalDuration, volume))!;
+        => SynthCache.GetOrAdd(new(cacheKey, volume), () => SynthesizeCore(noteTimesSeconds, totalDuration, volume, master: true))!;
 
     internal static DecodedAudio? SynthesizeTimeline(double[] entryTimes, double rate, float volume = 0.85f,
         IReadOnlyList<Floor>? floors = null, bool skipPostProcessing = false, bool includeFirstFloorHit = false,
-        IReadOnlySet<int>? delayedFloors = null, string preset = "Kick")
+        IReadOnlySet<int>? delayedFloors = null, string preset = "Kick", bool floatStem = false)
     {
         int first = includeFirstFloorHit ? 0 : 1;
         if (entryTimes.Length <= first)
@@ -43,8 +43,12 @@ public static class HitsoundSynth
         if (floors is not null || delayedFloors is { Count: > 0 })
             entryTimes = PrepareEntryTimes(entryTimes, floors, delayedFloors, rate);
 
+        var sample = EventSoundBank.BuiltIn(preset);
+        if (sample is null) return null;
+        // A float stem retains a note index and the sample/kernel, even when its timeline is hours long.
+        long retainedBytes = floatStem ? entryTimes.LongLength * 40 + 48L * FftSize((int)sample.FrameCount) : 0;
         string timing = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(entryTimes.AsSpan(Math.Min(first, entryTimes.Length)))));
-        return SynthCache.GetOrAdd(new(preset + ":" + timing, volume, BitConverter.DoubleToInt64Bits(rate), skipPostProcessing), () =>
+        return SynthCache.GetOrAdd(new(preset + ":" + timing, volume, BitConverter.DoubleToInt64Bits(rate), skipPostProcessing, floatStem), () =>
         {
             List<double> noteTimes = HitsoundTimes(entryTimes, includeFirstFloorHit);
             if (noteTimes.Count == 0)
@@ -54,10 +58,8 @@ public static class HitsoundSynth
             for (int i = 0; i < noteTimes.Count; i++)
                 noteTimes[i] /= rate;
             double end = noteTimes.Max();
-            var sample = EventSoundBank.BuiltIn(preset);
-            if (sample is null) return null;
-            return SynthesizeCore(noteTimes, end + Math.Max(.5, sample.Duration), volume, skipPostProcessing, sample);
-        });
+            return SynthesizeCore(noteTimes, end + Math.Max(.5, sample.Duration), volume, skipPostProcessing, sample, floatStem);
+        }, retainedBytes);
     }
 
     private static double[] PrepareEntryTimes(double[] entryTimes, IReadOnlyList<Floor>? floors,
@@ -107,7 +109,7 @@ public static class HitsoundSynth
         IReadOnlyList<double> noteTimesSeconds,
         double totalDuration,
         float volume,
-        bool skipPostProcessing = false, DecodedAudio? source = null)
+        bool skipPostProcessing = false, DecodedAudio? source = null, bool floatStem = false, bool master = false)
     {
         DecodedAudio sample = source ?? LoadEmbeddedSample() ?? CreateBuiltInClick(DecodedAudio.TargetSampleRate);
         int sampleRate = sample.SampleRate > 0 ? sample.SampleRate : DecodedAudio.TargetSampleRate;
@@ -118,7 +120,7 @@ public static class HitsoundSynth
         if (!(frames < long.MaxValue / 4))
             throw new ArgumentOutOfRangeException(nameof(totalDuration), "The hitsound timeline exceeds the supported duration.");
         long totalFrames = (long)frames;
-        const int blockFrames = 16384;
+        const int blockFrames = MixBlockFrames;
         int scratchLength = (int)Math.Min(blockFrames, totalFrames) * channels;
         float gain = Math.Clamp(volume, 0f, 1f);
         float[] kick = new float[sampleFrames * channels];
@@ -129,20 +131,26 @@ public static class HitsoundSynth
         float[]? weights = null;
         RetriggeredKick? retrigger = skipPostProcessing ? null :
             RetriggeredKick.Prepare(kick, channels, sampleRate, ref starts, out weights);
-        int fftSize = (int)BitOperations.RoundUpToPowerOf2((uint)(blockFrames + sampleFrames - 1));
+        int fftSize = FftSize(sampleFrames);
         long fftWork = (long)fftSize * BitOperations.Log2((uint)fftSize) * 18;
         Lazy<DenseHitsoundMixer>? dense = channels <= 2 && float.IsFinite(gain)
             ? new(() => new DenseHitsoundMixer(kick, channels, fftSize)) : null;
 
         // Slow preview can put hours of silence between kicks. Keep the notes and mix only the requested blocks.
         const int maxBufferedBytes = 128 * 1024 * 1024;
-        if (totalFrames > maxBufferedBytes / frameBytes)
-            return new DecodedAudio(channels, sampleRate, totalFrames,
-                () => new HitsoundReader(channels, totalFrames, blockFrames, scratchLength, Mix));
+        if (floatStem || totalFrames > maxBufferedBytes / frameBytes)
+            return new DecodedAudio(channels, sampleRate, totalFrames, OpenReader);
 
         byte[] pcm = new byte[(int)totalFrames * frameBytes];
         int blockCount = ((int)totalFrames - 1) / blockFrames + 1;
-        if (blockCount == 1)
+        if (master)
+        {
+            using var reader = OpenReader();
+            var samples = MemoryMarshal.Cast<byte, short>(pcm.AsSpan());
+            for (int first = 0; first < samples.Length; first += scratchLength)
+                reader.Read(samples.Slice(first, Math.Min(scratchLength, samples.Length - first)));
+        }
+        else if (blockCount == 1)
             Mix(0, (int)totalFrames, new float[scratchLength], pcm);
         else if (starts.Length > 0 || retrigger is not null)
         {
@@ -163,34 +171,69 @@ public static class HitsoundSynth
 
         return new DecodedAudio { Pcm = pcm, Channels = channels, SampleRate = sampleRate };
 
-        void Mix(long start, int count, Span<float> scratch, Span<byte> output) =>
-            MixBlock(starts, weights, kick, channels, start, count, scratch, output, dense, fftWork, retrigger);
+        HitsoundReader OpenReader() => new(channels, sampleRate, totalFrames, scratchLength, Render,
+            master ? new MasterMix(sampleRate) : null);
+
+        void Mix(long start, int count, Span<float> scratch, Span<byte> output)
+        {
+            var block = scratch[..(count * channels)];
+            Render(start, block);
+            WritePcm(block, output);
+        }
+
+        void Render(long start, Span<float> block) =>
+            MixBlock(starts, weights, kick, channels, start, block, dense, fftWork, retrigger);
     }
 
-    private delegate void MixSamples(long start, int count, Span<float> scratch, Span<byte> output);
+    private const int MixBlockFrames = 16384;
+    private static int FftSize(int sampleFrames) => (int)BitOperations.RoundUpToPowerOf2((uint)(MixBlockFrames + sampleFrames - 1));
 
-    private sealed class HitsoundReader(int channels, long totalFrames, int blockFrames, int scratchLength, MixSamples mix)
-        : AudioFrameReader
+    private delegate void MixSamples(long start, Span<float> output);
+
+    private sealed class HitsoundReader(int channels, int sampleRate, long totalFrames, int scratchLength,
+        MixSamples mix, MasterMix? master) : FloatAudioReader
     {
         private readonly float[] _scratch = new float[scratchLength];
+        private MasterMix? _master = master;
         private long _position;
+        protected override int Channels => channels;
         public override long Position => _position;
-        public override void Seek(long frame) => _position = Math.Clamp(frame, 0, totalFrames);
+        public override void Seek(long frame)
+        {
+            frame = Math.Clamp(frame, 0, totalFrames);
+            if (_master is not null && frame != _position)
+            {
+                _master = new MasterMix(sampleRate);
+                long first = Math.Max(0, frame - (long)(sampleRate * MasterMix.WarmupSeconds));
+                while (first < frame)
+                {
+                    int count = (int)Math.Min(frame - first, _scratch.Length / channels);
+                    Render(first, _scratch.AsSpan(0, count * channels));
+                    first += count;
+                }
+            }
+            _position = frame;
+        }
         public override void Dispose() { }
 
-        public override int Read(Span<short> samples)
+        public override int ReadFloat(Span<float> samples)
         {
             int frames = (int)Math.Min(samples.Length / channels, totalFrames - _position);
             for (int first = 0; first < frames;)
             {
-                int count = Math.Min(blockFrames, frames - first);
-                var output = MemoryMarshal.AsBytes(samples.Slice(first * channels, count * channels));
-                output.Clear();
-                mix(_position, count, _scratch, output);
+                int count = Math.Min(_scratch.Length / channels, frames - first);
+                Render(_position, samples.Slice(first * channels, count * channels));
                 _position += count;
                 first += count;
             }
             return frames;
+        }
+
+        private void Render(long first, Span<float> samples)
+        {
+            mix(first, samples);
+            _master?.Process(samples, channels, MasterMix.DefaultListenerGain, fullScale: 32768);
+            for (int i = 0; i < samples.Length; i++) samples[i] /= 32768;
         }
     }
 
@@ -220,18 +263,14 @@ public static class HitsoundSynth
     }
 
     private static void MixBlock(ReadOnlySpan<long> noteFrames, ReadOnlySpan<float> weights, ReadOnlySpan<float> kick, int channels,
-        long start, int count, Span<float> scratch, Span<byte> pcm, Lazy<DenseHitsoundMixer>? dense, long fftWork,
+        long start, Span<float> mixedBlock, Lazy<DenseHitsoundMixer>? dense, long fftWork,
         RetriggeredKick? retrigger)
     {
         int kickFrames = kick.Length / channels;
         int note = LowerBound(noteFrames, start - kickFrames + 1);
-        long end = start + count;
+        long end = start + mixedBlock.Length / channels;
         int lastNote = LowerBound(noteFrames, end);
         int shortHit = retrigger?.FindFirstHit(start, end) ?? -1;
-        if (note == lastNote && shortHit < 0)
-            return;
-
-        Span<float> mixedBlock = scratch[..(count * channels)];
         if (dense is not null && (long)(lastNote - note) * kick.Length >= fftWork)
         {
             dense.Value.Mix(noteFrames[note..lastNote], start, mixedBlock,
@@ -253,7 +292,6 @@ public static class HitsoundSynth
 
         if (shortHit >= 0)
             retrigger!.Mix(shortHit, start, end, mixedBlock);
-        WritePcm(mixedBlock, pcm);
     }
 
     private static void WritePcm(ReadOnlySpan<float> mixed, Span<byte> bytes)

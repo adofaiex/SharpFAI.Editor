@@ -592,6 +592,15 @@ internal sealed unsafe class OfficialFloorRenderer(GlMeshUploader uploader, int 
         _lastDirty = -1;
     }
 
+    internal void ReleaseDrawBuffers()
+    {
+        uploader.Release(_geometry!.Mesh);
+        _meshHandle = null;
+        GL.DeleteTexture(_dataTexture);
+        _dataTexture = _dataRows = 0;
+        _batches = [];
+    }
+
     public void ClearGeometry(bool keepDataTexture = false)
     {
         DrawCalls = 0;

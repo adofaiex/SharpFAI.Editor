@@ -222,8 +222,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         UpdateCanvasEditTargetFromFocus();
         if (_canvasOnly || !_showTimeline) EndTimelineRangePreview();
         if (_canvasOnly)
-            ImGui.DockSpaceOverViewport(EditorDockspaceId, ImGui.GetMainViewport(),
-                (int)ImGuiDockNodeFlags.ImGuiDockNodeFlags_KeepAliveOnly);
+            DrawGlassDockspace(keepAlive: true);
         else
         {
             _menuBarFrameRate.Sample(args.Time);
@@ -279,7 +278,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             DrawVideoRender();
             if (_playbackPerformance.IsOpen)
                 _playbackPerformance.Draw(SeekPerformanceSample, _runtimePerformance.Sample(L.IsChinese,
-                    _gpuTiming.Milliseconds, _gpuTiming.RendererName, _gpuTiming.IsSupported != false));
+                    _gpuTiming.Milliseconds, _gpuTiming.RendererName, _gpuTiming.IsSupported != false),
+                    DrawToolGlassBackdrop);
             DrawAudioMonitor();
             DrawFreqTrack();
             DrawSpeedEnvelope();

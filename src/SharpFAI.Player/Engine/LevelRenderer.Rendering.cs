@@ -530,7 +530,14 @@ public sealed unsafe partial class LevelRenderer
         var inserted = _editorInsertedTrack is { HasGeometry: true } ? _editorInsertedTrack : null;
         var angleTrack = _editorAngleTrack is { HasGeometry: true } ? _editorAngleTrack : null;
         int nextAngle = (angleTrack?.FloorCount ?? 0) - 1;
-        if (_activeFloorChunks is { } chunks)
+        if (UsingStaticTrack)
+        {
+            _staticTrack!.Draw(viewProjection);
+            _chunkDrawCalls = 1;
+            DrawCalls++;
+            DrawnTriangles += 2;
+        }
+        else if (_activeFloorChunks is { } chunks)
         {
             for (int i = chunks.Length - 1; i >= 0; i--)
             {

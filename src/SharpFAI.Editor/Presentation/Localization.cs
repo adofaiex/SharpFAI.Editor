@@ -19,6 +19,23 @@ internal static class L
 
     public static string Option(string identifier, EditorField field)
     {
+        if (field.Type == "AdvancedFilter")
+        {
+            string localized = Label("Option_", identifier, "AdvancedFilter");
+            if (localized != identifier)
+                return localized;
+            const string legacy = "CameraFilterPackLegacy_";
+            const string modern = "CameraFilterPack_";
+            if (identifier.StartsWith(legacy, StringComparison.Ordinal))
+            {
+                string modernId = modern + identifier[legacy.Length..];
+                string name = Label("Option_", modernId, "AdvancedFilter");
+                if (name == modernId) name = identifier[legacy.Length..].Replace('_', ' ');
+                return IsChinese ? "旧版 · " + name : "Legacy · " + name;
+            }
+            return identifier.StartsWith(modern, StringComparison.Ordinal)
+                ? identifier[modern.Length..].Replace('_', ' ') : identifier;
+        }
         var options = EditorCatalog.Options(field);
         if (options is null || !options.Contains(identifier, StringComparer.Ordinal))
             return identifier;

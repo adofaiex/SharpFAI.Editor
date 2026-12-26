@@ -28,7 +28,7 @@ internal sealed unsafe class PlaybackPerformanceWindow(Func<string, string>? loc
         return _history.BeginFrame(IsCapturing && playback);
     }
 
-    public void Draw(Action<PlaybackPerformance.Sample> seek, IReadOnlyList<string>? runtime = null)
+    public void Draw(Action<PlaybackPerformance.Sample> seek, IReadOnlyList<string>? runtime = null, Action? drawBackdrop = null)
     {
         if (!IsOpen) return;
         bool open = IsOpen;
@@ -36,8 +36,10 @@ internal sealed unsafe class PlaybackPerformanceWindow(Func<string, string>? loc
             (int)ImGuiCond.ImGuiCond_FirstUseEver);
         string title = Text("PlaybackPerformance", "播放性能") + "###playback-performance";
         using var theme = WindowThemeRuntime.Push(title);
-        if (ImGui.Begin(title, ref open) != 0)
+        int flags = drawBackdrop is null ? 0 : (int)ImGuiWindowFlags.ImGuiWindowFlags_NoBackground;
+        if (ImGui.Begin(title, ref open, flags) != 0)
         {
+            drawBackdrop?.Invoke();
             WindowThemeRuntime.DrawBackground();
             if (runtime is not null)
             {
