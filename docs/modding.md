@@ -1,8 +1,27 @@
 # SharpFAI Mod 开发与调试
 
+MultiPlatforms ZIP 中的四个 Mod 已安装在 `Mods/packages/`，首次使用默认停用。在「设置 → Mod 管理」中按需启用，重启后保留选择。单独复制到 `Mods/` 顶层的 Mod 文件夹仍会在首次发现时自动启用。
+
+## MagicShapeMultiply
+
+参考 tjwogud 的 MagicShapeMultiply 3.3.1，使用 SharpFAI Mod API 1.0.3 实现。MagicShapeMultiply 专用 Windows 便携包默认启用此 Mod，也可以在「设置 → Mod 管理」安装并启用 `SharpFAI.MagicShapeMultiply.sharpfaimod`。无需安装 Unity Mod Manager 或 EditorTabLib。
+
+在编辑模式选中一段砖块，按 `Ctrl+M`，或从「工具 → MagicShapeMultiply」打开窗口。范围包含首尾两块。开启「手动指定砖块范围」后，可勾选「结束砖块设为终点」，或在结束砖块框输入「终点」。终点跟随当前轨道的最后一块，取消勾选即可改回固定编号。每次应用可用 `Ctrl+Z` 一次撤销。
+
+- **固定打击 BPM** 按出砖的实际旋转角计算各砖块所需的 BPM，使每次打击间隔相同。
+- **整体变速** 将原有速度乘以倍率。两种调速都支持内旋、外旋、保留或清除旋转，可选 BPM 或倍率写法，并设置变速与旋转的顺序。选区末块的出砖也会变速，后续砖块继续继承速度和方向。
+- **按倍率改形** 只改选区内的路径，保留已有变速。若所需角度超过 360°，可开启角度校正，用暂停事件补足整圈。以上三种操作至少需要两块，遇到启用的暂停、长按或自由移动会提示冲突。
+- **创建魔法阵** 以选区为第一组，在末尾插入旋转后的其余各组。只复制角度，可反转旋转方向。画布用半透明蓝灰色砖块预览新轨道，最多预览 4096 块，单次最多新增 100 万块。
+
+## AutoTap 手打输入
+
+需要提供 Mod API 1.0.2 的编辑器。构建 `src/mods/SharpFAI.AutoTap` 后，可从「设置 → Mod 管理」安装并启用 `SharpFAI.AutoTap.sharpfaimod`。便携包已包含解压后的 Mod 文件夹，首次运行会自动启用。
+
+打开谱面，按 `Alt+A` 进入手打模式，再开始播放。AutoTap 直接向编辑器提交谱面时刻的按下和松开事件，无需运行外部宏。暂停、重试、定位和更改倍率时跟随手打时钟。实体按键仍可参与判定，额外打击可能触发过载。要恢复纯手打，在 Mod 管理中停用 AutoTap。独立播放器和视频导出不运行此插件。
+
 ## 彩虹 UI 与砖块天线
 
-MultiPlatforms 发布包的 `Mods/` 包含解压后的彩虹 UI。也可在仓库根目录运行 `dotnet build .\src\mods\SharpFAI.RainbowUi\SharpFAI.RainbowUi.csproj -c Release`，在编辑器的「设置 → Mod 管理」安装并启用构建生成的 `SharpFAI.RainbowUi.sharpfaimod`。此包要求编辑器提供 Mod API 1.0.1 或更新的 1.x 版本。
+MultiPlatforms 发布包已包含彩虹 UI，可在「设置 → Mod 管理」启用。也可在仓库根目录运行 `dotnet build .\src\mods\SharpFAI.RainbowUi\SharpFAI.RainbowUi.csproj -c Release`，在编辑器的「设置 → Mod 管理」安装并启用构建生成的 `SharpFAI.RainbowUi.sharpfaimod`。此包要求编辑器提供 Mod API 1.0.1 或更新的 1.x 版本。
 
 在 Mod 的设置中，可选择仅界面、仅文字或两者都渐变（默认），以及旋转、水平、垂直或右下斜向。滑条直接调节 HSV 饱和度 0%–100%（默认 82%，明度固定 100%，0% 为白色）；速度可调为 0–3 倍（0 静止，默认 1）。谱面图像、视频导出和谱面文件不变。
 

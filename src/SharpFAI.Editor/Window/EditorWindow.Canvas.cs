@@ -364,6 +364,8 @@ internal sealed unsafe partial class EditorWindow
             ResetCanvasGesture();
             return;
         }
+        if (ready && !_canvasOnly)
+            DrawModTrackPreviews(_document, renderer, ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
         if (previewingAngle) return;
         if (_tilesOnly && ready)
             DrawFloorEventIcons(renderer, ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
@@ -386,8 +388,8 @@ internal sealed unsafe partial class EditorWindow
         }
 
         bool hovered = ImGui.IsItemHovered() != 0;
-        if (ready && _hasFloorSelection && !_inspectDecoration && _rangeAnchor is not null)
-            DrawCanvasSpeedContext(_document, FloorRange, renderer, cursor);
+        if (ready && _hasFloorSelection && !_inspectDecoration)
+            DrawCanvasSelectionContext(_document, FloorRange, renderer, cursor);
         _modUi?.DrawContext(SharpFAI.ModApi.MenuSlot.TileContext, "###mod-tile-context", () =>
         {
             int target = renderer.PickFloor(cursor);
@@ -703,6 +705,55 @@ internal sealed unsafe partial class EditorWindow
         return u is >= 0 and <= 1 && v is >= 0 and <= 1;
     }
 
+    private readonly TrackPreviewRenderer _trackPreviews = new();
+    private readonly List<ModPreview> _modPreviews = [];
+    private int _modPreviewCount;
+
+    private sealed class ModPreview
+    {
+        public readonly TrackPreviewRenderer.Image Image = new();
+        public SharpFAI.ModApi.UiTrackPreview? Source;
+        public TrackPreviewPath? Path;
+    }
+
+    private void DrawModTrackPreviews(EditorDocument document, LevelRenderer renderer, ImVec2 min, ImVec2 max)
+    {
+        if (_modUi?.TrackPreviews is not { Count: > 0 } previews || _playbackView != PlaybackView.Edit) return;
+        var draw = ImGui.GetWindowDrawList();
+        ImDrawList.PushClipRect(draw, min, max, 1);
+        try
+        {
+            foreach (var preview in previews)
+            {
+                int anchor = preview.AfterFloor;
+                if (preview.Revision != document.ModRevision || anchor < 0 || anchor > document.LastFloor ||
+                    preview.Angles.Count == 0 || !renderer.TryGetFloorCenter(anchor, out var position)) continue;
+                if (_modPreviewCount == _modPreviews.Count) _modPreviews.Add(new());
+                var slot = _modPreviews[_modPreviewCount++];
+                if (slot.Source != preview || slot.Path is null)
+                {
+                    if (preview.Angles.Any(angle => !double.IsFinite(angle))) continue;
+                    slot.Source = preview;
+                    slot.Path = new TrackPreviewPath(preview.Angles, document.IncomingAngle(anchor),
+                        renderer.TileSpacing, includeAnchor: true,
+                        following: anchor < document.LastFloor ? document.ModViewAngle(anchor + 1) : null);
+                }
+                _trackPreviews.Draw(slot.Image, slot.Path, renderer.Camera, position, min, max, ghost: true);
+            }
+        }
+        finally { ImDrawList.PopClipRect(draw); }
+    }
+
+    private void ReleaseUnusedModPreviews()
+    {
+        while (_modPreviews.Count > _modPreviewCount)
+        {
+            _modPreviews[^1].Image.Dispose();
+            _modPreviews.RemoveAt(_modPreviews.Count - 1);
+        }
+        _modPreviewCount = 0;
+    }
+
     private List<Vector2> PendingTileCenters(LevelRenderer renderer)
     {
         if (_pendingTiles.Count == 0 || !renderer.TryGetFloorCenter(_pendingTiles[0].Floor - 1, out Vector2 position))
@@ -761,6 +812,13 @@ internal sealed unsafe partial class EditorWindow
         {
             if (!ready || !allowed || !hovered || ImGui.IsMouseClicked(right, 0) == 0 ||
                 io->KeyShift != 0 && _modUi?.HasItems(SharpFAI.ModApi.MenuSlot.TileContext) == true) return false;
+            // A plain right-click on the selected tile belongs to the selection menu.
+            if (io->KeyShift == 0 && _playbackView == PlaybackView.Edit)
+            {
+                var hitPoint = pointer * new Vector2(renderer.Camera.ViewportWidth / size.x, renderer.Camera.ViewportHeight / size.y);
+                renderer.PickFloors(hitPoint, _canvasFloorHits);
+                if (_canvasFloorHits.Contains(_floor)) return false;
+            }
             ResetCanvasGesture();
             _freeAngle = true;
         }

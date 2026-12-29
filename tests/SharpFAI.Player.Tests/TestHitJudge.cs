@@ -76,6 +76,51 @@ public class TestHitJudge
 public class TestManualPlay
 {
     [Test]
+    public void OnlyNonPerfectManualJudgmentsHaveText()
+    {
+        foreach (var margin in Enum.GetValues<HitMargin>())
+        {
+            bool visible = margin != HitMargin.Perfect && margin != HitMargin.Auto;
+            Assert.That(HitText.Visible(margin), Is.EqualTo(visible), margin.ToString());
+            Assert.That(ManualPlayHud.ChineseHitText(margin).Length > 0, Is.EqualTo(visible), margin.ToString());
+        }
+    }
+
+    [Test]
+    public void HitTextPopsThenFadesAndClearsOnRetry()
+    {
+        var text = new HitText(HitMargin.EarlyPerfect, default, 10);
+        Assert.That(text.ScaleAt(10.03), Is.GreaterThan(1));
+        Assert.That(text.ScaleAt(10.16), Is.EqualTo(1));
+        Assert.That(text.OpacityAt(10.5), Is.EqualTo(1));
+        Assert.That(text.OpacityAt(10.85), Is.EqualTo(.25).Within(.0001));
+        Assert.That(text.OpacityAt(11.21), Is.Zero);
+        var track = Track();
+        var session = Start(track);
+        session.HitTexts.Add(text);
+        session.Start(track, 0);
+        Assert.That(session.HitTexts.Count, Is.Zero);
+    }
+
+    [Test]
+    public void ReusesOverlappingLabelsAndRecyclesOldestSlotsInDrawOrder()
+    {
+        var texts = new HitTextBuffer();
+        var hit = new HitText(HitMargin.TooEarly, default, 1);
+        texts.Add(hit);
+        texts.Add(hit with { Margin = HitMargin.Overload });
+        texts.Add(hit);
+        Assert.That(texts.Count, Is.EqualTo(2));
+        for (int i = 1; i <= HitTextBuffer.Capacity + 5; i++)
+            texts.Add(hit with { Position = new(i, 0) });
+        Assert.That(texts.Count, Is.EqualTo(HitTextBuffer.Capacity));
+        Assert.That(texts[0].Position.X, Is.EqualTo(6));
+        Assert.That(texts[texts.Count - 1].Position.X, Is.EqualTo(HitTextBuffer.Capacity + 5));
+        texts.Expire(2.21);
+        Assert.That(texts.Count, Is.Zero);
+    }
+
+    [Test]
     public void RealTimeMovesForwardWithoutAHitAndThePlanetRemainsOnTheSameFloor()
     {
         ManualTrack track = Track();
@@ -383,6 +428,32 @@ public class TestManualPlay
     }
 
     [Test]
+    public void EightThousandTimedTapsPerSecondSurviveIrregularFrames()
+    {
+        const int rate = 8_000;
+        const int taps = 2 * rate;
+        var track = Track(entries: Enumerable.Range(0, taps + 1).Select(i => (double)i / rate).ToArray(),
+            bpm: 60 * rate);
+        var session = Start(track);
+        var input = new PlayInput { Enabled = true };
+        int previous = 0;
+        foreach (int end in new[] { 137, 266, 9_000, 12_345, taps })
+        {
+            for (int i = previous + 1; i <= end; i++)
+            {
+                input.Push(Keys.A, true, (double)i / rate);
+                input.Push(Keys.A, false, (i + .5) / rate);
+            }
+            session.Advance((end + .5) / rate, session.Time, (end + .5) / rate, input.Pending, 1);
+            Assert.That(session.CurrentFloor, Is.EqualTo(end));
+            Assert.That(session.Stats[HitMargin.Perfect], Is.EqualTo(end));
+            Assert.That(session.Failed, Is.False);
+            input.Clear();
+            previous = end;
+        }
+    }
+
+    [Test]
     public void RetryCheckpointIsArmedOnlyWhenItsTileIsHit()
     {
         ManualTrack track = Track(entries: [0, .5, 1, 1.5, 2],
@@ -441,6 +512,24 @@ public class TestManualPlay
 
 public class TestPlayInput
 {
+    [Test]
+    public void ModKeysMergeWithPhysicalTapsAndKeepHoldsAcrossWindowFocusChanges()
+    {
+        var input = new PlayInput { Enabled = true };
+        input.Push(Keys.A, true, 11);
+        input.Push(Keys.A, false, 11.5);
+        input.MergeModKeys([new(2.5, 65, true), new(3.5, 65, false), new(3.5, 65, true)], 2, 4, 10, 12);
+        var events = input.Pending.ToArray();
+        Assert.That(events.Select(e => e.Time), Is.EqualTo(new[] { 10.5, 11, 11.5, 11.5, 11.5 }));
+        Assert.That(events.Select(e => e.Code), Is.EqualTo(new[] { -65, 65, 65, -65, -65 }));
+        Assert.That(events.Select(e => e.Pressed), Is.EqualTo(new[] { true, true, false, false, true }));
+        input.Clear();
+        input.ReleasePhysicalKeys(12);
+        Assert.That(input.PendingCount, Is.Zero);
+        input.ReleaseModKeys(13);
+        Assert.That(input.Pending.ToArray(), Is.EqualTo(new[] { new PlayInput.KeyEvent(13, false, -65) }));
+    }
+
     [Test]
     public void AndroidTouchPointersKeepIndependentHoldsAlongsideKeyboardKeys()
     {

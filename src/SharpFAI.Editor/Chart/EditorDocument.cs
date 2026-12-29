@@ -80,6 +80,10 @@ internal sealed partial class EditorDocument
         _angles = EnsureArray("angleData");
         _actions = EnsureArray("actions");
         _decorations = EnsureArray("decorations");
+        DeduplicateTwirls(_actions);
+        if (branches is not null)
+            foreach (var branch in branches.Branches)
+                if (branch.Source["actions"] is JArray actions) DeduplicateTwirls(actions);
         if (_level.root["settings"] is not JObject)
             _level.root["settings"] = new JObject();
         Settings = (JObject)_level.root["settings"]!;
@@ -91,6 +95,38 @@ internal sealed partial class EditorDocument
                 action["filterProperties"] = properties;
         }
         IndexEvents();
+    }
+
+    private static void DeduplicateTwirls(JArray actions)
+    {
+        if (actions.Count < 2) return;
+        Dictionary<int, int> firstByFloor = [];
+        bool[]? remove = null;
+        for (int i = 0; i < actions.Count; i++)
+        {
+            var item = actions[i];
+            if (!TwirlEventToken.TryGetFloor(item, out int floor))
+            {
+                if (item is not JObject action || Type(action) != "Twirl") continue;
+                floor = Floor(action);
+            }
+            if (firstByFloor.TryAdd(floor, i)) continue;
+
+            int previous = firstByFloor[floor];
+            remove ??= new bool[actions.Count];
+            // Compact Twirls have no active flag and are always enabled.
+            if (actions[previous] is JObject existing && !IsActiveFloorEvent(existing) &&
+                (item is not JObject candidate || IsActiveFloorEvent(candidate)))
+            {
+                remove[previous] = true;
+                firstByFloor[floor] = i;
+            }
+            else remove[i] = true;
+        }
+
+        // Rebuild once to preserve action order without repeated shifts on dense charts.
+        if (remove is not null)
+            actions.ReplaceAll(actions.Where((_, index) => !remove[index]).ToArray());
     }
 
     internal static EditorDocument FromRoot(string? path, JObject root, bool branchDocument = false)
@@ -356,7 +392,7 @@ internal sealed partial class EditorDocument
     public void InsertTiles(int floor, double[] angles)
     {
         if (CanInsertTiles(floor, angles))
-            Apply(CreateTileInsertion(floor, angles, [], [], null));
+            Apply(CreateTileInsertion(floor, angles));
     }
 
     internal double OutgoingAngle(int floor)
@@ -415,7 +451,7 @@ internal sealed partial class EditorDocument
         var removed = _actions.Select((item, index) => (Item: item, Index: index))
             .Where(entry => entry.Item is JObject action && Type(action) == "SetSpeed" && Floor(action) == floor)
             .ToArray();
-        Edit insertion = CreateTileInsertion(floor, angles, [], [], null);
+        Edit insertion = CreateTileInsertion(floor, angles);
         Apply(new(
             () =>
             {
@@ -465,6 +501,25 @@ internal sealed partial class EditorDocument
         int SourceFirst, int SourceLastFloor)
     {
         public bool IsSingle => Angles.Length == 1;
+        public JObject[] ModEvents { get; init; } = [];
+        [JsonIgnore] public int EventCount => Actions.Length + ModEvents.Length;
+    }
+
+    internal TileClipboard CopyFavoriteTiles(int first, int last)
+    {
+        var track = CopyTiles(first, last);
+        if (ModEvents is not { Count: > 0 } events) return track;
+        List<JObject> copies = [];
+        foreach (var item in events.OfType<JObject>())
+        {
+            if (item["anchor"] is not JObject anchor || anchor["floor"] is not { Type: JTokenType.Integer }) continue;
+            int floor = Floor(anchor);
+            if (floor < first || floor > last) continue;
+            var copy = (JObject)item.DeepClone();
+            copy["anchor"]!["floor"] = floor - first;
+            copies.Add(copy);
+        }
+        return track with { ModEvents = copies.ToArray() };
     }
 
     public TileClipboard CopyTiles(int first, int last)
@@ -536,12 +591,14 @@ internal sealed partial class EditorDocument
         // Main-track pastes retain all events; branches only add timing events to inserted floors.
         if (IsBranchDocument)
             clipboard = clipboard with { Actions = clipboard.Actions.Where(item =>
-                BranchEventRules.AllowsEventType(true, Type(item))).ToArray() };
+                BranchEventRules.AllowsEventType(true, Type(item))).ToArray(), ModEvents = [] };
+        else if (clipboard.ModEvents.Length > 0 && !CanAppendModEvents)
+            return null;
         JObject[] decorations = includeDecorations && !IsBranchDocument ? clipboard.Decorations : [];
         if (replace)
             ReplaceTiles(first, last, clipboard, decorations);
         else
-            Apply(CreateTileInsertion(floor, clipboard.Angles, clipboard.Actions, decorations, clipboard));
+            Apply(CreateClipboardInsertion(floor, clipboard, decorations));
         return floor + clipboard.Angles.Length;
     }
 
@@ -557,7 +614,7 @@ internal sealed partial class EditorDocument
                 IndexEvents();
                 _floorNumbers = null;
                 _tileReferences = null;
-                insertion ??= CreateTileInsertion(floor, clipboard.Angles, clipboard.Actions, decorations, clipboard);
+                insertion ??= CreateClipboardInsertion(floor, clipboard, decorations);
                 insertion.Value.Redo();
             },
             () =>
@@ -567,8 +624,22 @@ internal sealed partial class EditorDocument
             }, true, DecorationList: true));
     }
 
-    private Edit CreateTileInsertion(int floor, double[] angles, JObject[] actions, JObject[] decorations, TileClipboard? clipboard)
+    private Edit CreateClipboardInsertion(int floor, TileClipboard clipboard, JObject[] decorations)
     {
+        JObject AtDestination(JObject item) => CopyAtFloor(item, floor + 1, clipboard, LastFloor);
+        var insertion = CreateTileInsertion(floor, clipboard.Angles, clipboard.Actions.Select(AtDestination).ToArray(),
+            decorations.Select(AtDestination).ToArray());
+        if (clipboard.ModEvents.Length == 0) return insertion;
+        var custom = clipboard.ModEvents.Select(item => (JObject)item.DeepClone()).ToArray();
+        return WithModEvents(insertion, custom, floor + 1, clipboard.Angles.Length - 1);
+    }
+
+    // Supplied objects must be detached, with their anchors already in destination coordinates.
+    private Edit CreateTileInsertion(int floor, double[] angles, JObject[]? events = null, JObject[]? objects = null)
+    {
+        bool anglesOnly = events is null && objects is null;
+        events ??= [];
+        objects ??= [];
         int oldLast = LastFloor;
         var speedCurves = RemapSpeedCurves(target => target > floor ? target + angles.Length : target);
         BranchTrack[]? branchesBefore = CaptureBranches();
@@ -580,10 +651,8 @@ internal sealed partial class EditorDocument
         var references = ReferenceChanges(oldLast, oldLast + angles.Length,
             target => target > floor ? target + angles.Length : target, insertionFloor: floor);
         var anchors = _floorNumbers ??= IndexFloorNumbers();
-        int[] movedFloors = anchors.After(floor);
+        int[] movedFloors = angles.Length == 0 ? [] : anchors.After(floor);
         JValue[] values = angles.Select(angle => new JValue(angle)).ToArray();
-        var events = actions.Select(AtDestination).ToArray();
-        var objects = decorations.Select(AtDestination).ToArray();
         return new(
             () =>
             {
@@ -606,12 +675,10 @@ internal sealed partial class EditorDocument
                 RestoreBranches(branchesBefore);
                 RestoreSpeedCurves(speedCurves?.Before);
             },
-            false, Insertion: clipboard is null
+            false, Insertion: anglesOnly
                 ? new(floor, (double[])angles.Clone(), movedFloors.Length != 0 || references.Length != 0 ||
                     branchMoves) : null,
-            DecorationList: movedFloors.Length != 0 || decorations.Length != 0);
-
-        JObject AtDestination(JObject item) => CopyAtFloor(item, floor + 1, clipboard, oldLast);
+            DecorationList: movedFloors.Length != 0 || objects.Length != 0);
     }
 
     private static JObject CopyAtFloor(JObject item, int firstFloor, TileClipboard? clipboard, int lastFloor)
@@ -1002,12 +1069,41 @@ internal sealed partial class EditorDocument
         string sourceDirectory = System.IO.Path.GetDirectoryName(PlaybackPath)!;
         string destinationDirectory = System.IO.Path.GetDirectoryName(destination)!;
         JObject root = BuildRootForWrite();
-        if (string.Equals(sourceDirectory, destinationDirectory, OperatingSystem.IsWindows()
-            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            EditorFileStorage.WriteChart(destination, root, overwrite);
-        else
-            EditorFileStorage.SaveChartWithAssets(destination, root, sourceDirectory, overwrite);
+        ImportedAsset? importedSong = null;
+        if (Path is null && root["settings"]?["songFilename"] is JValue { Value: string song } &&
+            !string.IsNullOrWhiteSpace(song) && System.IO.Path.IsPathRooted(song))
+        {
+            string source = System.IO.Path.GetFullPath(song);
+            if (File.Exists(source))
+            {
+                // Keep the in-memory edit history unchanged until the chart has been written.
+                root = (JObject)root.DeepClone();
+                importedSong = ImportIntoDirectory(source, destinationDirectory, destination);
+                root["settings"]!["songFilename"] = importedSong.Value.Reference;
+            }
+        }
+        JToken? importedSongReference = importedSong is null ? null : root["settings"]?["songFilename"];
+        try
+        {
+            if (string.Equals(sourceDirectory, destinationDirectory, OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                EditorFileStorage.WriteChart(destination, root, overwrite);
+            else
+                EditorFileStorage.SaveChartWithAssets(destination, root, sourceDirectory, overwrite,
+                    importedSongReference);
+        }
+        catch
+        {
+            if (importedSong?.CreatedPath is { } created)
+            {
+                try { File.Delete(created); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+            throw;
+        }
         Path = destination;
+        if (importedSong is { } imported)
+            Set(Settings, "songFilename", new JValue(imported.Reference));
         _savedRevision = _revision;
     }
 
@@ -1190,22 +1286,42 @@ internal sealed partial class EditorDocument
     public string ImportDecorationImage(string sourcePath) => ImportAsset(sourcePath);
 
     public string ImportAsset(string sourcePath)
-    {
-        string folder = System.IO.Path.GetDirectoryName(PlaybackPath)!;
-        string relative = System.IO.Path.GetRelativePath(folder, sourcePath);
-        if (IsLocalAsset(relative))
-            return relative;
+        => ImportIntoDirectory(sourcePath, System.IO.Path.GetDirectoryName(PlaybackPath)!).Reference;
 
-        string name = System.IO.Path.GetFileNameWithoutExtension(sourcePath);
-        string extension = System.IO.Path.GetExtension(sourcePath);
+    public string ImportSong(string sourcePath)
+    {
+        if (Path is not null)
+            return ImportAsset(sourcePath);
+        string source = System.IO.Path.GetFullPath(sourcePath);
+        if (!File.Exists(source))
+            throw new FileNotFoundException($"Music file not found: {source}", source);
+        return source;
+    }
+
+    private readonly record struct ImportedAsset(string Reference, string? CreatedPath);
+
+    private static ImportedAsset ImportIntoDirectory(string sourcePath, string directory, string? reservedPath = null)
+    {
+        string folder = System.IO.Path.GetFullPath(directory);
+        string source = System.IO.Path.GetFullPath(sourcePath);
+        string relative = System.IO.Path.GetRelativePath(folder, source);
+        if (IsLocalAsset(relative))
+            return new(relative, null);
+
+        string name = System.IO.Path.GetFileNameWithoutExtension(source);
+        string extension = System.IO.Path.GetExtension(source);
+        string? reserved = reservedPath is null ? null : System.IO.Path.GetFullPath(reservedPath);
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         for (int suffix = 1; ; suffix++)
         {
             string filename = (suffix == 1 ? name : $"{name}-{suffix}") + extension;
             string destination = System.IO.Path.Combine(folder, filename);
+            if (reserved is not null && comparer.Equals(destination, reserved))
+                continue;
             try
             {
-                File.Copy(sourcePath, destination, overwrite: false);
-                return filename;
+                File.Copy(source, destination, overwrite: false);
+                return new(filename, destination);
             }
             catch (IOException) when (File.Exists(destination))
             {

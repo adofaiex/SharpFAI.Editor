@@ -25,6 +25,12 @@
   <data name="VideoRenderSaveFirst" xml:space="preserve"><value>请先保存新谱面，以确定素材和导出的目录。</value></data>
   <data name="MenuTools" xml:space="preserve"><value>工具</value></data>
   <data name="MenuHelp" xml:space="preserve"><value>帮助</value></data>
+  <data name="UserGuide" xml:space="preserve"><value>使用文档</value></data>
+  <data name="GuideSearch" xml:space="preserve"><value>搜索章节和正文</value></data>
+  <data name="GuideClear" xml:space="preserve"><value>清除</value></data>
+  <data name="GuideEmpty" xml:space="preserve"><value>未找到匹配的内容，请更换关键词。</value></data>
+  <data name="GuideContents" xml:space="preserve"><value>目录</value></data>
+  <data name="GuideLinks" xml:space="preserve"><value>在线参考</value></data>
   <data name="About" xml:space="preserve"><value>关于</value></data>
   <data name="AboutVersion" xml:space="preserve"><value>版本 {0}</value></data>
   <data name="AboutAuthor" xml:space="preserve"><value>作者：StArray</value></data>
@@ -173,6 +179,7 @@
   <data name="HelpSelect" xml:space="preserve"><value>← / → 选砖 · Shift 扩选 · Home / End 跳到首尾</value></data>
   <data name="HelpDelete" xml:space="preserve"><value>Backspace 删除当前块 · Delete 删除后一块 · Ctrl+Backspace/Delete 删除选区前/后一侧</value></data>
   <data name="HelpClipboard" xml:space="preserve"><value>Ctrl+C/X/V 复制、剪切或粘贴砖块与装饰 · Ctrl+Shift+V 合并事件</value></data>
+  <data name="HelpTrackFavorites" xml:space="preserve"><value>Ctrl+T 打开轨道面板 · 多选砖块后右键收藏轨道</value></data>
   <data name="HelpClipboardModifiers" xml:space="preserve"><value>Ctrl+Shift+C/X 处理当前事件 · Ctrl+Alt+C/X 处理同类全部事件 · Ctrl+Alt+V 不粘贴装饰</value></data>
   <data name="HelpTransforms" xml:space="preserve"><value>Ctrl+L 水平翻转或锁定装饰 · Ctrl+Shift+L 垂直翻转 · Ctrl+, / Ctrl+. / Ctrl+/ 旋转 90° / −90° / 180° · Ctrl+Alt+,/. 自定义步长</value></data>
   <data name="HelpEvents" xml:space="preserve"><value>↑ / ↓ 切换事件类型 · Shift 逐个切换事件</value></data>
@@ -406,6 +413,14 @@
   <data name="Hud_Miss"><value>漏击</value></data>
   <data name="Hud_Overload"><value>过载</value></data>
   <data name="Hud_Auto"><value>自动</value></data>
+  <data name="HitText_EarlyPerfect"><value>稍快！</value></data>
+  <data name="HitText_LatePerfect"><value>稍慢！</value></data>
+  <data name="HitText_VeryEarly"><value>太快！</value></data>
+  <data name="HitText_VeryLate"><value>太慢！</value></data>
+  <data name="HitText_TooEarly"><value>太快！！</value></data>
+  <data name="HitText_TooLate"><value>太慢！！</value></data>
+  <data name="HitText_Miss"><value>失误……</value></data>
+  <data name="HitText_Overload"><value>按太快……</value></data>
   <data name="InvalidNumber" xml:space="preserve"><value>请输入范围内的有限数值；Esc 取消编辑。</value></data>
   <data name="HexColor" xml:space="preserve"><value>RRGGBB 或 RRGGBBAA</value></data>
   <data name="InvalidColor" xml:space="preserve"><value>请输入六位或八位十六进制颜色。</value></data>

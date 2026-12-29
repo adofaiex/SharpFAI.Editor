@@ -103,7 +103,7 @@ internal sealed unsafe partial class EditorWindow
             PauseToPreview();
         }
         foreach (string title in new[] { SettingsWindow, DecorationsWindow, InspectorWindow, PaletteWindow,
-                     BranchWindow, BranchCanvasWindow, MultiTrackWindow, CanvasWindow, ParticleWindow, FreqTrackWindow,
+                     BranchWindow, BranchCanvasWindow, MultiTrackWindow, CanvasWindow, ParticleWindow, FreqTrackWindow, TrackFavoritesWindow,
                      L.T("Shortcuts") + "###shortcuts", L.T("AudioMonitor") + "###audio-monitor",
                      L.T("PlaybackPerformance") + "###playback-performance", L.T("VideoRenderTitle") + "###video-render",
                      L.T("AudioCalibration") + "###audio-calibration", L.T("About") + AboutPopup })

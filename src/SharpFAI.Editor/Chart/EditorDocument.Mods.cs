@@ -12,14 +12,12 @@ internal sealed partial class EditorDocument
     internal JArray? ModEvents => (_level.root["sharpFaiMods"] as JObject)?["events"] as JArray;
     internal double ModViewAngle(int floor) => _angles[floor - 1]!.Value<double>();
 
+    private bool CanAppendModEvents => _level.root["sharpFaiMods"] is null or JObject &&
+        _level.root["sharpFaiMods"]?["events"] is null or JArray;
+
     internal void AddModEvent(string type, CustomEventSchema schema, int floor)
     {
-        if (IsBranchDocument) return;
-        if (_level.root["sharpFaiMods"] is { } extension && extension is not JObject) return;
-        var root = _level.root["sharpFaiMods"] as JObject ?? new JObject { ["formatVersion"] = 1 };
-        if (root["events"] is { } existing && existing is not JArray) return;
-        var events = root["events"] as JArray ?? new JArray();
-        bool addRoot = root.Parent is null, addList = events.Parent is null;
+        if (IsBranchDocument || !CanAppendModEvents) return;
         var payload = new JObject();
         foreach (var field in schema.Fields) payload.Add(field.Key, JToken.Parse(field.Default.GetRawText()));
         var item = new JObject
@@ -27,14 +25,42 @@ internal sealed partial class EditorDocument
             ["id"] = Guid.NewGuid().ToString("N"), ["type"] = type, ["schemaVersion"] = schema.Version,
             ["anchor"] = new JObject { ["floor"] = floor, ["angleOffsetDegrees"] = 0 }, ["payload"] = payload,
         };
-        Apply(new(() =>
+        Apply(CreateModEventAppend([item]));
+    }
+
+    private Edit WithModEvents(Edit insertion, JObject[] items, int offset, int lastSourceFloor)
+    {
+        if (items.Length == 0) return insertion;
+        if (!CanAppendModEvents) throw new InvalidDataException("Invalid sharpFaiMods event collection.");
+        foreach (var item in items)
+        {
+            if (item["anchor"] is not JObject anchor || anchor["floor"] is not { Type: JTokenType.Integer } ||
+                (uint)Floor(anchor) > (uint)lastSourceFloor)
+                throw new InvalidDataException("Invalid Mod event anchor.");
+            anchor["floor"] = checked(offset + Floor(anchor));
+            item["id"] = Guid.NewGuid().ToString("N");
+        }
+        var append = CreateModEventAppend(items);
+        return insertion with
+        {
+            Redo = () => { insertion.Redo(); append.Redo(); },
+            Undo = () => { append.Undo(); insertion.Undo(); }
+        };
+    }
+
+    private Edit CreateModEventAppend(JObject[] items)
+    {
+        var root = _level.root["sharpFaiMods"] as JObject ?? new JObject { ["formatVersion"] = 1 };
+        var events = root["events"] as JArray ?? new JArray();
+        bool addRoot = root.Parent is null, addList = events.Parent is null;
+        return new(() =>
         {
             if (addRoot) _level.root["sharpFaiMods"] = root;
             if (addList) root["events"] = events;
-            events.Add(item);
+            foreach (var item in items) events.Add(item);
         }, () =>
         {
-            item.Remove();
+            foreach (var item in items) item.Remove();
             if (addList)
             {
                 root["events"] = JValue.CreateNull();
@@ -45,7 +71,7 @@ internal sealed partial class EditorDocument
                 _level.root["sharpFaiMods"] = JValue.CreateNull();
                 _level.root.Remove("sharpFaiMods");
             }
-        }, Events: false));
+        }, Events: false);
     }
 
     internal void RemoveModEvent(JObject item)
@@ -55,14 +81,18 @@ internal sealed partial class EditorDocument
         Apply(new(() => item.Remove(), () => events.Insert(index, item), Events: false));
     }
 
-    internal ChartView ModView(int selected, bool snapshot)
+    internal ChartView ModView(int selected, bool snapshot, (int First, int Last)? range = null)
     {
         ChartRevision revision = ModRevision;
         EditorDocument source = snapshot ? new(Path, _level.CreateSnapshot(PlaybackPath)) : this;
         return new(revision, System.IO.Path.GetFileName(Path), source.LastFloor, selected,
             floor => floor > 0 && floor <= source.LastFloor ? source.IncomingAngle(floor) : null,
             name => source.Settings[name] is { } setting ? ToElement(setting) : null,
-            floor => source.Events(floor).Select(ToElement).ToArray());
+            floor => source.Events(floor).Select(ToElement).ToArray())
+        {
+            SelectedRange = range,
+            ReadRawAngle = floor => floor > 0 && floor <= source.LastFloor ? source.ModViewAngle(floor) : null,
+        };
     }
 
     internal static JsonElement ToElement(JToken source)
@@ -138,6 +168,8 @@ internal sealed partial class EditorDocument
         {
             InsertAngles insert => (insert.AfterFloor, null, JsonSerializer.SerializeToElement(new
                 { LastFloor, Angles = after ? insert.Angles : [] })),
+            ReplaceAngles replace => (replace.FirstFloor, null, JsonSerializer.SerializeToElement(new
+                { Angles = _angles.Skip(Math.Max(0, replace.FirstFloor - 1)).Take(Math.Min(replace.Angles.Count, 512)).ToArray() })),
             DeleteAngles delete => (delete.FirstFloor, null, JsonSerializer.SerializeToElement(new
                 { LastFloor, delete.Count, Angles = after ? [] : _angles.Skip(Math.Max(0, delete.FirstFloor - 1)).Take(Math.Min(delete.Count, 512)).ToArray() })),
             SetChartSetting setting => (null, null, Read(Settings[setting.Key])),
@@ -162,6 +194,20 @@ internal sealed partial class EditorDocument
                 if (!CanInsertTiles(insertion.AfterFloor, angles)) return false;
                 InsertTiles(insertion.AfterFloor, angles);
                 return true;
+            case ReplaceAngles replacement when replacement.FirstFloor > 0 && replacement.Angles.Count > 0 &&
+                                                replacement.Angles.Count <= LastFloor - replacement.FirstFloor + 1:
+                int start = replacement.FirstFloor - 1;
+                double[] updated = replacement.Angles.ToArray();
+                if (updated.Any(angle => !double.IsFinite(angle)) || start == 0 && updated[0] == 999) return false;
+                var original = _angles.Skip(start).Take(updated.Length).Values<double>().ToArray();
+                if (!original.SequenceEqual(updated))
+                    Apply(new(() => Write(updated), () => Write(original), false));
+                return true;
+
+                void Write(double[] values)
+                {
+                    for (int i = 0; i < values.Length; i++) _angles[start + i] = values[i];
+                }
             case DeleteAngles deletion when deletion.FirstFloor > 0 && deletion.Count > 0 &&
                                              deletion.FirstFloor <= LastFloor - deletion.Count + 1:
                 DeleteTiles(deletion.FirstFloor, deletion.FirstFloor + deletion.Count - 1);

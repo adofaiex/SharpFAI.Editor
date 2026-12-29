@@ -250,6 +250,7 @@ internal sealed unsafe partial class EditorWindow
         if (Pressed(ImGuiKey.ImGuiKey_Equal)) ScaleUi(0.1f);
         if (!shift && !alt)
         {
+            if (Pressed(ImGuiKey.ImGuiKey_T)) OpenTrackFavorites();
             if (Pressed(ImGuiKey.ImGuiKey_C)) ExecuteTrackEdit(TrackEditCommand.Copy);
             if (Pressed(ImGuiKey.ImGuiKey_X)) ExecuteTrackEdit(TrackEditCommand.Cut);
             if (Pressed(ImGuiKey.ImGuiKey_V)) ExecuteTrackEdit(TrackEditCommand.Paste);

@@ -29,7 +29,7 @@ internal sealed unsafe partial class EditorWindow
         main.FindBranch(id) is not null ? new(id, editor) : null;
 
     private bool CanCreateBranch() =>
-        _playbackView == PlaybackView.Edit && !_inspectDecoration &&
+        _favoriteSession is null && _playbackView == PlaybackView.Edit && !_inspectDecoration &&
         _hasFloorSelection && _rangeAnchor is null && _floor > 0 &&
         _floor <= _document.LastFloor;
 
@@ -154,7 +154,7 @@ internal sealed unsafe partial class EditorWindow
 
     private void DrawBranches()
     {
-        if (!_showBranches)
+        if (!_showBranches || _favoriteSession is not null)
             return;
         var bounds = GlassBounds;
         var origin = ImGui.GetMainViewport()->Pos;

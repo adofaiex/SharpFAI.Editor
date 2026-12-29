@@ -6,6 +6,7 @@ namespace SharpFAI.Player;
 
 public static unsafe class ManualPlayHud
 {
+    private static readonly string[] HitTextKeys = Enum.GetValues<HitMargin>().Select(m => "HitText_" + m).ToArray();
     private static readonly (HitMargin Margin, float Left, float Right)[] MeterBands =
     [
         (HitMargin.TooEarly, -1.05f, -1),
@@ -21,15 +22,18 @@ public static unsafe class ManualPlayHud
     {
         ImGuiViewport* viewport = ImGui.GetMainViewport();
         ImVec2 end = new() { x = viewport->WorkPos.x + viewport->WorkSize.x, y = viewport->WorkPos.y + viewport->WorkSize.y };
-        Draw(renderer, ImGui.GetForegroundDrawList(viewport), viewport->Pos, end, null);
+        Draw(renderer, ImGui.GetForegroundDrawList(viewport), viewport->Pos, end, null, viewport->Pos,
+            new ImVec2 { x = viewport->Pos.x + viewport->Size.x, y = viewport->Pos.y + viewport->Size.y });
     }
 
-    public static void Draw(LevelRenderer renderer, ImDrawList* draw, ImVec2 min, ImVec2 max, Func<string, string>? localize = null)
+    public static void Draw(LevelRenderer renderer, ImDrawList* draw, ImVec2 min, ImVec2 max,
+        Func<string, string>? localize = null, ImVec2? imageMin = null, ImVec2? imageMax = null)
     {
         PlaySession session = renderer.PlaySession;
         if (!renderer.ManualPlayEnabled || renderer.IsLoading || !session.IsTracking)
             return;
 
+        DrawHitTexts(renderer, draw, imageMin ?? min, imageMax ?? max, localize);
         DrawErrorMeter(draw, min, max, session.ErrorMeter, renderer.ErrorMeterTime, session.Stats, localize);
 
         ImVec2 center = new()
@@ -49,6 +53,55 @@ public static unsafe class ManualPlayHud
             DrawCentered(draw, center, remaining == 0 ? "GO!" : remaining.ToString(), ImGui.GetFontSize() * 4f, renderer.CurrentDefaultText);
         }
     }
+
+    private static void DrawHitTexts(LevelRenderer renderer, ImDrawList* draw, ImVec2 min, ImVec2 max,
+        Func<string, string>? localize)
+    {
+        float width = max.x - min.x, height = max.y - min.y;
+        if (width <= 0 || height <= 0) return;
+        var projection = renderer.HitTextProjection;
+        double now = renderer.ErrorMeterTime;
+        var texts = renderer.PlaySession.HitTexts;
+        texts.Expire(now);
+        float unit = renderer.RenderedCamera.Zoom * height / renderer.Camera.ViewportHeight;
+        float baseSize = Math.Clamp(50 * unit, 14, 64);
+        for (int i = 0; i < texts.Count; i++)
+        {
+            var hit = texts[i];
+            uint alpha = (uint)(hit.OpacityAt(now) * 255);
+            if (alpha == 0) continue;
+            var clip = projection.Row0 * hit.Position.X + projection.Row1 * hit.Position.Y + projection.Row3;
+            if (clip.W <= 0) continue;
+            ImVec2 center = new()
+            {
+                x = min.x + (1 + clip.X / clip.W) * width * .5f,
+                y = min.y + (1 - clip.Y / clip.W) * height * .5f,
+            };
+            float size = baseSize * hit.ScaleAt(now);
+            uint rgb = hit.Margin switch
+            {
+                HitMargin.EarlyPerfect or HitMargin.LatePerfect => 0x4EFFA0,
+                HitMargin.VeryEarly or HitMargin.VeryLate => 0x4E6FFF,
+                HitMargin.TooEarly or HitMargin.TooLate => 0x0000FF,
+                _ => 0xFF58D9,
+            };
+            DrawCentered(draw, center, localize?.Invoke(HitTextKeys[(int)hit.Margin]) ?? ChineseHitText(hit.Margin),
+                size, tint: rgb | (alpha << 24));
+        }
+    }
+
+    internal static string ChineseHitText(HitMargin margin) => margin switch
+    {
+        HitMargin.EarlyPerfect => "稍快！",
+        HitMargin.LatePerfect => "稍慢！",
+        HitMargin.VeryEarly => "太快！",
+        HitMargin.VeryLate => "太慢！",
+        HitMargin.TooEarly => "太快！！",
+        HitMargin.TooLate => "太慢！！",
+        HitMargin.Miss => "失误……",
+        HitMargin.Overload => "按太快……",
+        _ => string.Empty,
+    };
 
     private static void DrawErrorMeter(ImDrawList* draw, ImVec2 min, ImVec2 max, HitErrorMeter meter, double time,
         HitStats stats, Func<string, string>? localize)
@@ -142,15 +195,15 @@ public static unsafe class ManualPlayHud
     };
 
     private static void DrawCentered(ImDrawList* draw, ImVec2 center, string text, float fontSize,
-        DefaultTextTimeline.State? style = null)
+        DefaultTextTimeline.State? style = null, uint? tint = null)
     {
         ImFont* font = ImGui.GetFont();
         ImVec2 size = ImGui.CalcTextSize(text, null, 0, -1f);
         float scale = fontSize / ImGui.GetFontSize();
         ImVec2 position = new() { x = center.x - size.x * scale * .5f, y = center.y - size.y * scale * .5f };
         ImVec2 shadow = new() { x = position.x + 2f, y = position.y + 2f };
-        uint shadowColor = style is { } s ? Color(s.Shadow) : 0xE0000000;
-        uint textColor = style is { } t ? Color(t.Color) : 0xFFFFFFFF;
+        uint shadowColor = style is { } s ? Color(s.Shadow) : (tint & 0xFF000000) ?? 0xE0000000;
+        uint textColor = style is { } t ? Color(t.Color) : tint ?? 0xFFFFFFFF;
         ImDrawList.AddText(draw, font, fontSize, in shadow, shadowColor, text, null, 0f);
         ImDrawList.AddText(draw, font, fontSize, in position, textColor, text, null, 0f);
 

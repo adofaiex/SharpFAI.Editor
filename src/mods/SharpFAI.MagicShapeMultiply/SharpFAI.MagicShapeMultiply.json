@@ -1,0 +1,8 @@
+{
+  "manifestVersion": 1,
+  "id": "com.sharpfai.magic-shape-multiply",
+  "name": "MagicShapeMultiply",
+  "version": "1.0.0",
+  "api": "[1.0.3,2.0.0)",
+  "entryType": "SharpFAI.MagicShapeMultiply.MagicShapeMod"
+}

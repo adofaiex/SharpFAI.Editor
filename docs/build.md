@@ -21,7 +21,7 @@ cd SharpFAI.Editor
 | --- | --- |
 | `src/SharpFAI/`、`src/Thrust/` | Git 子模块根目录 |
 | `src/` | `SharpFAI.Editor`、`SharpFAI.Player`、`SharpFAI.SourceGenerator` 和 `SharpFAI.ModApi` 项目 |
-| `src/mods/` | `SharpFAI.Mcp`、`SharpFAI.WebMirror` 和 `SharpFAI.RainbowUi` |
+| `src/mods/` | `SharpFAI.Mcp`、`SharpFAI.WebMirror`、`SharpFAI.RainbowUi` 和 `SharpFAI.MagicShapeMultiply` |
 | `tests/` | `SharpFAI.Editor.Tests` 和 `SharpFAI.Player.Tests` |
 | 仓库根目录 | `SharpFAI.Editor.slnx`、独立脚本，以及 `build/`、`examples/`、`GameFiles/` 和 `tools/` |
 
@@ -110,9 +110,9 @@ dotnet run --project .\src\SharpFAI.Editor -c Release --no-build -- --player --o
 dotnet test .\SharpFAI.Editor.slnx -c Release
 ```
 
-`tests/SharpFAI.Editor.Tests/` 和 `tests/SharpFAI.Player.Tests/` 是主测试项目。Mod 相关测试保留对通用宿主和 API 行为的覆盖，不引用或测试具体 Mod。需要桌面 OpenGL 的集成测试可单独选择运行；涉及 MP4 编码的测试还需要 FFmpeg。
+`tests/SharpFAI.Editor.Tests/` 和 `tests/SharpFAI.Player.Tests/` 是主测试项目。Mod 相关测试覆盖宿主、API 和部分 Mod 的行为。需要桌面 OpenGL 的集成测试可单独选择运行；涉及 MP4 编码的测试还需要 FFmpeg。
 
-在仓库根目录用 PowerShell 7 运行 `publish.ps1`。默认打包 Windows、Linux 和 macOS 的自包含单文件，构建三个 Mod，并生成 Android arm64 全量 Release APK。Android APK 使用 `EmbedAssembliesIntoApk=true`，可直接安装，只作为 GitHub Release 附件发布，不进入 MultiPlatforms ZIP。
+在仓库根目录用 PowerShell 7 运行 `publish.ps1`。默认打包 Windows、Linux 和 macOS 的自包含单文件，构建四个 Mod，并生成 Android arm64 全量 Release APK。Android APK 使用 `EmbedAssembliesIntoApk=true`，可直接安装，只作为 GitHub Release 附件发布，不进入 MultiPlatforms ZIP。
 
 | 文件 | 说明 |
 | --- | --- |
@@ -122,10 +122,11 @@ dotnet test .\SharpFAI.Editor.slnx -c Release
 | `publish/SharpFAI.Editor-osx-x64-<版本>` | macOS x64 |
 | `publish/SharpFAI.Editor-osx-arm64-<版本>` | macOS arm64 |
 | `publish/SharpFAI.Editor-android-arm64-<版本>.apk` | Android arm64 全量 Release APK，仅用于 GitHub Release |
+| `publish/Mods/SharpFAI.MagicShapeMultiply/` | MagicShapeMultiply 运行目录 |
 | `publish/Mods/SharpFAI.Mcp/` | MCP Mod 运行目录 |
 | `publish/Mods/SharpFAI.WebMirror/` | Web 镜像 Mod 运行目录 |
 | `publish/Mods/SharpFAI.RainbowUi/` | 彩虹 UI Mod 运行目录 |
-| `publish/SharpFAI.Editor-MultiPlatforms-<版本>.zip` | 所选平台的可执行文件、字体许可证和 `Mods/` 下的三个解压版 Mod |
+| `publish/SharpFAI.Editor-MultiPlatforms-<版本>.zip` | 所选平台的可执行文件、字体许可证和 `Mods/packages/<id>/<version>/` 下默认停用的四个 Mod |
 
 ```powershell
 pwsh -NoProfile -File .\publish.ps1
@@ -151,7 +152,7 @@ pwsh -NoProfile -File .\publish.ps1 -Runtime linux-x64,osx-arm64
 
 本机 8 核实测：四个平台 + ZIP 约 **100 秒**（改动前约 4–5 分钟）；`-Runtime win-x64 -SkipZip` 热缓存约 **27 秒**。
 
-维护者可在仓库根目录使用未纳入版本控制的本地 `release.ps1`。先提交并推送对应版本的源码。脚本从 Git 凭据助手读取 GitHub 登录凭据，从本地脚本配置读取 ATL 登录信息。已核对的本地版本调用一次 `publish.ps1`，GitHub Releases 附件包含各桌面平台可执行文件、Android APK、MCP、彩虹 UI 和 Web 镜像。MultiPlatforms ZIP 包含桌面可执行文件、字体许可证及三个 Mod，不包含 Android APK；严格校验后上传到 ATL。使用新的附件或 ZIP 前，需核对并调整本地脚本的校验清单。打包产物不等于自动上传的附件。需要预览操作时加 `-WhatIf`。
+维护者可在仓库根目录使用未纳入版本控制的本地 `release.ps1`。先提交并推送对应版本的源码。脚本从 Git 凭据助手读取 GitHub 登录凭据，从本地脚本配置读取 ATL 登录信息。已核对的本地版本调用一次 `publish.ps1`，GitHub Releases 附件包含各桌面平台可执行文件、Android APK、MCP、彩虹 UI 和 Web 镜像。MultiPlatforms ZIP 包含桌面可执行文件、字体许可证及四个默认停用的 Mod，不包含 Android APK；严格校验后上传到 ATL。使用新的附件或 ZIP 前，需核对并调整本地脚本的校验清单。打包产物不等于自动上传的附件。需要预览操作时加 `-WhatIf`。
 
 ```powershell
 pwsh -NoProfile -File .\release.ps1 -Tag stable -Changelog "中文更新说明"

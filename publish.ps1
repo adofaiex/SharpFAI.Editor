@@ -26,7 +26,7 @@ $androidProject = Join-Path $sourceDirectory 'SharpFAI.Editor.Android/SharpFAI.E
 $androidRuntime = 'android-arm64'
 $androidAbi = 'arm64-v8a'
 $androidStagedApk = Join-Path $sourceDirectory "SharpFAI.Editor.Android/bin/Release/net11.0-android/$androidRuntime/cn.starray.sharpfai-Signed.apk"
-$modNames = @('SharpFAI.Mcp', 'SharpFAI.RainbowUi', 'SharpFAI.WebMirror')
+$modNames = @('SharpFAI.MagicShapeMultiply', 'SharpFAI.Mcp', 'SharpFAI.RainbowUi', 'SharpFAI.WebMirror')
 $projectProperties = @(
     '-p:PublishSingleFile=true',
     '-p:IncludeNativeLibrariesForSelfExtract=true',
@@ -264,12 +264,15 @@ function Publish-ModPackages {
 
         $stagedDirectory = Join-Path $modArtifacts "bin/$name/release/package/$fileName"
         $publishedDirectory = Join-Path $modOutput $name
+        # Installed packages are listed without auto-activating like top-level drop-in folders.
+        $manifest = Get-Content -LiteralPath (Join-Path $stagedDirectory "$name.json") -Raw | ConvertFrom-Json
+        $zipDirectory = "Mods/packages/$($manifest.id)/$($manifest.version)"
         Get-ChildItem -LiteralPath $stagedDirectory -File -Recurse | ForEach-Object {
             $relative = [IO.Path]::GetRelativePath($stagedDirectory, $_.FullName)
             $publishedFile = Join-Path $publishedDirectory $relative
             New-Item -ItemType Directory -Path (Split-Path -Parent $publishedFile) -Force | Out-Null
             Copy-Item -LiteralPath $_.FullName -Destination $publishedFile -Force
-            [pscustomobject]@{ Path = $publishedFile; FileName = "Mods/$name/$($relative.Replace('\', '/'))" }
+            [pscustomobject]@{ Path = $publishedFile; FileName = "$zipDirectory/$($relative.Replace('\', '/'))" }
         }
     }
 }

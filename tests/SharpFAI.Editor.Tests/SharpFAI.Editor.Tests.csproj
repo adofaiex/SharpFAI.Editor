@@ -14,17 +14,27 @@
     <Compile Include="..\..\src\SharpFAI.Editor.Android\Ui\ImGuiFileDialog.cs" Link="Android\ImGuiFileDialog.cs" />
     <Compile Include="..\..\src\SharpFAI.Editor.Android\Platform\IFileDialogStorage.cs" Link="Android\IFileDialogStorage.cs" />
     <ProjectReference Include="..\..\src\SharpFAI.Editor\SharpFAI.Editor.csproj" />
+    <ProjectReference Include="..\..\src\mods\SharpFAI.MagicShapeMultiply\SharpFAI.MagicShapeMultiply.csproj" />
+    <ProjectReference Include="..\..\src\mods\SharpFAI.AutoTap\SharpFAI.AutoTap.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\src\SharpFAI.ChartComposition\SharpFAI.ChartComposition.csproj" />
     <ProjectReference Include="..\..\examples\SharpFAI.ModExamples\SharpFAI.ModExamples.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="Fixtures\SettingsFixture.csproj" />
   </ItemGroup>
   <Target Name="CopyTestModPackages" AfterTargets="Build">
+    <MSBuild Projects="..\..\src\mods\SharpFAI.MagicShapeMultiply\SharpFAI.MagicShapeMultiply.csproj" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" ItemName="ShapeAssembly" />
+    </MSBuild>
+    <MSBuild Projects="..\..\src\mods\SharpFAI.AutoTap\SharpFAI.AutoTap.csproj" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" ItemName="AutoTapAssembly" />
+    </MSBuild>
     <MSBuild Projects="..\..\examples\SharpFAI.ModExamples\SharpFAI.ModExamples.csproj" Targets="GetTargetPath">
       <Output TaskParameter="TargetOutputs" ItemName="ExampleModAssembly" />
     </MSBuild>
     <ItemGroup>
       <TestModPackage Include="@(ExampleModAssembly->'%(RootDir)%(Directory)Example.Base.sharpfaimod')" />
       <TestModPackage Include="@(ExampleModAssembly->'%(RootDir)%(Directory)Example.Tools.sharpfaimod')" />
+      <TestModPackage Include="@(AutoTapAssembly->'%(RootDir)%(Directory)SharpFAI.AutoTap.sharpfaimod')" />
+      <TestModPackage Include="@(ShapeAssembly->'%(RootDir)%(Directory)SharpFAI.MagicShapeMultiply.sharpfaimod')" />
     </ItemGroup>
     <Copy SourceFiles="@(TestModPackage)" DestinationFolder="$(TargetDir)ModFixtures" SkipUnchangedFiles="true" />
   </Target>

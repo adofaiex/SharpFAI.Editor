@@ -49,13 +49,14 @@ public sealed partial class LevelRenderer
         {
             _modAudio ??= new(effects, new(_audioMusic, _audioHitsound, _pitch, 1,
                 AudioClockShift, HitsoundClockShift / _pitch, metronome), audioStartTime / _pitch, gains,
-                warmup: hasStems && !_refillingMixedEvents && effects.Count == 0);
+                warmup: hasStems && !_refillingMixedEvents && effects.Count == 0, keepPlaying: ManualAttemptActive);
             if (_modAudio.Failed)
                 throw new InvalidOperationException("The realtime audio worker stopped.");
             _modAudio.SetGains(gains);
             bool alreadyPlaying = _modAudio.Pump();
             _audioNeedsResync = false;
-            bool mayAdvance = alreadyPlaying || _refillingMixedEvents;
+            bool mayAdvance = alreadyPlaying || _refillingMixedEvents ||
+                ManualAttemptActive && _modAudio.UnderrunPosition.HasValue;
             if (alreadyPlaying) _refillingMixedEvents = false;
             return mayAdvance;
         }

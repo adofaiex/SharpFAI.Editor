@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using OpenTK.Windowing.GraphicsLibraryFramework;
+using SharpFAI.ModApi;
 
 namespace SharpFAI.Player.Engine.Play;
 
@@ -9,6 +10,7 @@ public sealed class PlayInput
 
     private readonly HashSet<int> _held = [];
     private readonly List<KeyEvent> _pending = [];
+    private readonly List<KeyEvent> _physical = [];
 
     public bool Enabled { get; set; }
     public double MarginMultiplier { get; set; } = 1.0;
@@ -40,6 +42,41 @@ public sealed class PlayInput
     }
 
     public void Clear() => _pending.Clear();
+
+    // Virtual keys have a separate namespace. Merge in linear time, keeping down/up order at equal times.
+    internal void MergeModKeys(ReadOnlySpan<ManualKeyEvent> events, double start, double end,
+        double frameStart, double frameEnd)
+    {
+        if (events.IsEmpty) return;
+        _physical.AddRange(_pending);
+        _pending.Clear();
+        int next = 0;
+        foreach (var e in events)
+        {
+            double fraction = end > start ? Math.Clamp((e.Time - start) / (end - start), 0, 1) : 1;
+            double time = frameStart + (frameEnd - frameStart) * fraction;
+            while (next < _physical.Count && _physical[next].Time <= time)
+                _pending.Add(_physical[next++]);
+            PushCore(-e.Key, e.Pressed, time);
+        }
+        while (next < _physical.Count) _pending.Add(_physical[next++]);
+        _physical.Clear();
+    }
+
+    internal void ReleaseModKeys(double time)
+    {
+        foreach (int code in _held)
+            if (code < 0) _pending.Insert(0, new(time, false, code));
+        _held.RemoveWhere(static code => code < 0);
+    }
+
+    // Window focus changes do not release an in-process provider's sustained notes.
+    internal void ReleasePhysicalKeys(double time)
+    {
+        foreach (int code in _held)
+            if (code >= 0 && Enabled) _pending.Add(new(time, false, code));
+        _held.RemoveWhere(static code => code >= 0);
+    }
 
     internal void DiscardFrozenEvents(int? holdKey, double frameTime)
     {

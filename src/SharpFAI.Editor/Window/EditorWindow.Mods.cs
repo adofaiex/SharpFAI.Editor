@@ -62,7 +62,9 @@ internal sealed partial class EditorWindow
         var document = branch ? _branchEditor! : _document;
         var renderer = branch ? _branchPlayback : _playback;
         int floor = branch ? _branchFloor : _floor;
-        return new(document.ModView(floor, snapshot), new(mode, renderer?.PlayTime ?? 0,
+        bool selected = branch ? _branchHasFloorSelection : _hasFloorSelection && !_inspectDecoration;
+        var range = branch ? BranchFloorRange : FloorRange;
+        return new(document.ModView(floor, snapshot, selected ? range : null), new(mode, renderer?.PlayTime ?? 0,
             renderer?.Duration ?? 0, renderer?.CurrentIndex ?? floor, renderer?.IsPlaying == true));
     }
 

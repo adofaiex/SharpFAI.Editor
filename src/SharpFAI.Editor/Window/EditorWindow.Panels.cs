@@ -1179,7 +1179,7 @@ internal sealed unsafe partial class EditorWindow
         if (BeginPanel(title, ref _showShortcuts))
         {
             foreach (string row in new[] { "HelpTiles", "HelpSelect", "HelpDelete", "HelpClipboard", "HelpClipboardModifiers",
-                "HelpTransforms", "HelpEvents", "HelpEventPages", "HelpPalette", "HelpCamera", "HelpFreeAngle",
+                "HelpTrackFavorites", "HelpTransforms", "HelpEvents", "HelpEventPages", "HelpPalette", "HelpCamera", "HelpFreeAngle",
                 "HelpPlay", "HelpPlaybackRate", "HelpReturn", "HelpBookmarks", "HelpLocate", "HelpBranches",
                 "HelpDecorations", "HelpFile", "HelpUndo", "HelpView" })
                 ImGui.TextUnformatted(L.T(row));

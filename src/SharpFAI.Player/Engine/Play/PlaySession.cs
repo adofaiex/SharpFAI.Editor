@@ -24,6 +24,7 @@ public sealed class PlaySession
 
     public HitStats Stats { get; } = new();
     internal HitErrorMeter ErrorMeter { get; } = new();
+    internal HitTextBuffer HitTexts { get; } = new();
     public bool NoFail { get; set; }
     public HitRecord? LastHit => _recent.Count == 0 ? null : _recent[0];
     public IReadOnlyList<HitRecord> Recent => _recent;
@@ -35,6 +36,7 @@ public sealed class PlaySession
     public bool Completed => _track is not null && CurrentFloor >= _track.LastFloor;
     public bool Holding => _holdKey.HasValue;
     internal int? HoldKey => _holdKey;
+    internal int TapsOnTarget => _taps;
     public bool ReleasedHoldEarly { get; private set; }
     internal bool FailedByHitbox { get; private set; }
     internal bool IsTracking => _track is not null;
@@ -64,6 +66,7 @@ public sealed class PlaySession
         _recent.Clear();
         Stats.Clear();
         ErrorMeter.Clear();
+        HitTexts.Clear();
         CurrentFloor = CheckpointFloor = 0;
         Time = 0.0;
         Failed = ReleasedHoldEarly = FailedByHitbox = false;
@@ -83,7 +86,9 @@ public sealed class PlaySession
         _track = track;
         CurrentFloor = track.PlayableFloor(floor);
         CheckpointFloor = floor;
-        Time = seekTime ?? Math.Min(0.0, track.Entry(CurrentFloor));
+        // Entry(0) is the countdown start on the signed music clock. Skip only the
+        // lead-in before it, preserving negative starts and explicit seek positions.
+        Time = seekTime ?? track.Entry(CurrentFloor);
         if (track.IsFreeRoam(CurrentFloor))
             _lockedUntil = track.Entry(CurrentFloor);
         else if (CurrentFloor == 0 && track.LastFloor > 0)
@@ -91,18 +96,13 @@ public sealed class PlaySession
         else
             _lockedUntil = track.Entry(CurrentFloor) + track.PauseLock(CurrentFloor);
 
-        if (seekTime.HasValue || Completed)
+        if (seekTime.HasValue || Completed || (CurrentFloor > 0 && track.IsFreeRoam(CurrentFloor)))
             return;
-        if (CurrentFloor > 0 && track.IsFreeRoam(CurrentFloor))
-        {
-            Time = track.Entry(CurrentFloor);
-            return;
-        }
 
         if (CurrentFloor == 0)
         {
             _countdownBeatSeconds = track.BaseBeatSeconds;
-            _countdownGoTime = track.Entry(0) + (track.CountdownTicks - 1) * _countdownBeatSeconds;
+            _countdownGoTime = Time + (track.CountdownTicks - 1) * _countdownBeatSeconds;
         }
         else
         {
@@ -230,7 +230,7 @@ public sealed class PlaySession
         bool landedFromPress, double frameSeconds, double inputTime, FreeRoamTimeline? freeRoam)
     {
         int target = TargetFloor;
-        if (input.Pressed && Time < _lockedUntil)
+        if (input.Pressed ? Time < _lockedUntil : _holdKey != input.Code)
             return;
 
         bool enteringGrid = track.IsFreeRoam(target);
@@ -255,7 +255,7 @@ public sealed class PlaySession
         }
 
         // An ordinary hold before the grid still requires a timely release; the grid itself needs no tap.
-        if (enteringGrid ? input.Pressed || _holdKey != input.Code : auto) return;
+        if (enteringGrid ? input.Pressed : auto) return;
 
         // The countdown may overlap the next real note's early window. Ignore stray grid taps
         // outside that window rather than feeding them into the meter or overload accumulator.
@@ -265,9 +265,6 @@ public sealed class PlaySession
 
         if (!input.Pressed)
         {
-            if (_holdKey != input.Code)
-                return;
-
             _holdKey = null;
             // Hold release uses the unscaled counted window times the destination's margin scale.
             double releaseMargin = HitJudge.GetBoundaries(track.Bpm(CurrentFloor), multiplier, track.Pitch).Counted

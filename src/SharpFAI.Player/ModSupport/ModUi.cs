@@ -485,8 +485,12 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
         finally { _commandDocument.Value = previous; }
     }
 
+    // The chart canvas draws before tool windows. Keep previews until the next frame.
+    internal List<UiTrackPreview> TrackPreviews { get; } = [];
+
     public unsafe void DrawWindows(bool blocked = false)
     {
+        TrackPreviews.Clear();
         HasFocus = false;
         foreach (string popup in _closingModals)
             if (ImGui.BeginPopupModal(popup, 0) != 0)
@@ -559,6 +563,9 @@ internal sealed class ModUi : IModWindowOperations, IUiDialogs, IMainWindowServi
         {
             switch (node)
             {
+                case UiTrackPreview preview:
+                    TrackPreviews.Add(preview);
+                    break;
                 case UiText text:
                     if (text.Muted) Muted(text.Value);
                     else ImGui.TextUnformatted(text.Value);

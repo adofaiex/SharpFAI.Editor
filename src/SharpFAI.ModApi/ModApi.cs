@@ -43,7 +43,12 @@ public interface IModServices
 public sealed record ChartRevision(Guid Document, int Version);
 public sealed record ChartView(ChartRevision Revision, string? FileName, int LastFloor,
     int SelectedFloor, Func<int, double?> ReadAngle, Func<string, JsonElement?> ReadSetting,
-    Func<int, IReadOnlyList<JsonElement>> ReadEvents);
+    Func<int, IReadOnlyList<JsonElement>> ReadEvents)
+{
+    public (int First, int Last)? SelectedRange { get; init; }
+    /// <summary>One-based angleData, including 999 for midspins.</summary>
+    public Func<int, double?> ReadRawAngle { get; init; } = ReadAngle;
+}
 
 public enum PlaybackMode { Edit, Preview, Auto, Manual, Export }
 public sealed record PlaybackState(PlaybackMode Mode, double Time, double Duration, int Floor, bool Playing);
@@ -107,6 +112,8 @@ public enum WindowResult { Unavailable, Opened, Focused, Closed }
 public sealed record ToolWindowContext(CommandContext Command, bool Focused);
 public sealed record UiAction(string Id, JsonElement? Value = null);
 public abstract record UiNode;
+/// <summary>Preview an insertion on the matching editor canvas without changing the chart.</summary>
+public sealed record UiTrackPreview(ChartRevision Revision, int AfterFloor, IReadOnlyList<double> Angles) : UiNode;
 public sealed record UiText(string Value, bool Muted = false) : UiNode;
 /// <summary>Single-line text input. Edits emit a <see cref="UiAction"/> with a JSON string value.</summary>
 public sealed record UiTextInput(string Id, string Label, string Value) : UiNode;
@@ -149,6 +156,7 @@ public interface IMainWindowService
 public enum EditResult { Invalid, Applied, RevisionConflict }
 public abstract record ChartOperation;
 public sealed record InsertAngles(int AfterFloor, IReadOnlyList<double> Angles) : ChartOperation;
+public sealed record ReplaceAngles(int FirstFloor, IReadOnlyList<double> Angles) : ChartOperation;
 public sealed record DeleteAngles(int FirstFloor, int Count) : ChartOperation;
 public sealed record SetChartSetting(string Key, JsonElement Value) : ChartOperation;
 public sealed record AddChartEvent(int Floor, string Type, JsonElement Fields) : ChartOperation;
@@ -175,6 +183,31 @@ public interface IPlaybackEvents
 {
     IDisposable Subscribe(Action<PlaybackState> callback);
     IDisposable SubscribeJudgments(Action<PlaybackJudgment> callback);
+}
+
+/// <summary>One landing in the current chart interval. Zero taps denotes an automatic transition.</summary>
+public readonly record struct ManualNote(int Floor, double Time, int Taps, bool Hold);
+public readonly record struct ManualKeyEvent(double Time, int Key, bool Pressed);
+
+/// <summary>Valid only during the synchronous input callback. All times are chart seconds.</summary>
+public readonly ref struct ManualInputFrame(ReadOnlySpan<ManualNote> notes, int? heldKey, List<ManualKeyEvent> output)
+{
+    public ReadOnlySpan<ManualNote> Notes { get; } = notes;
+    public int? HeldKey { get; } = heldKey;
+    public void Push(double time, int key, bool pressed)
+    {
+        if (key <= 0) throw new ArgumentOutOfRangeException(nameof(key));
+        if (!double.IsFinite(time) || time < Notes[0].Time || time > Notes[^1].Time ||
+            output.Count > 0 && time < output[^1].Time)
+            throw new ArgumentOutOfRangeException(nameof(time));
+        output.Add(new(time, key, pressed));
+    }
+}
+
+public delegate void ManualInputProvider(ManualInputFrame frame);
+public interface IManualInputRegistry
+{
+    IDisposable Register(HookDescriptor descriptor, ManualInputProvider provide);
 }
 
 public enum TransportAction { Play, Pause, Seek, Edit }

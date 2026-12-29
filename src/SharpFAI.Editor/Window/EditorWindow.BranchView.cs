@@ -397,12 +397,14 @@ internal sealed unsafe partial class EditorWindow
         ImVec2 origin = ImGui.GetItemRectMin();
         ImVec2 end = ImGui.GetItemRectMax();
         ImGuiIO* io = ImGui.GetIO();
+        if (_branchLoadedVersion == _branchEditor.ChangeVersion)
+            DrawModTrackPreviews(_branchEditor, renderer, origin, end);
         Vector2 scale = new(_branchWidth / Math.Max(1, end.x - origin.x),
             _branchHeight / Math.Max(1, end.y - origin.y));
         Vector2 cursor = new((io->MousePos.x - origin.x) * scale.X, (io->MousePos.y - origin.y) * scale.Y);
         Vector2 delta = new(io->MouseDelta.x * scale.X, io->MouseDelta.y * scale.Y);
-        if (_branchHasFloorSelection && _branchRangeAnchor is not null && _branchLoadedVersion == _branchEditor.ChangeVersion)
-            DrawCanvasSpeedContext(_branchEditor, BranchFloorRange, renderer, cursor);
+        if (_branchHasFloorSelection && _branchLoadedVersion == _branchEditor.ChangeVersion)
+            DrawCanvasSelectionContext(_branchEditor, BranchFloorRange, renderer, cursor);
         if (_branchHovered && io->MouseWheel != 0)
             renderer.Zoom(io->MouseWheel, cursor);
         if (_branchHovered && ImGui.IsMouseClicked(0, 0) != 0)

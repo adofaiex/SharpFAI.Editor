@@ -32,6 +32,35 @@ public class TestOpeningTimeline
             Is.LessThan(.001f));
     }
 
+    [TestCase(9500, true, 7.5)]
+    [TestCase(9500, false, 9.5)]
+    [TestCase(750, true, -1.25)]
+    [TestCase(-500, false, -.5)]
+    public void ManualStartPreservesEveryCountdownTickAndFirstSweep(int offset, bool separate, double start)
+    {
+        var level = Chart(90, offset, separate);
+        var floors = level.CreateFloors();
+        var timeline = LevelRenderer.BuildTimeline(level, floors);
+        var track = new ManualTrack(floors, timeline, []);
+        var session = new PlaySession();
+        session.Start(track, 0);
+        Assert.That(session.Time, Is.EqualTo(start).Within(1e-8));
+        Assert.That(session.Countdown, Is.EqualTo(3));
+        for (int tick = 1; tick <= 3; tick++)
+        {
+            double time = start + tick * .5;
+            session.Advance(time, time - .5, time, [], 1);
+            Assert.That(session.Countdown, Is.EqualTo(3 - tick));
+        }
+        double hit = track.Entry(1);
+        Assert.That(hit, Is.EqualTo(start + 1.75).Within(1e-7));
+        session.Advance(hit, session.Time, hit, [new(hit, true, 1)], 1);
+        Assert.That(session.GetResult(1), Is.EqualTo(HitMargin.Perfect));
+        session.Start(track, 0, seekTime: .25);
+        Assert.That(session.Time, Is.EqualTo(.25));
+        Assert.That(session.Countdown, Is.Null);
+    }
+
     [Test]
     public void CountdownInTheMusicKeepsTheFullChartLeadIn()
     {

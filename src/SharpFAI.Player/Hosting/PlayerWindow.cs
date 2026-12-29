@@ -23,6 +23,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
     private WindowInputMethod? _inputMethod;
     private readonly Dictionary<Keys, ImGuiKey> _keys = [];
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly ManualPlayKeyboard _manualKeyboard;
 
     private readonly LevelRenderer _renderer = new();
     private readonly LevelPanel _levelPanel = new();
@@ -82,14 +83,20 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
     {
         _videoExport = new VideoExportSession(_renderer);
 
-        // 手打模式下整个键盘都是判定键，所以「按住」状态要从所有按键事件里维护：
-        // KeyUp 必须到达 PlayInput，否则自动重复过滤会失效。
-        // In manual play the whole keyboard is a hit key, so the held-key bookkeeping needs every
-        // event: KeyUp must reach PlayInput or the auto-repeat filter stops working.
-        KeyDown += e =>
+        _manualKeyboard = new(_clock, (e, pressed, time) =>
         {
             if (_context == null || e.IsRepeat)
                 return;
+
+            // Releases must still reach a hold if a widget has since taken keyboard focus.
+            if (!pressed)
+            {
+                FeedKey(e.Key, false);
+                _renderer.HandleInputEvent(e.Key, pressed: false);
+                if (_renderer.ManualPlayEnabled)
+                    _renderer.PlayInput.Push(e.Key, pressed: false, time);
+                return;
+            }
 
             if (_settingsWindow.IsOpen)
             {
@@ -109,7 +116,9 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
                 return;
             }
 
-            FeedKey(e.Key, true);
+            if (!_renderer.ManualPlayEnabled || ImGui.GetIO()->WantCaptureKeyboard != 0 ||
+                _modUi?.HasFocus == true || _audioCalibration.IsOpen)
+                FeedKey(e.Key, true);
             if (ExportRequest is not null || _audioCalibration.IsOpen)
                 return;
 
@@ -142,7 +151,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
                 else if (!_renderer.IsPlaying && e.Key == Keys.Enter)
                     _renderer.Play();
                 else
-                    _renderer.PlayInput.Push(e.Key, pressed: true, _clock.Elapsed.TotalSeconds);
+                    _renderer.PlayInput.Push(e.Key, pressed: true, time);
                 return;
             }
 
@@ -163,26 +172,12 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
             {
                 _renderer.SetManualPlay(true);
             }
-        };
+        }, isForeground: ManualPlayKeyboard.ForegroundCheck(WindowPtr));
 
-        KeyUp += e =>
-        {
-            if (_context == null)
-                return;
-
-            FeedKey(e.Key, false);
-            _renderer.HandleInputEvent(e.Key, pressed: false);
-            if (!_renderer.ManualPlayEnabled)
-            {
-                return;
-            }
-
-            // 只用来解除「按住」标记
-            _renderer.PlayInput.Push(e.Key, pressed: false, _clock.Elapsed.TotalSeconds);
-        };
-
-        MouseDown += e => BeginPan(e.Button);
-        MouseUp += e => EndPan(e.Button);
+        KeyDown += e => _manualKeyboard.WindowKey(e, true);
+        KeyUp += e => _manualKeyboard.WindowKey(e, false);
+        MouseDown += e => { _manualKeyboard.Drain(); BeginPan(e.Button); };
+        MouseUp += e => { _manualKeyboard.Drain(); EndPan(e.Button); };
         MouseWheel += ZoomWithMouseWheel;
     }
 
@@ -354,7 +349,12 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
         if (!IsCommandLineCapture)
             _playbackPerformance.IsOpen = _imguiLayout.Load()?.Contains(SavedPerformanceWindow, StringComparison.Ordinal) == true;
         BuildKeyMap();
-        TextInput += e => ImGuiIO.AddInputCharacter(ImGui.GetIO(), (uint)e.Unicode);
+        TextInput += e =>
+        {
+            var io = ImGui.GetIO();
+            if (!_renderer.ManualPlayEnabled || io->WantTextInput != 0)
+                ImGuiIO.AddInputCharacter(io, (uint)e.Unicode);
+        };
         MouseWheel += e => ImGuiIO.AddMouseWheelEvent(ImGui.GetIO(), e.OffsetX, e.OffsetY);
         MouseMove += _ => FeedMouse();
         MouseDown += _ => FeedMouse();
@@ -363,6 +363,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
 
     protected override void OnUnload()
     {
+        _manualKeyboard.Dispose();
         if (_context != null && !IsCommandLineCapture)
             _imguiLayout.Save(_playbackPerformance.IsOpen ? SavedPerformanceWindow : null);
         _applicationUpdate?.Dispose();
@@ -412,6 +413,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
             ImGuiIO.AddFocusEvent(ImGui.GetIO(), (byte)(e.IsFocused ? 1 : 0));
         if (!e.IsFocused)
         {
+            _manualKeyboard.Reset();
             _inputMethod?.Restore();
             _renderer.PlayInput.ReleaseAll(_clock.Elapsed.TotalSeconds);
             _renderer.ReleaseInputEvents();
@@ -447,6 +449,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
     protected override void OnRenderFrame(FrameEventArgs e)
     {
         base.OnRenderFrame(e);
+        double? inputFrameEnd = _manualKeyboard.Drain();
 
         using var performance = _playbackPerformance.BeginFrame(_renderer.Level,
             ExportRequest is null && !IsCommandLineCapture && _renderer.IsPlaying && !_renderer.IsLoading);
@@ -470,7 +473,7 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
         if (CaptureDirectory is not null)
             TickBatchCapture(e.Time);
         else
-            _renderer.Tick(_clock.Elapsed.TotalSeconds);
+            _renderer.Tick(inputFrameEnd ?? _clock.Elapsed.TotalSeconds);
         if (StartupTime >= 0 && CapturePath is null && ExportRequest is null &&
             !_renderer.IsLoading && _renderer.Level is not null && _renderer.LoadError is null)
         {
@@ -489,6 +492,9 @@ internal sealed unsafe partial class PlayerWindow : GameWindow
 
         _menuBarFrameRate.Sample(e.Time);
         ImDrawData* drawData = BuildOverlay((float)e.Time, rendering);
+        _manualKeyboard.Update(IsFocused && _renderer.ManualPlayEnabled && !_renderer.IsLoading &&
+            !IsCommandLineCapture && ExportRequest is null && !_settingsWindow.IsOpen && !_audioCalibration.IsOpen &&
+            ImGui.GetIO()->WantCaptureKeyboard == 0 && _modUi?.HasFocus != true);
         GL.Viewport(0, 0, FramebufferSize.X, FramebufferSize.Y);
         Vector4 background = _renderer.BackgroundColor;
         GL.ClearColor(background.X, background.Y, background.Z, background.W);

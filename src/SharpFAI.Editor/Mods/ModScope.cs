@@ -11,7 +11,7 @@ namespace SharpFAI.Editor.Mods;
 internal sealed partial class ModScope(ModHost host, ModActivation owner) : IModContext, IEditorCommands,
     IMenuRegistry, IToolWindowRegistry, IChartPreprocessorRegistry, IAssetPreprocessorRegistry,
     ICustomEventRegistry, IRenderPassRegistry, IOverlayRegistry, IUiShaderRegistry, IFloorOverlayRegistry, IChartAntennaRegistry, IAudioProcessorRegistry,
-    IExportJobRegistry, IExportPostprocessorRegistry, IPlaybackEvents, IMainWindowService, IInspectorRegistry, IModServices
+    IExportJobRegistry, IExportPostprocessorRegistry, IPlaybackEvents, IManualInputRegistry, IMainWindowService, IInspectorRegistry, IModServices
 {
     private readonly Dictionary<string, Dictionary<string, string>> _translations = new(StringComparer.OrdinalIgnoreCase);
     private int _nextSubscription;
@@ -169,6 +169,8 @@ internal sealed partial class ModScope(ModHost host, ModActivation owner) : IMod
         Add(new($"{Id}/observation.{_nextSubscription++}", UiHost.Interactive), new PlaybackObserver(callback));
     public IDisposable SubscribeJudgments(Action<PlaybackJudgment> callback) =>
         Add(new($"{Id}/judgment.{_nextSubscription++}", UiHost.Interactive), new JudgmentObserver(callback));
+    public IDisposable Register(HookDescriptor descriptor, ManualInputProvider provide) =>
+        Add(descriptor with { Hosts = UiHost.Editor }, provide);
     public IDisposable Register(HookDescriptor descriptor, Func<CommandContext, IReadOnlyList<InspectorRow>> fields) =>
         Add(descriptor, new InspectorFields(fields));
     public MainWindowState State => MainWindow?.State ?? new(default, default, 1, false, false);

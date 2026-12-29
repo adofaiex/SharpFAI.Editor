@@ -5,7 +5,7 @@ using SharpFAI.Player.Engine.Audio;
 
 namespace SharpFAI.Player.ModSupport;
 
-/// <summary>Produces bounded PCM blocks on a worker and queues them on the OpenAL owner thread.</summary>
+/// <summary>Produces bounded PCM blocks on a worker and serializes access to the shared OpenAL source.</summary>
 internal sealed class RealtimeModAudioStream : IDisposable
 {
     private const int BufferCount = 6;
@@ -18,13 +18,16 @@ internal sealed class RealtimeModAudioStream : IDisposable
     private readonly Channel<short[]> _free = Channel.CreateBounded<short[]>(BufferCount);
     private readonly CancellationTokenSource _cancellation = new();
     private readonly Task _producer;
+    private readonly Lock _queueLock = new();
+    private readonly Timer? _refill;
+    private long _lastPump;
     private GainSnapshot _gains;
     private long _endFrame;
     private bool _started;
     private bool _disposed;
 
     public RealtimeModAudioStream(IReadOnlyList<ModRegistration<RealtimeAudioHook>> effects,
-        ModMixSources sources, double seconds, ModMixGains gains, bool warmup = false)
+        ModMixSources sources, double seconds, ModMixGains gains, bool warmup = false, bool keepPlaying = false)
     {
         _endFrame = (long)Math.Round(seconds * RealtimeModMixer.Format.SampleRate);
         _gains = new(gains);
@@ -49,9 +52,12 @@ internal sealed class RealtimeModAudioStream : IDisposable
         }
         long first = _endFrame;
         _producer = Task.Run(() => Produce(effects, sources, first, warmup, _cancellation.Token));
+        if (keepPlaying && OperatingSystem.IsWindows())
+            _refill = new Timer(RefillDuringStall, ALC.GetCurrentContext(), 15, 15);
     }
 
     public bool Failed => _producer.IsFaulted;
+    internal double? UnderrunPosition { get; private set; }
 
     public void SetGains(ModMixGains gains)
     {
@@ -78,7 +84,29 @@ internal sealed class RealtimeModAudioStream : IDisposable
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
 
-    public unsafe bool Pump()
+    // Thrust uses a process-wide context. Keep the six 20 ms blocks supplied even when
+    // the window thread is inside GLFW. Only the window thread starts/restarts the source.
+    private void RefillDuringStall(object? context)
+    {
+        lock (_queueLock)
+        {
+            if (_disposed || !_started || Environment.TickCount64 - _lastPump < 25 ||
+                context is not ALContext owner || ALC.GetCurrentContext().Handle != owner.Handle) return;
+            Refill(allowRestart: false);
+        }
+    }
+
+    public bool Pump()
+    {
+        lock (_queueLock)
+        {
+            _lastPump = Environment.TickCount64;
+            UnderrunPosition = null;
+            return Refill(allowRestart: true);
+        }
+    }
+
+    private unsafe bool Refill(bool allowRestart)
     {
         AL.GetSource(_source, ALGetSourcei.BuffersProcessed, out int processed);
         while (processed-- > 0)
@@ -88,9 +116,16 @@ internal sealed class RealtimeModAudioStream : IDisposable
         }
         AL.GetSource(_source, ALGetSourcei.SourceState, out int state);
         bool wasPlaying = (ALSourceState)state == ALSourceState.Playing;
+        if (!wasPlaying && !allowRestart) return false;
         // A stopped source treats newly queued buffers as processed until it is rewound or started.
         if ((ALSourceState)state == ALSourceState.Stopped && _available.Count == BufferCount)
+        {
+            // Account for samples that actually played since the previous frame, before
+            // refilling changes _endFrame. The silent part of a stall is not chart time.
+            if (_started) UnderrunPosition = _endFrame / (double)RealtimeModMixer.Format.SampleRate;
+            _started = false;
             AL.SourceRewind(_source);
+        }
         while (_available.Count > 0 && _ready.TryDequeue(out var samples))
         {
             int buffer = _available.Dequeue();
@@ -111,8 +146,13 @@ internal sealed class RealtimeModAudioStream : IDisposable
 
     public bool TryGetPosition(out double seconds)
     {
+        lock (_queueLock) return ReadPosition(out seconds);
+    }
+
+    private bool ReadPosition(out double seconds)
+    {
         seconds = 0;
-        if (!_started || _available.Count == BufferCount) return false;
+        if (_disposed || !_started || _available.Count == BufferCount) return false;
         AL.GetSource(_source, ALGetSourcei.SourceState, out int state);
         if ((ALSourceState)state != ALSourceState.Playing) return false;
         AL.GetSource(_source, ALGetSourcei.SampleOffset, out int offset);
@@ -123,8 +163,12 @@ internal sealed class RealtimeModAudioStream : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        lock (_queueLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _refill?.Dispose();
+        }
         _cancellation.Cancel();
         DeleteBuffers();
         _ = _producer.ContinueWith(task =>

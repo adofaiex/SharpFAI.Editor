@@ -349,7 +349,9 @@ public sealed unsafe partial class LevelRenderer
         bool manual = ManualAttemptActive;
         if (playing && manual)
         {
-            PlaySession.Advance(AdvancePlaybackClock(delta), _lastFrameTime - delta, _lastFrameTime,
+            double until = Math.Max(PlaySession.Time, AdvancePlaybackClock(delta));
+            QueueManualModInput(until, _lastFrameTime - delta);
+            PlaySession.Advance(until, _lastFrameTime - delta, _lastFrameTime,
                 PlayInput.Pending, PlayInput.MarginMultiplier, _cameraHitCallback ??= OnPlaybackCameraHit,
                 _imageDecorations?.FreeRoam);
             PlayInput.Clear();
@@ -407,6 +409,8 @@ public sealed unsafe partial class LevelRenderer
         double audioTime;
         if (_modAudio is { } stream)
         {
+            if (ManualAttemptActive && stream.UnderrunPosition is double played)
+                return Math.Max(_playTime, played * _pitch);
             if (!stream.TryGetPosition(out double position)) return next;
             audioTime = position * _pitch;
         }
@@ -603,6 +607,7 @@ public sealed unsafe partial class LevelRenderer
 
     private void OnPlaybackCameraHit(HitRecord hit)
     {
+        ShowHitText(hit);
         if (hit.Accepted && hit.Floor > 0 && hit.Floor != _cameraPulseFloor)
         {
             _cameraPulseFloor = hit.Floor;
@@ -611,6 +616,20 @@ public sealed unsafe partial class LevelRenderer
         if (_imageDecorations?.HasConditions == true)
             TriggerDecorationJudgment(hit);
         NotifyModJudgment(hit);
+    }
+
+    private void ShowHitText(HitRecord hit)
+    {
+        int floor = PlaySession.CurrentFloor;
+        if ((uint)floor >= (uint)_floors.Count || !HitText.Visible(hit.Margin) || HiddenFloorJudgment(floor))
+            return;
+
+        // Capture the planet at the instant of the judgment, before another input can move it.
+        PlanetPose pose = EvaluatePlanetPose(floor, hit.Time, manual: true);
+        Vector2 planet = hit.Accepted ? pose.Pivot : pose.Orbit;
+        var (sin, cos) = MathF.SinCos(MathHelper.DegreesToRadians(_camera.Rotation));
+        Vector2 above = planet + new Vector2(-sin, cos) * 100f;
+        PlaySession.HitTexts.Add(new(hit.Margin, above, _lastFrameTime));
     }
 
     private void UpdatePlaybackCamera(int index, Vector2 here, CameraTimeline? cameraEvents)

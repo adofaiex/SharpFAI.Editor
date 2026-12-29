@@ -27,6 +27,23 @@ internal sealed unsafe partial class EditorWindow
     private readonly record struct EditSelection(int Floor, bool HasFloor, int? RangeAnchor, int EventPage,
         bool InspectDecoration, JObject? Decoration, JObject[] Decorations);
 
+    private EditSelection CaptureEditSelection() => new(_floor, _hasFloorSelection, _rangeAnchor, _eventPage,
+        _inspectDecoration, _decoration, _selectedDecorations.ToArray());
+
+    private void RestoreEditSelection(EditSelection selection)
+    {
+        _floor = selection.Floor;
+        _hasFloorSelection = selection.HasFloor;
+        _rangeAnchor = selection.RangeAnchor;
+        _eventPage = selection.EventPage;
+        _inspectDecoration = selection.InspectDecoration;
+        _decoration = selection.Decoration;
+        _selectedDecorations.Clear();
+        _selectedDecorations.UnionWith(selection.Decorations);
+        ClampSelection();
+        _centerEditDecoration = null;
+    }
+
     private readonly Stopwatch _playbackClock = Stopwatch.StartNew();
     private long _documentLoadStarted = Stopwatch.GetTimestamp();
     private double _documentLoadSeconds;
@@ -130,16 +147,7 @@ internal sealed unsafe partial class EditorWindow
             if (_savedEditSelection is { } selection)
             {
                 _savedEditSelection = null;
-                _floor = selection.Floor;
-                _hasFloorSelection = selection.HasFloor;
-                _rangeAnchor = selection.RangeAnchor;
-                _eventPage = selection.EventPage;
-                _inspectDecoration = selection.InspectDecoration;
-                _decoration = selection.Decoration;
-                _selectedDecorations.Clear();
-                _selectedDecorations.UnionWith(selection.Decorations);
-                ClampSelection();
-                _centerEditDecoration = null;
+                RestoreEditSelection(selection);
             }
             _playbackFloor = _floor;
             _centerEditFloor = null;
@@ -159,8 +167,7 @@ internal sealed unsafe partial class EditorWindow
         _restoringEditViewport = false;
         if (previous == PlaybackView.Edit)
         {
-            _savedEditSelection = new(_floor, _hasFloorSelection, _rangeAnchor, _eventPage, _inspectDecoration,
-                _decoration, _selectedDecorations.ToArray());
+            _savedEditSelection = CaptureEditSelection();
             if (_playback is { Level: not null } editRenderer)
                 _savedEditCamera = (editRenderer.Camera.Position, editRenderer.Camera.Zoom);
         }
@@ -233,9 +240,8 @@ internal sealed unsafe partial class EditorWindow
         }
     }
 
-    private void UpdatePlayback()
+    private void UpdatePlayback(double now)
     {
-        double now = _playbackClock.Elapsed.TotalSeconds;
         bool editing = _playbackView == PlaybackView.Edit;
         if (_playback is null)
         {
@@ -441,14 +447,37 @@ internal sealed unsafe partial class EditorWindow
     private void DrawSpeedIndicator(ImVec2 min, ImVec2 max)
     {
         if (!ShowSpeedIndicator) return;
+        FitCanvasHud(ref min, ref max);
         string text = $"{_playbackSpeed:F2}%";
         ImVec2 size = ImGui.CalcTextSize(text);
-        if (max.x - min.x < size.x + 24 || max.y - min.y < size.y + 20) return;
-        ImVec2 end = WidgetDraw.V2(max.x - 8, max.y - 8);
+        float margin = 8 * _uiScale;
+        if (max.x - min.x < size.x + 14 + 2 * margin || max.y - min.y < size.y + 8 + 2 * margin) return;
+        ImVec2 end = WidgetDraw.V2(max.x - margin, max.y - margin);
         ImVec2 start = WidgetDraw.V2(end.x - size.x - 14, end.y - size.y - 8);
-        ImDrawList* draw = ImGui.GetWindowDrawList();
+        // The background canvas is behind the dock host and all floating panels.
+        ImDrawList* draw = ImGui.GetForegroundDrawList(ImGui.GetWindowViewport());
         ImDrawList.AddRectFilled(draw, start, end, WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_PopupBg, .95f), 4);
         ImDrawList.AddText(draw, WidgetDraw.V2(start.x + 7, start.y + 4), WidgetDraw.ThemeColor(ImGuiCol.ImGuiCol_CheckMark), text);
+    }
+
+    private void FitCanvasHud(ref ImVec2 min, ref ImVec2 max)
+    {
+        if (!MainCanvasIsBackground) return;
+        var root = ImGui.DockBuilderGetNode(EditorDockspaceId);
+        var center = root == null ? null : root->CentralNode;
+        if (_glassPreferences.Docked && center != null)
+        {
+            min.x = Math.Max(min.x, center->Pos.x);
+            min.y = Math.Max(min.y, center->Pos.y);
+            max.x = Math.Min(max.x, center->Pos.x + center->Size.x);
+            max.y = Math.Min(max.y, center->Pos.y + center->Size.y);
+            return;
+        }
+        var footer = ImGui.FindWindowByName(PaletteWindow);
+        float middle = (min.x + max.x) * .5f;
+        if (footer != null && footer->Active != 0 && footer->Pos.x < middle &&
+            footer->Pos.x + footer->Size.x > middle && footer->Pos.y > min.y)
+            max.y = Math.Min(max.y, footer->Pos.y - 8 * _uiScale);
     }
 
     private static PlaybackRate HeldPlaybackRate => ImGui.GetIO()->KeyCtrl != 0 ? PlaybackRate.Configured : PlaybackRate.Normal;
@@ -616,29 +645,11 @@ internal sealed unsafe partial class EditorWindow
         {
             ImVec2 min = ImGui.GetItemRectMin();
             ImVec2 max = ImGui.GetItemRectMax();
-            if (MainCanvasIsBackground)
-            {
-                var root = ImGui.DockBuilderGetNode(EditorDockspaceId);
-                var center = root == null ? null : root->CentralNode;
-                if (_glassPreferences.Docked && center != null)
-                {
-                    min.x = Math.Max(min.x, center->Pos.x);
-                    min.y = Math.Max(min.y, center->Pos.y);
-                    max.x = Math.Min(max.x, center->Pos.x + center->Size.x);
-                    max.y = Math.Min(max.y, center->Pos.y + center->Size.y);
-                }
-                else
-                {
-                    var footer = ImGui.FindWindowByName(PaletteWindow);
-                    float middle = (min.x + max.x) * .5f;
-                    if (footer != null && footer->Active != 0 && footer->Pos.x < middle &&
-                        footer->Pos.x + footer->Size.x > middle && footer->Pos.y > min.y)
-                        max.y = Math.Min(max.y, footer->Pos.y - 8 * _uiScale);
-                }
-            }
+            ImVec2 imageMin = min, imageMax = max;
+            FitCanvasHud(ref min, ref max);
             ImDrawList* draw = ImGui.GetWindowDrawList();
             ImDrawList.PushClipRect(draw, min, max, 1);
-            ManualPlayHud.Draw(renderer, draw, min, max, L.T);
+            ManualPlayHud.Draw(renderer, draw, min, max, L.T, imageMin, imageMax);
             ImDrawList.PopClipRect(draw);
         }
     }
@@ -912,7 +923,7 @@ internal sealed unsafe partial class EditorWindow
         }
     }
 
-    private void FeedEditorKey(KeyboardKeyEventArgs args, bool pressed)
+    private void FeedEditorKey(KeyboardKeyEventArgs args, bool pressed, double? time = null)
     {
         // ImGui handles repeats itself. Replaying a consumed down here would activate its shortcut.
         if (pressed && args.IsRepeat) return;
@@ -951,7 +962,7 @@ internal sealed unsafe partial class EditorWindow
         // Manual-play chords are handled by the gameplay input path. Submitting the same
         // key to ImGui would toggle it again after switching back to auto playback.
         bool manualChord = _playbackView == PlaybackView.Manual && args.Alt && args.Key is Keys.A or Keys.N;
-        bool inputConsumed = FeedPlaybackKey(args, pressed);
+        bool inputConsumed = FeedPlaybackKey(args, pressed, time ?? _playbackClock.Elapsed.TotalSeconds);
         if (!inputConsumed && !manualChord)
             FeedKey(args, pressed);
     }
@@ -985,7 +996,7 @@ internal sealed unsafe partial class EditorWindow
         }
     }
 
-    private bool FeedPlaybackKey(KeyboardKeyEventArgs args, bool pressed)
+    private bool FeedPlaybackKey(KeyboardKeyEventArgs args, bool pressed, double time)
     {
         if (pressed && ShortcutOverlayOpen)
             return false;
@@ -1015,10 +1026,12 @@ internal sealed unsafe partial class EditorWindow
                        !renderer.IsPlaying && args.Key is Keys.Enter or Keys.KeyPadEnter))
         {
             renderer.Play();
-            return false;
+            return true;
         }
-        renderer.PlayInput.Push(args.Key, pressed, _playbackClock.Elapsed.TotalSeconds);
-        return false;
+        renderer.PlayInput.Push(args.Key, pressed, time);
+        // ImGui trickles repeated transitions over multiple frames. Gameplay presses already
+        // have a consumer. Still release any UI key held before switching to manual play.
+        return pressed;
     }
 
     private bool PlaybackCanvasReceivesPoint(float x, float y)
@@ -1061,7 +1074,7 @@ internal sealed unsafe partial class EditorWindow
 
     private void ReleasePlaybackInput()
     {
-        _playback?.PlayInput.ReleaseAll(_playbackClock.Elapsed.TotalSeconds);
+        _playback?.PlayInput.ReleasePhysicalKeys(_playbackClock.Elapsed.TotalSeconds);
         _playback?.ReleaseInputEvents();
         _branchPlayback?.ReleaseInputEvents();
         _multiTrackPreview?.ReleaseInputEvents();

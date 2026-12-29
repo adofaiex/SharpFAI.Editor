@@ -18,20 +18,52 @@ internal sealed unsafe partial class EditorWindow
         if (!CanCreateBranch()) return;
         EditorDocument main = _branchMain ?? _document;
         int anchor = _floor;
+        PickChartFile(main, L.IsChinese ? "导入谱面为分轨" : "Import chart as branch",
+            path => ImportBranchPath(main, anchor, path));
+    }
+
+    private void PickChartFile(EditorDocument document, string title, Action<string> accept)
+    {
         try
         {
 #if ANDROID
-            if (_androidOpenDialog?.Invoke(null, path => ImportBranchPath(main, anchor, path)) != true)
+            if (_androidOpenDialog?.Invoke(null, accept) != true)
                 throw new InvalidOperationException("Android file dialog is unavailable.");
 #else
             string[]? paths = NativeFileDialog.NativeFileDialog.GetFileDialog()?.OpenFile(
-                L.IsChinese ? "导入谱面为分轨" : "Import chart as branch",
-                Path.GetDirectoryName(main.PlaybackPath)!,
+                title, Path.GetDirectoryName(document.PlaybackPath)!,
                 new OpenFileFilter { Filter = new() { ["ADOFAI / JSON"] = ["adofai", "json"] } });
-            if (paths is { Length: > 0 }) ImportBranchPath(main, anchor, paths[0]);
+            if (paths is { Length: > 0 }) accept(paths[0]);
 #endif
         }
         catch (Exception error) { ShowError(error); }
+    }
+
+    private void ImportChartAtFloor(EditorDocument document, int anchor)
+    {
+        FinishNumericEdit();
+        int version = document.ChangeVersion;
+        PickChartFile(document, L.IsChinese ? "导入谱面" : "Import chart", path =>
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            try
+            {
+                if (document != (document.IsBranchDocument ? _branchEditor : _document) ||
+                    document.ChangeVersion != version || _pathLocked || _playbackView != PlaybackView.Edit ||
+                    _startPlayback || _playback?.IsPlaying == true)
+                    throw new InvalidOperationException(L.IsChinese
+                        ? "导入目标已改变，请重新选择砖块。" : "The import target changed. Select the tile again.");
+                int last = document.ImportChart(path, anchor);
+                if (document.IsBranchDocument)
+                    SelectBranchFloor(last, false);
+                else
+                {
+                    _pendingTiles.Clear();
+                    SelectFloor(last, true);
+                }
+            }
+            catch (Exception error) { ShowError(error); }
+        });
     }
 
     private void ImportBranchPath(EditorDocument main, int anchor, string path)

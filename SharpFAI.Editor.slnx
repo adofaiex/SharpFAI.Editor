@@ -19,6 +19,8 @@
     <Project Path="examples/SharpFAI.ModExamples.Shared/SharpFAI.ModExamples.Shared.csproj" />
   </Folder>
   <Folder Name="/Mods/">
+    <Project Path="src/mods/SharpFAI.MagicShapeMultiply/SharpFAI.MagicShapeMultiply.csproj" />
+    <Project Path="src/mods/SharpFAI.AutoTap/SharpFAI.AutoTap.csproj" />
     <Project Path="src/mods/SharpFAI.Mcp/SharpFAI.Mcp.csproj" />
     <Project Path="src/mods/SharpFAI.RainbowUi/SharpFAI.RainbowUi.csproj" />
     <Project Path="src/mods/SharpFAI.WebMirror/SharpFAI.WebMirror.csproj" />

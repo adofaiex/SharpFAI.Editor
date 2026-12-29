@@ -1,10 +1,10 @@
-# SharpFAI Mod API 1.0.0
+# SharpFAI Mod API 1.0.3
 
 SDK 的 NuGet 包名和 C# 命名空间都是 `SharpFAI.ModApi`，目标框架是 `net10.0`。本文以当前公开接口和桌面宿主行为为准。构建、安装、热重载和示例操作见 [Mod 开发指南](modding.md)。
 
 ## 最小可用 Mod
 
-创建 `net10.0` 类库，设置程序集名为 `ChartTools`，编译时引用 `SharpFAI.ModApi` 1.0.0。使用 SDK 源码时，可参考示例项目的 `ProjectReference`。打包时包含入口程序集和私有依赖，SDK 由宿主提供。[示例项目](../examples/SharpFAI.ModExamples/SharpFAI.ModExamples.csproj)
+创建 `net10.0` 类库，设置程序集名为 `ChartTools`，编译时引用 `SharpFAI.ModApi` 1.0.3。使用 SDK 源码时，可参考示例项目的 `ProjectReference`。打包时包含入口程序集和私有依赖，SDK 由宿主提供。[示例项目](../examples/SharpFAI.ModExamples/SharpFAI.ModExamples.csproj)
 
 ```csharp
 using System;
@@ -83,6 +83,7 @@ if (audio != null)
 | `IToolWindowRegistry`、`IUiDialogs`、`IMainWindowService` | 工具窗口、对话框和主窗口 |
 | `IChartEdits`、`IInspectorRegistry` | 修改谱面、扩展检查器 |
 | `IPlaybackEvents`、`IPlaybackControl` | 观察和控制播放 |
+| `IManualInputRegistry` | 编辑器手打模式下按谱面时间入队按键（1.0.2） |
 | `IChartPreprocessorRegistry`、`IAssetPreprocessorRegistry` | 预处理谱面和素材 |
 | `ICustomEventRegistry` | 自定义事件与原版兼容转换 |
 | `IRenderPassRegistry`、`IOverlayRegistry` | 渲染处理和文字叠加 |
@@ -111,6 +112,7 @@ if (audio != null)
 
 | `UiNode` | 用法及 `UiAction.Value` |
 | --- | --- |
+| `UiTrackPreview(Revision, AfterFloor, Angles)` | 在指定版本的编辑画布中以半透明实体砖块预览待插入的轨道，不会写入谱面。 |
 | `UiText` | 普通或弱化文字 |
 | `UiButton` | 按钮，可禁用；动作不带值 |
 | `UiToggle` | 复选框；动作值为 JSON 布尔值 |
@@ -125,6 +127,8 @@ if (audio != null)
 
 ## 读取谱面、编辑和播放
 
+从 1.0.3 起，`ChartView.SelectedRange` 给出当前轨道选区的首尾砖块（含两端），无砖块选区时为 `null`。`ReadRawAngle(floor)` 直接读取第 1 至末块的角度值，保留中旋的 `999`。
+
 `CommandContext.Chart` 在没有谱面时可以是 `null`。`ChartView` 提供文件名、当前选中砖块、末尾砖块索引和 `ChartRevision(Document, Version)`。首块索引为 0。`ReadAngle(floor)` 返回计算后的入射角；第 0 块和无效索引返回 `null`。`ReadSetting(key)` 返回可空的 JSON 值。`ReadEvents(floor)` 返回该砖块的普通谱面事件。
 
 `IChartEdits.CommitAsync(expected, edit, token)` 在编辑器编辑状态提交一个 `ChartEditRequest(Description, Operations)`。操作按顺序应用，成功的一批修改合并为一次撤销。传入读谱时的 `ChartRevision` 检查并发修改。返回值为 `Applied`、`Invalid` 或 `RevisionConflict`；修订冲突时应重新读取并计算操作。
@@ -132,6 +136,7 @@ if (audio != null)
 | `ChartOperation` | 语义 |
 | --- | --- |
 | `InsertAngles(AfterFloor, Angles)` | 在指定砖块后插入有限角度值 |
+| `ReplaceAngles(FirstFloor, Angles)` | 从第 1 块或之后等长替换角度，保留已有事件和装饰的锚点。首块不能改成中旋。 |
 | `DeleteAngles(FirstFloor, Count)` | 删除连续砖块，起始索引须大于 0 |
 | `SetChartSetting(Key, Value)` | 写入 JSON 设置值，`bpm` 和 `pitch` 必须为正数 |
 | `AddChartEvent(Floor, Type, Fields)` | 添加普通事件，`Fields` 为 JSON 对象，宿主写入 `floor` 和 `eventType` |
@@ -139,6 +144,10 @@ if (audio != null)
 | `RemoveChartEvent(Floor, Index)` | 删除指定普通事件 |
 
 `IPlaybackEvents.Subscribe(callback)` 观察交互式 `PlaybackState`，包含 `Mode`、`Time`、`Duration`、`Floor` 和 `Playing`。时间以秒计，连续时间通知会限频。`SubscribeJudgments(callback)` 接收手打判定，包括时间、砖块、角度偏差、判定名称、是否接受和是否失败。`IPlaybackControl.RequestAsync(action, time, token)` 可请求 `Play`、`Pause` 或 `Seek`，跳转参数为有限秒数。手打、设置窗口或导出等状态可能拒绝请求，调用方应检查返回值。
+
+`IManualInputRegistry.Register(descriptor, provide)` 注册同步手打输入回调。编辑器在本帧播放时间确定后、判定前调用排序第一的有效提供方。仅在有到期落点时调用。回调中的 `frame.Notes` 已合并中旋，`Time` 为谱面秒数，`Taps` 为剩余打击次数（自动经过时为零），`Hold` 表示落地后需保持按下。`frame.HeldKey` 是上一帧延续的虚拟长按键。
+
+按时间顺序调用 `frame.Push(time, key, pressed)`。时间应在本批首末落点之间，键编号为正整数，与物理键隔离。同一时刻保留提交顺序。回调结束后由宿主合并进手打队列，按通常规则判定。请勿在回调内等待或启动计时器。参见 [AutoTap](../src/mods/SharpFAI.AutoTap/AutoTapMod.cs)。
 
 ## 谱面预处理
 

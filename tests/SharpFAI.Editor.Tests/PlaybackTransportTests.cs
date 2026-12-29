@@ -8,6 +8,8 @@ using OpenTK.Windowing.GraphicsLibraryFramework;
 using SharpFAI.Editor.Canvas;
 using SharpFAI.Editor.Chart;
 using SharpFAI.Editor.Chart.Branches;
+using SharpFAI.Editor.Mods;
+using SharpFAI.ModApi;
 using SharpFAI.Player;
 using SharpFAI.Player.AudioOutput;
 using SharpFAI.Player.Engine;
@@ -21,6 +23,218 @@ namespace SharpFAI.Editor.Tests;
 public sealed class PlaybackTransportTests
 {
     private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    [TestCase(50)]
+    [TestCase(100)]
+    [TestCase(150)]
+    public void ManualStartSkipsMusicIntroAndKeepsFirstHitOnTheSongClock(int pitch)
+    {
+        var document = new EditorDocument();
+        document.Settings["bpm"] = 320;
+        document.Settings["pitch"] = pitch;
+        document.Settings["offset"] = 9500;
+        document.Settings["countdownTicks"] = 4;
+        document.Settings["separateCountdownTime"] = true;
+        using var renderer = PrepareRenderer(document, out var timing);
+        renderer.EnableAudioOutput = false;
+        renderer.Play();
+        Assert.That(renderer.PlayTime, Is.Zero);
+        renderer.Pause();
+        renderer.SelectFloor(0);
+        renderer.SetManualPlay(true);
+        Assert.That(renderer.PlayTime, Is.EqualTo(8.75).Within(1e-8));
+        Assert.That(renderer.PlaySession.Countdown, Is.EqualTo(3));
+        Assert.That(timing.EntryTimes[1], Is.EqualTo(9.5).Within(1e-8));
+        double firstPress = .75 / timing.Pitch;
+        renderer.Tick(firstPress / 2);
+        Assert.That(renderer.PlaySession.Countdown, Is.EqualTo(1));
+        renderer.PlayInput.Push(Keys.A, true, firstPress);
+        renderer.Tick(firstPress);
+        Assert.That(renderer.PlaySession.GetResult(1), Is.EqualTo(HitMargin.Perfect));
+        renderer.ResetManualPlay();
+        Assert.That(renderer.PlayTime, Is.EqualTo(8.75).Within(1e-8));
+        Assert.That(renderer.PlaySession.Countdown, Is.EqualTo(3));
+        renderer.Seek(1.25);
+        Assert.That(renderer.PlayTime, Is.EqualTo(1.25));
+        Assert.That(renderer.PlaySession.Countdown, Is.Null);
+    }
+
+    [Test]
+    public async Task AutoTapUsesTheManualClockAcrossStallsPauseSeekAndRetry()
+    {
+        using var root = Directory.CreateTempSubdirectory("sharpfai-mods-").AsScope();
+        await using var host = new ModHost(UiHost.Editor, root.Path);
+        const string id = "com.sharpfai.auto-tap";
+        await host.InitializeAsync();
+        await host.InstallAsync(Path.Combine(TestContext.CurrentContext.TestDirectory, "ModFixtures", "SharpFAI.AutoTap.sharpfaimod"));
+        await host.EnableAsync(id);
+        Assert.That(host.Entries<ManualInputProvider>(UiHost.Editor), Has.Count.EqualTo(1));
+        Assert.That(host.Entries<ManualInputProvider>(UiHost.Export), Is.Empty);
+        var path = Environment.GetEnvironmentVariable("SHARPFAI_BURST_CHART");
+        var document = new EditorDocument(path);
+        if (path == null)
+        {
+            document.InsertTiles(0, new double[40]);
+            document.Add(new JObject { ["floor"] = 2, ["eventType"] = "Multitap", ["taps"] = 3 }, false);
+            document.Add(new JObject { ["floor"] = 3, ["eventType"] = "Hold", ["duration"] = 2 }, false);
+        }
+        using var renderer = PrepareRenderer(document, out var timing);
+        renderer.EnableAudioOutput = false;
+        renderer.Mods = host;
+        renderer.ModTarget = UiHost.Editor;
+        renderer.SetManualPlay(true);
+        var session = renderer.PlaySession;
+        double now = 0;
+        double start = session.Time;
+        renderer.Tick(now += 1.15);
+        Assert.That(session.Time, Is.EqualTo(start + 1.15 * timing.Pitch).Within(.00001));
+        renderer.Pause();
+        double frozen = session.Time;
+        renderer.Tick(now += .3);
+        Assert.That(session.Time, Is.EqualTo(frozen));
+        renderer.Play();
+        int frame = 0;
+        while (renderer.IsPlaying && now < timing.EntryTimes[^1] / timing.Pitch + 10)
+        {
+            double delta = ++frame % 347 == 0 ? .27 : 1d / 60;
+            renderer.Tick(now += delta);
+        }
+        TestContext.Out.WriteLine($"AutoTap: floor={session.CurrentFloor}/{renderer.FloorCount - 1}, total={session.Stats.Total}, perfect={session.Stats[HitMargin.Perfect]}, last={session.LastHit}");
+        Assert.That(session.Failed, Is.False, session.LastHit.ToString());
+        Assert.That(session.Completed, Is.True);
+        Assert.That(session.Stats[HitMargin.Perfect], Is.EqualTo(renderer.FloorCount - 1));
+        renderer.Restart();
+        renderer.Play();
+        renderer.Tick(now += (timing.EntryTimes[1] - session.Time) / timing.Pitch + .001);
+        Assert.That(session.GetResult(1), Is.EqualTo(HitMargin.Perfect));
+        renderer.Seek(timing.EntryTimes[6]);
+        renderer.Tick(now += (timing.EntryTimes[7] - timing.EntryTimes[6]) / timing.Pitch + .001);
+        Assert.That(session.GetResult(7), Is.EqualTo(HitMargin.Perfect));
+        await host.DisableAsync(id);
+        renderer.Restart();
+        renderer.Play();
+        renderer.Tick(now += (timing.EntryTimes[1] - session.Time) / timing.Pitch + .001);
+        Assert.That(session.GetResult(1), Is.Null);
+    }
+
+    [Test, Explicit("Uses OpenAL Soft with ALSOFT_DRIVERS=null.")]
+    public void ManualClockRecoversPlayedSamplesAfterMixedAudioUnderrun()
+    {
+        Assert.That(AudioEngine.Initialize(), Is.True);
+        try
+        {
+            var document = new EditorDocument();
+            document.InsertTiles(0, new double[16]);
+            using var renderer = PrepareRenderer(document, out _);
+            renderer.EnableAudioOutput = false;
+            Set(renderer, "_audioMusic", new DecodedAudio { Pcm = new byte[48000 * 16], Channels = 1, SampleRate = 48000 });
+            Set(renderer, "_audioBackendReady", true);
+            renderer.SetManualPlay(true);
+            renderer.PlaySession.NoFail = true;
+            double start = renderer.PlayTime;
+            var clock = Stopwatch.StartNew();
+            while (renderer.PlayTime == start && clock.Elapsed.TotalSeconds < 3)
+            {
+                renderer.Tick(clock.Elapsed.TotalSeconds);
+                Thread.Sleep(3);
+            }
+            Assert.That(renderer.PlayTime, Is.GreaterThan(start));
+            var stream = (SharpFAI.Player.ModSupport.RealtimeModAudioStream)typeof(LevelRenderer)
+                .GetField("_modAudio", PrivateInstance)!.GetValue(renderer)!;
+            if (OperatingSystem.IsWindows())
+            {
+                double prior = renderer.PlayTime;
+                Thread.Sleep(350);
+                Assert.That(stream.TryGetPosition(out double position), Is.True);
+                renderer.Tick(clock.Elapsed.TotalSeconds);
+                TestContext.Out.WriteLine($"Window stalled 350 ms, audio advanced {(position - prior) * 1000:F1} ms");
+                Assert.That(stream.UnderrunPosition, Is.Null);
+                Assert.That(position - prior, Is.GreaterThan(.25));
+                Assert.That(renderer.PlayTime, Is.EqualTo(position * renderer.PlaybackRate).Within(.06));
+                // Stop background servicing to exercise recovery from a genuine underrun too.
+                ((Timer)stream.GetType().GetField("_refill", PrivateInstance)!.GetValue(stream)!).Dispose();
+            }
+            double before = renderer.PlayTime;
+            Thread.Sleep(350);
+            renderer.Tick(clock.Elapsed.TotalSeconds);
+            Assert.That(stream.UnderrunPosition, Is.Not.Null);
+            Assert.That(renderer.PlayTime, Is.GreaterThan(before));
+            Assert.That(renderer.PlayTime, Is.EqualTo(stream.UnderrunPosition!.Value * renderer.PlaybackRate).Within(.00001));
+            Assert.That(renderer.PlayTime - before, Is.LessThan(.25));
+        }
+        finally { AudioEngine.Shutdown(); }
+    }
+
+    [TestCase(4096, .008192)]
+    [TestCase(8800, 1.1)]
+    public unsafe void ManualBurstKeepsTimedHitsOutOfTheUiQueue(int taps, double duration)
+    {
+        var context = ImGui.CreateContext();
+        try
+        {
+            var io = ImGui.GetIO();
+            io->IniFilename = null;
+            io->DisplaySize = new() { x = 1280, y = 720 };
+            io->DeltaTime = 1f / 60;
+            io->BackendFlags |= (int)ImGuiBackendFlags.ImGuiBackendFlags_RendererHasTextures;
+            ImGui.NewFrame();
+            ImGui.EndFrame();
+            var document = new EditorDocument(Environment.GetEnvironmentVariable("SHARPFAI_BURST_CHART"));
+            if (document.LastFloor < 8) document.InsertTiles(0, new double[8]);
+            using var renderer = PrepareRenderer(document, out var timing);
+            using var calibration = new AudioCalibrationWindow();
+            var editor = (EditorWindow)RuntimeHelpers.GetUninitializedObject(typeof(EditorWindow));
+            Set(editor, "_document", document);
+            Set(editor, "_settingsWindow", new ApplicationSettingsWindow());
+            Set(editor, "_audioCalibration", calibration);
+            Set(editor, "_playback", renderer);
+            Set(editor, "_applicationSettings", ApplicationSettings.EditorDefaults);
+            var view = typeof(EditorWindow).GetField("_playbackView", PrivateInstance)!;
+            view.SetValue(editor, Enum.Parse(view.FieldType, "Manual"));
+            Set(editor, "_displayedRevision", typeof(EditorWindow).GetProperty("CurrentPlaybackRevision", PrivateInstance)!.GetValue(editor));
+            renderer.SetManualPlay(true);
+            renderer.PlaySession.NoFail = true;
+            renderer.Play();
+            renderer.PlaySession.Advance(timing.EntryTimes[1] - .01, 0, 0, [], 1);
+            var feed = typeof(EditorWindow).GetMethod("FeedEditorKey", PrivateInstance)!
+                .CreateDelegate<Action<OpenTK.Windowing.Common.KeyboardKeyEventArgs, bool, double?>>(editor);
+            double interval = duration / taps;
+            int before = context->InputEventsQueue.Size;
+            var elapsed = Stopwatch.StartNew();
+            for (int i = 0; i < taps; i++)
+            {
+                var args = new OpenTK.Windowing.Common.KeyboardKeyEventArgs(Keys.A + i % 8, 0, 0, false);
+                feed(args, true, i * interval);
+                feed(args, false, (i + .5) * interval);
+            }
+            int queued = context->InputEventsQueue.Size - before;
+            TestContext.Out.WriteLine($"Floors={renderer.FloorCount}, input={elapsed.Elapsed.TotalMilliseconds:F3}ms, UI events={queued}");
+            Assert.That(renderer.PlayInput.PendingCount, Is.EqualTo(taps * 2));
+            Assert.That(renderer.PlayInput.Pending[^1].Time, Is.EqualTo(duration - .5 * interval).Within(1e-10));
+            renderer.EnableAudioOutput = false;
+            Set(renderer, "_playTime", renderer.PlaySession.Time);
+            elapsed.Restart();
+            renderer.Tick(duration);
+            TestContext.Out.WriteLine($"Tick={elapsed.Elapsed.TotalMilliseconds:F3}ms, texts={renderer.PlaySession.HitTexts.Count}");
+            Assert.That(renderer.PlayInput.PendingCount, Is.Zero);
+            Assert.That(queued, Is.Zero);
+            Assert.That(renderer.PlaySession.HitTexts.Count, Is.LessThanOrEqualTo(HitTextBuffer.Capacity));
+            Assert.That(renderer.PlaySession.Stats.Total, Is.GreaterThan(HitTextBuffer.Capacity));
+
+            var chord = new OpenTK.Windowing.Common.KeyboardKeyEventArgs(Keys.B, 0, KeyModifiers.Control, false);
+            feed(chord, true, duration + .01);
+            feed(chord, false, duration + .02);
+            Assert.That(context->InputEventsQueue.Size, Is.EqualTo(before));
+            io->WantTextInput = 1;
+            feed(chord, true, duration + .03);
+            io->WantTextInput = 0;
+            int afterTyping = context->InputEventsQueue.Size;
+            Assert.That(afterTyping, Is.GreaterThan(before));
+            feed(chord, false, duration + .04);
+            Assert.That(context->InputEventsQueue.Size, Is.GreaterThan(afterTyping));
+        }
+        finally { ImGui.DestroyContext(context); }
+    }
 
     [TestCase(Keys.LeftShift)]
     [TestCase(Keys.RightShift)]
@@ -51,10 +265,10 @@ public sealed class PlaybackTransportTests
             renderer.SetManualPlay(true);
             renderer.Play();
             var args = new OpenTK.Windowing.Common.KeyboardKeyEventArgs(key, 0, 0, false);
-            Call(editor, "FeedPlaybackKey", args, true);
-            Call(editor, "FeedPlaybackKey", args, false);
-            Assert.That(renderer.PlayInput.Pending.ToArray().Select(e => (e.Code, e.Pressed)),
-                Is.EqualTo(new[] { ((int)key, true), ((int)key, false) }));
+            Call(editor, "FeedPlaybackKey", args, true, .123);
+            Call(editor, "FeedPlaybackKey", args, false, .127);
+            Assert.That(renderer.PlayInput.Pending.ToArray().Select(e => (e.Code, e.Pressed, e.Time)),
+                Is.EqualTo(new[] { ((int)key, true, .123), ((int)key, false, .127) }));
         }
         finally { ImGui.DestroyContext(context); }
     }
@@ -93,7 +307,7 @@ public sealed class PlaybackTransportTests
         Assert.That(renderer.PlayTime, Is.EqualTo(paused));
 
         Toggle();
-        Call(editor, "UpdatePlayback");
+        Call(editor, "UpdatePlayback", 0d);
         Assert.That(renderer.IsPlaying, Is.True);
         Assert.That(renderer.PlayTime, Is.EqualTo(paused));
 
@@ -175,7 +389,7 @@ public sealed class PlaybackTransportTests
             double mainEnd = main.Duration;
 
             Call(editor, "ApplyPlaybackShortcuts", (KeyModifiers)0);
-            Call(editor, "UpdatePlayback");
+            Call(editor, "UpdatePlayback", 0d);
 
             Assert.That(main.IsPlaying, Is.True);
             Assert.That(main.PlayTime, Is.EqualTo(timing.EntryTimes[1] + 2.4).Within(.00001));
@@ -217,8 +431,8 @@ public sealed class PlaybackTransportTests
             renderer.SetManualPlay(true);
             renderer.Play();
             var args = new OpenTK.Windowing.Common.KeyboardKeyEventArgs(Keys.Space, 0, 0, false);
-            Call(editor, "FeedPlaybackKey", args, true);
-            Call(editor, "FeedPlaybackKey", args, false);
+            Call(editor, "FeedPlaybackKey", args, true, .1);
+            Call(editor, "FeedPlaybackKey", args, false, .2);
             Call(editor, "ApplyPlaybackShortcuts", (KeyModifiers)0);
 
             Assert.That(renderer.IsPlaying, Is.EqualTo(!allowSpacePause));
@@ -268,8 +482,8 @@ public sealed class PlaybackTransportTests
                 renderer.Play();
                 view.SetValue(editor, Enum.Parse(view.FieldType, mode));
                 Assert.That(decorations.Items.Single().At(renderer.PlayTime).Position.X, Is.Zero);
-                Call(editor, "FeedPlaybackKey", args, true);
-                Call(editor, "FeedPlaybackKey", args, false);
+                Call(editor, "FeedPlaybackKey", args, true, .1);
+                Call(editor, "FeedPlaybackKey", args, false, .2);
                 Assert.That(renderer.IsPlaying, Is.True);
                 Assert.That(decorations.Items.Single().At(renderer.PlayTime).Position,
                     Is.EqualTo(new OpenTK.Mathematics.Vector2(4, 6)));

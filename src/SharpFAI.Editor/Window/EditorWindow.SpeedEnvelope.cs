@@ -20,21 +20,44 @@ internal sealed unsafe partial class EditorWindow
     private float _speedGraphMax;
     private string? _speedError;
 
-    private void DrawCanvasSpeedContext(EditorDocument document, (int First, int Last) range,
+    private void DrawCanvasSelectionContext(EditorDocument document, (int First, int Last) range,
         LevelRenderer renderer, Vector2 cursor)
     {
         if (_playbackView != PlaybackView.Edit || _startPlayback || _playback?.IsPlaying == true ||
-            renderer.IsPlaying || _pathLocked || range.First >= range.Last) return;
+            renderer.IsPlaying || range.First > range.Last || range.Last > document.LastFloor) return;
 
         string popup = document.IsBranchDocument ? "##branch-speed-context" : "##main-speed-context";
         if (ImGui.GetIO()->KeyShift == 0 && ImGui.IsItemClicked((int)ImGuiMouseButton.ImGuiMouseButton_Right) != 0)
         {
-            int hit = renderer.PickFloor(cursor);
-            if (hit >= range.First && hit <= range.Last) ImGui.OpenPopup(popup);
+            renderer.PickFloors(cursor, _canvasFloorHits);
+            if (_canvasFloorHits.Any(hit => hit >= range.First && hit <= range.Last)) ImGui.OpenPopup(popup);
         }
-        if (ImGui.BeginPopup(popup) == 0) return;
-        DrawSpeedEnvelopeItem(document, range);
+        // Canvas popups otherwise inherit the canvas's compact style. Keep the
+        // rounded menu surface clear of the labels at every UI scale.
+        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_WindowPadding, WidgetDraw.V2(12 * _uiScale, 9 * _uiScale));
+        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_FramePadding, WidgetDraw.V2(8 * _uiScale, 5 * _uiScale));
+        ImGui.PushStyleVar((int)ImGuiStyleVar.ImGuiStyleVar_ItemSpacing, WidgetDraw.V2(8 * _uiScale, 6 * _uiScale));
+        if (ImGui.BeginPopup(popup) == 0)
+        {
+            ImGui.PopStyleVar(3);
+            return;
+        }
+        if (range.First == range.Last)
+        {
+            if (ImGui.MenuItem(L.IsChinese ? "导入谱面…" : "Import chart…", null, 0, (byte)(_pathLocked ? 0 : 1)) != 0)
+                ImportChartAtFloor(document, range.First);
+            if (_pathLocked) WidgetDraw.TextDisabled(L.IsChinese ? "请先解锁轨道。" : "Unlock the track first.");
+            else if (document.IsBranchDocument)
+                WidgetDraw.TextDisabled(L.IsChinese ? "分轨仅导入砖块和计时事件。" : "Branches import tiles and timing events only.");
+        }
+        else
+        {
+            if (ImGui.MenuItem(L.IsChinese ? "收藏轨道…" : "Favorite track…") != 0)
+                StartTrackFavorite(document, range);
+            if (!_pathLocked) DrawSpeedEnvelopeItem(document, range);
+        }
         ImGui.EndPopup();
+        ImGui.PopStyleVar(3);
     }
 
     private void DrawSpeedEnvelopeItem(EditorDocument document, (int First, int Last) range)

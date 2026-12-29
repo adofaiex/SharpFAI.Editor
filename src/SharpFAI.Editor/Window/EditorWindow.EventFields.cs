@@ -117,8 +117,7 @@ internal sealed unsafe partial class EditorWindow
                         if (path is null || _document != binding.Document || _document.ChangeVersion != version) return;
                         try
                         {
-                            string asset = eventSound || field.Key == "decorationImage" ? _document.ImportAsset(path) :
-                                basePath is not null ? Path.GetRelativePath(basePath, path) : path;
+                            string asset = AssetReferenceForSelection(field, eventSound, basePath, path);
                             CommitProperty(binding, new JValue(asset));
                         }
                         catch (Exception error) { ShowError(error); }
@@ -129,14 +128,22 @@ internal sealed unsafe partial class EditorWindow
                 if (extensions.Count > 0) filter.Filter.Add(title, extensions);
                 string[]? paths = NativeFileDialog.NativeFileDialog.GetFileDialog()?.OpenFile(title, basePath ?? "", filter);
                 if (paths is { Length: > 0 })
-                    updated = new JValue(eventSound || field.Key == "decorationImage" ? _document.ImportAsset(paths[0]) :
-                        basePath is not null ? Path.GetRelativePath(basePath, paths[0]) : paths[0]);
+                    updated = new JValue(AssetReferenceForSelection(field, eventSound, basePath, paths[0]));
 #endif
             }
             catch (Exception error) { ShowError(error); }
         }
         WidgetDraw.ItemTooltip(L.T("PropertyBrowse"));
         return updated;
+    }
+
+    private string AssetReferenceForSelection(EditorField field, bool eventSound, string? basePath, string path)
+    {
+        if (field.Key == "songFilename")
+            return _document.ImportSong(path);
+        if (eventSound || field.Key == "decorationImage")
+            return _document.ImportAsset(path);
+        return basePath is not null ? Path.GetRelativePath(basePath, path) : path;
     }
 
     private bool ReserveFieldButton(string button)

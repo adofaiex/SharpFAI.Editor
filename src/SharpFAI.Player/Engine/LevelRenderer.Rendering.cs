@@ -157,7 +157,9 @@ public sealed unsafe partial class LevelRenderer
         double delta = now - _lastFrameTime;
         _lastFrameTime = now;
 
-        if (delta <= 0.0 || delta > 1.0)
+        // A manual provider queues notes after the clock advances, so an empty hardware
+        // queue is not a reason to discard a long frame.
+        if (delta <= 0.0 || delta > 1.0 && !(_isPlaying && ManualAttemptActive))
         {
             return;
         }
@@ -196,6 +198,7 @@ public sealed unsafe partial class LevelRenderer
     private SceneRenderView? _sceneRenderView;
     private bool _lastFrameRenderedScene;
     internal (Vector2 Position, float Zoom, float Rotation) RenderedCamera { get; private set; }
+    internal Matrix4 HitTextProjection { get; private set; }
     internal float PreviewZoomMultiplier { get; set; } = 1f;
     internal string? PreviewPlanetFollowTag { get; set; }
     private (ImageDecorationTimeline? Timeline, string? Tag, ImageDecorationTimeline.Item[] Items) _previewFollowPlanets;
@@ -316,6 +319,7 @@ public sealed unsafe partial class LevelRenderer
             // Observe OFF frames too, so a seek or resize cannot revive stale filter output.
             _filterBackend?.ObserveCameraFrame(_playTime);
             bool mainCamera = _sceneRenderView is not null || !_cameraRenderDisabled || _cameraFree;
+            HitTextProjection = mainCamera ? _sceneRenderView?.WorldProjection ?? _camera.ViewProjection : default;
             bool filtersDue = _visualSettings.CameraFilters && mainCamera && _filterTimeline?.HasDueEvent(_playTime) == true;
             bool backgroundDue = _visualSettings.CameraFilters && _backgroundFilterTimeline?.HasDueEvent(_playTime) == true;
             bool screenActive = _visualSettings.ScreenEffects && mainCamera && _sceneEffects?.HasScreenEffect(_playTime) == true;

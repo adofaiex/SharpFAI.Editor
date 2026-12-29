@@ -87,7 +87,7 @@ internal sealed unsafe class AudioCalibrationWindow : IDisposable
                 ImGui.TextUnformatted(Tr(chinese, "音频设备不可用", "Audio device unavailable"));
             }
 
-            DrawFlash(IsMeasuring ? 0.0 : _clicks?.Position ?? 0.0);
+            DrawFlash(_clicks?.Position ?? 0.0);
             if (IsMeasuring)
             {
                 ImGui.ProgressBar(_measurement.Count / (float)TapMeasurement.RequiredTaps, new ImVec2 { x = -1f },

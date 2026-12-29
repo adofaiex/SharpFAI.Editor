@@ -135,6 +135,8 @@ public sealed unsafe partial class LevelRenderer
                 timeline.TriggerCollision(definition.EventTags, _playTime);
             else if (manual && PlaySession.FailByHitbox())
             {
+                if (PlaySession.LastHit is { Failed: true } miss)
+                    ShowHitText(miss);
                 timeline.TriggerCondition(_currentIndex, HitMargin.Overload, _playTime, failed: true);
                 Pause();
                 break;

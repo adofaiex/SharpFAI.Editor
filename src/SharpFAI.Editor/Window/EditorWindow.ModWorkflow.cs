@@ -32,6 +32,8 @@ internal sealed partial class EditorWindow
             CancellationToken token) => ui.Dispatch(() =>
         {
             CheckRevision(revision);
+            if (editor._favoriteSession is not null)
+                throw new InvalidOperationException("Return from favorite editing before opening a chart.");
             string file = AbsoluteFile(path, ".adofai", ".json");
             editor.FinishNumericEdit();
             CheckRevision(revision);
@@ -47,6 +49,8 @@ internal sealed partial class EditorWindow
             CancellationToken token) => ui.Dispatch(() =>
         {
             CheckRevision(revision);
+            if (editor._favoriteSession is not null)
+                throw new InvalidOperationException("Save the favorite in the editor before saving a chart.");
             string file = AbsoluteFile(path, ".adofai", ".json");
             editor.FinishNumericEdit();
             var document = CheckRevision(revision);

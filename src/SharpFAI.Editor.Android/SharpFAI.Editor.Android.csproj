@@ -9,7 +9,7 @@
     <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
     <ApplicationId>cn.starray.sharpfai</ApplicationId>
     <ApplicationTitle>SharpFAI Editor</ApplicationTitle>
-    <ApplicationVersion>9</ApplicationVersion>
+    <ApplicationVersion>10</ApplicationVersion>
     <ApplicationDisplayVersion>$(VersionPrefix)</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- APKs installed directly with adb must contain the app, not depend on a previous fast deployment. -->
@@ -33,6 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../../docs/user-guide.md" LogicalName="SharpFAI.Editor.UserGuide.md" />
     <EmbeddedResource Include="..\SharpFAI.Player\Resources\Fonts\NotoSansCJK-Regular.otf"
                       Link="Resources\Fonts\NotoSansCJK-Regular.otf"
                       LogicalName="SharpFAI.Editor.Android.NotoSansCJK" />

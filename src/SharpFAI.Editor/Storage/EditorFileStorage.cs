@@ -80,14 +80,14 @@ internal static class EditorFileStorage
     }
 
     internal static void SaveChartWithAssets(string destination, JObject chart, string sourceDirectory,
-        bool overwrite = true)
+        bool overwrite = true, JToken? alreadyImportedSong = null)
     {
         string destinationDirectory = Path.GetDirectoryName(destination)!;
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var copied = new List<string>();
         try
         {
-            foreach (string path in ReferencedAssets(chart, sourceDirectory).Distinct(comparer))
+            foreach (string path in ReferencedAssets(chart, sourceDirectory, alreadyImportedSong).Distinct(comparer))
             {
                 string relative = Path.GetRelativePath(sourceDirectory, path);
                 string target = Path.GetFullPath(relative, destinationDirectory);
@@ -122,13 +122,14 @@ internal static class EditorFileStorage
         }
     }
 
-    private static IEnumerable<string> ReferencedAssets(JObject root, string directory)
+    private static IEnumerable<string> ReferencedAssets(JObject root, string directory, JToken? alreadyImportedSong = null)
     {
         foreach (JObject chart in AssetChartRoots(root))
         {
             foreach (JValue reference in AssetReferences(chart))
-                if (Resolve(reference) is { } path) yield return path;
+                if (!ReferenceEquals(reference, alreadyImportedSong) && Resolve(reference) is { } path) yield return path;
             if (chart["settings"]?["songFilename"] is JValue { Value: string song } && !Path.IsPathRooted(song) &&
+                !ReferenceEquals(chart["settings"]?["songFilename"], alreadyImportedSong) &&
                 LevelAudioLocator.Find(new Level(chart.ToObject<Dictionary<string, object>>()!),
                     Path.Combine(directory, "level.adofai")) is { } actual)
                 yield return Path.GetFullPath(actual);
@@ -179,6 +180,54 @@ internal static class EditorFileStorage
                 if (asset is JValue value) yield return value;
                 if (item["trackTexture"] is JValue texture) yield return texture;
             }
+        }
+    }
+
+    internal static void CopyImportedAssets(JObject root, string sourceDirectory, string targetDirectory, string prefix)
+    {
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var paths = new Dictionary<string, string>(comparer);
+        var usedNames = new HashSet<string>(comparer);
+        var copied = new List<string>();
+        try
+        {
+            foreach (JValue reference in AssetReferences(root))
+            {
+                if (reference.Value is not string name || string.IsNullOrWhiteSpace(name)) continue;
+                string source = Path.GetFullPath(name, sourceDirectory);
+                if (ReferenceEquals(reference, root["settings"]?["songFilename"]))
+                    source = LevelAudioLocator.Find(new Level(root.ToObject<Dictionary<string, object>>()!),
+                        Path.Combine(sourceDirectory, "level.adofai")) ?? source;
+                // Names for built-in resources, and missing source resources, remain intact.
+                if (!File.Exists(source)) continue;
+                if (!paths.TryGetValue(source, out string? relative))
+                {
+                    string local = Path.GetRelativePath(sourceDirectory, source);
+                    if (!EditorDocument.IsLocalAsset(local)) local = Path.Combine("external", Path.GetFileName(source));
+                    string candidate = local;
+                    for (int suffix = 2; !usedNames.Add(candidate); suffix++)
+                        candidate = Path.Combine(Path.GetDirectoryName(local) ?? "",
+                            Path.GetFileNameWithoutExtension(local) + "-" + suffix + Path.GetExtension(local));
+                    relative = Path.Combine(prefix, candidate);
+                    string target = Path.Combine(targetDirectory, relative);
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    using var input = File.OpenRead(source);
+                    using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    copied.Add(target);
+                    input.CopyTo(output);
+                    paths.Add(source, relative);
+                }
+                reference.Value = relative.Replace('\\', '/');
+            }
+        }
+        catch
+        {
+            foreach (string file in copied)
+            {
+                try { File.Delete(file); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+            throw;
         }
     }
 

@@ -54,7 +54,11 @@ public sealed class WindowedCanvasTests
                 Assert.That(Get<bool>("_playbackFrameAvailable"), Is.True);
             }
             var settings = Geometry("###settings");
+            var speedTimeout = typeof(EditorWindow).GetField("_showSpeedUntil", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            speedTimeout.SetValue(window, double.PositiveInfinity);
             Save("background.png");
+            var center = ImGui.DockBuilderGetNode(GlassDockLayout.Id)->CentralNode;
+            AssertSpeedVisible(center->Pos.x + center->Size.x, center->Pos.y + center->Size.y);
 
             Invoke("SetMainCanvasWindowed", true);
             Frames();
@@ -67,6 +71,45 @@ public sealed class WindowedCanvasTests
             AssertContentInput("###main-canvas");
             Assert.That(Get<int>("_playbackWidth"), Is.LessThan(window!.ClientSize.X));
             Save("docked.png");
+            var content = Get<ImVec2>("_mainCanvasContentMax");
+            AssertSpeedVisible(content.x, content.y);
+            speedTimeout.SetValue(window, 0d);
+
+            typeof(EditorWindow).GetField("_openUserGuide", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(window, true);
+            Frames(3);
+            var guide = ImGui.FindWindowByName("###user-guide");
+            Assert.That(guide != null && guide->Active != 0, Is.True);
+            Save("user-guide.png");
+            using (var stream = Get<EditorWindowStream>("_windowStream").TryOpen()!)
+            {
+                float x = guide->Pos.x + guide->Size.x * .25f;
+                float y = guide->Pos.y + guide->TitleBarHeight + guide->WindowPadding.y + ImGui.GetFrameHeight() * .5f;
+                Send(stream, EditorWindowInputKind.Move, x, y);
+                Send(stream, EditorWindowInputKind.Button, x, y, true);
+                Send(stream, EditorWindowInputKind.Button, x, y);
+                stream.SendInputAsync(new(EditorWindowInputKind.Text, Text: "Ctrl+Shift+S"), default)
+                    .AsTask().GetAwaiter().GetResult();
+                Frames(2);
+                Assert.That(Get<UserGuide.Chapter[]>("_guideResults").Select(c => c.Title), Does.Contain("快捷键速查"));
+                Assert.That(Get<string>("_guideSearch"), Is.EqualTo("Ctrl+Shift+S"));
+                y = guide->Pos.y + guide->Size.y * .8f;
+                Send(stream, EditorWindowInputKind.Move, x, y);
+                Send(stream, EditorWindowInputKind.Button, x, y, true);
+                Send(stream, EditorWindowInputKind.Button, x, y);
+            }
+            Save("user-guide-search.png");
+            using (var stream = Get<EditorWindowStream>("_windowStream").TryOpen()!)
+            {
+                foreach (bool down in new[] { true, false })
+                {
+                    stream.SendInputAsync(new(EditorWindowInputKind.Key, KeyCode: "Escape", Down: down), default)
+                        .AsTask().GetAwaiter().GetResult();
+                    Frame();
+                }
+            }
+            Assert.That(guide->Active, Is.Zero);
+            AssertScene();
 
             Invoke("PlaceMainCanvas", false);
             Frames();
@@ -168,6 +211,17 @@ public sealed class WindowedCanvasTests
             Environment.SetEnvironmentVariable("SHARPFAI_DATA_DIRECTORY", previousData);
             Environment.SetEnvironmentVariable("SHARPFAI_SETTINGS_FILE", previousSettings);
             L.Language = language;
+        }
+
+        void AssertSpeedVisible(float right, float bottom)
+        {
+            var foreground = ImGui.GetForegroundDrawList(ImGui.GetMainViewport());
+            int vertices = 0;
+            foreach (var vertex in foreground->VtxBuffer.AsSpan())
+                if (vertex.pos.x > right - 150 && vertex.pos.x < right &&
+                    vertex.pos.y > bottom - 60 && vertex.pos.y < bottom && (vertex.col >> 24) > 0)
+                    vertices++;
+            Assert.That(vertices, Is.GreaterThan(16), "Speed text must be in front of the panels in the visible canvas.");
         }
 
         void AssertContentInput(string name)

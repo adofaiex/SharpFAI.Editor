@@ -44,11 +44,11 @@ public sealed class EditorChartFilesTests
     {
         string path = Path.Combine(_directory.FullName, "compact-by-default.adofai");
         const string original = """
-            {"angleData":[0,45,90],"settings":{"bpm":120},"actions":[
+            {"angleData":[0,45,90,135],"settings":{"bpm":120},"actions":[
              {"floor":1,"eventType":"Twirl"},
              {"eventType":"Twirl","floor":2},
              {"floor":3,"eventType":"Twirl","active":false},
-             {"floor":3,"eventType":"Twirl","custom":{"keep":[1,null,"谱面"]}}
+             {"floor":4,"eventType":"Twirl","custom":{"keep":[1,null,"谱面"]}}
             ],"decorations":[],"metadata":{"keep":true}}
             """;
         File.WriteAllText(path, original);
@@ -66,6 +66,45 @@ public sealed class EditorChartFilesTests
         document.Undo();
         document.Save(path);
         Assert.That(JToken.DeepEquals(JObject.Parse(original), JObject.Parse(File.ReadAllText(path))), Is.True);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void OpenKeepsOneTwirlPerFloorAndPreservesOrderAndEnabledState(bool compact)
+    {
+        string path = Path.Combine(_directory.FullName, "duplicate-twirls.adofai");
+        const string original = """
+            {"angleData":[0,45,90],"settings":{"bpm":120},"decorations":[],"actions":[
+             {"floor":0,"eventType":"Twirl"},
+             {"floor":1,"eventType":"Twirl","active":false},
+             {"floor":1,"eventType":"MoveCamera","tag":"a"},
+             {"floor":2,"eventType":"Twirl","active":"Disabled","tag":"keep"},
+             {"floor":1,"eventType":"Twirl","custom":{"keep":[1,null,"谱面"]}},
+             {"floor":0,"eventType":"Twirl"},
+             {"floor":3,"eventType":"Twirl","active":false},
+             {"floor":1,"eventType":"Twirl"},
+             {"floor":3,"eventType":"Twirl"},
+             {"floor":1,"eventType":"MoveCamera","tag":"b"},
+             {"floor":2,"eventType":"Twirl","active":false},
+             {"floor":3,"eventType":"Twirl","tag":"later"}
+            ]}
+            """;
+        File.WriteAllText(path, original);
+        var document = new EditorDocument(path, compact);
+        Assert.That(document.Modified || document.CanUndo, Is.False);
+        Assert.That(File.ReadAllText(path), Is.EqualTo(original));
+        Assert.That(document.ActionTokens.OfType<JRaw>().Count(), Is.EqualTo(compact ? 2 : 0));
+        Assert.That(document.FloorAntennaEvents(0).Twirl, Is.EqualTo(1));
+        Assert.That(document.FloorAntennaEvents(1).Twirl, Is.EqualTo(1));
+        Assert.That(document.FloorAntennaEvents(2).Twirl, Is.Zero);
+        Assert.That(document.FloorAntennaEvents(3).Twirl, Is.EqualTo(1));
+        Assert.That(document.Events(2).Single()["tag"]!.Value<string>(), Is.EqualTo("keep"));
+        Assert.That(document.Events(3).Single()["tag"], Is.Null);
+        var source = (JArray)JObject.Parse(original)["actions"]!;
+        var expected = new JArray(source[0], source[2], source[3], source[4], source[8], source[9]);
+        document.Save(path);
+        Assert.That(JToken.DeepEquals(JObject.Parse(File.ReadAllText(path))["actions"], expected), Is.True);
+        Assert.That(new EditorDocument(path).ActionTokens.Count(), Is.EqualTo(expected.Count));
     }
 
     [Test]

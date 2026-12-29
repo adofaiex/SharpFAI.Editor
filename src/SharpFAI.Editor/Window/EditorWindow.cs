@@ -39,6 +39,9 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
     private static uint EditorDockspaceId => GlassDockLayout.Id;
 
     private readonly EditorRuntimePerformance _runtimePerformance = new();
+#if !ANDROID
+    private readonly ManualPlayKeyboard _manualKeyboard;
+#endif
     private readonly EditorGpuTiming _gpuTiming = new();
     private readonly EditorCatalog _catalog;
     private EditorDocument _document;
@@ -84,6 +87,13 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         _catalog = catalog;
         _document = document;
         _commandLineLanguage = commandLineLanguage;
+#if !ANDROID
+        _manualKeyboard = new(_playbackClock, (args, pressed, time) =>
+        {
+            ReleaseRemoteInput();
+            FeedEditorKey(args, pressed, time);
+        }, isForeground: ManualPlayKeyboard.ForegroundCheck(WindowPtr));
+#endif
     }
 
     protected override void OnLoad()
@@ -148,7 +158,11 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         OpenInitialBranch();
 #if !ANDROID
         _inputMethod = WindowInputMethod.Create(WindowPtr);
-        TextInput += e => ImGuiIO.AddInputCharacter(io, (uint)e.Unicode);
+        TextInput += e =>
+        {
+            if (_playbackView != PlaybackView.Manual || io->WantTextInput != 0)
+                ImGuiIO.AddInputCharacter(io, (uint)e.Unicode);
+        };
         MouseWheel += e =>
         {
             ReleaseRemoteInput();
@@ -158,10 +172,10 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
                 KeyboardState.IsKeyDown(Keys.LeftAlt) || KeyboardState.IsKeyDown(Keys.RightAlt));
         };
         MouseMove += _ => FeedMouse();
-        MouseDown += e => { FeedMouse(); FeedPlaybackMouse(e.Button, true); };
-        MouseUp += e => { FeedMouse(); FeedPlaybackMouse(e.Button, false); };
-        KeyDown += e => { ReleaseRemoteInput(); FeedEditorKey(e, true); };
-        KeyUp += e => { ReleaseRemoteInput(); FeedEditorKey(e, false); };
+        MouseDown += e => { _manualKeyboard.Drain(); FeedMouse(); FeedPlaybackMouse(e.Button, true); };
+        MouseUp += e => { _manualKeyboard.Drain(); FeedMouse(); FeedPlaybackMouse(e.Button, false); };
+        KeyDown += e => _manualKeyboard.WindowKey(e, true);
+        KeyUp += e => _manualKeyboard.WindowKey(e, false);
 #endif
         UpdateTitle();
     }
@@ -180,7 +194,10 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         }
         TickMods();
         ApplyPendingApplicationSettings();
-        _autoBackup.Update(_document, GetBranchDraft(_document));
+        if (_favoriteSession is { } session)
+            _autoBackup.Update(session.Parent, session.Branch is { Modified: true } branch && session.BranchId is { } id
+                ? new EditorDocument.BranchDraft(id, branch) : null);
+        else _autoBackup.Update(_document, GetBranchDraft(_document));
         bool visible = ClientSize.X > 0 && ClientSize.Y > 0;
         bool samplePerformance = visible && _playback?.IsPlaying == true &&
             _videoExport?.Request is null && _modFrameJob is null;
@@ -189,6 +206,9 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             : _playbackPerformance.BeginFrame(_document, samplePerformance);
         if (!visible)
         {
+#if !ANDROID
+            _manualKeyboard.Update(false);
+#endif
             AdvanceModPerformance();
             return;
         }
@@ -199,8 +219,10 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         io->DisplaySize = WidgetDraw.V2(ClientSize.X, ClientSize.Y);
         io->DisplayFramebufferScale = WidgetDraw.V2(FramebufferSize.X / (float)ClientSize.X, FramebufferSize.Y / (float)ClientSize.Y);
         io->DeltaTime = Math.Clamp((float)args.Time, 0.0001f, 0.1f);
+        double? inputFrameEnd = null;
 #if !ANDROID
         ImGui_ImplOpenGL3.NewFrame();
+        inputFrameEnd = _manualKeyboard.Drain();
 #endif
         FeedRemoteInput(io);
         _settingsWindow.BeginFrame(io);
@@ -239,7 +261,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             HandleShortcuts();
         _multiTrackWindowFocused = _multiTrackCanToggle = false;
         _numericDrawn = false;
-        UpdatePlayback();
+        UpdatePlayback(inputFrameEnd ?? _playbackClock.Elapsed.TotalSeconds);
         UpdateBranchPlayback();
         BeginModPerformanceSample();
         if (_canvasOnly)
@@ -274,6 +296,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             DrawPalette();
             DrawParticleEditor();
             DrawShortcuts();
+            DrawUserGuide();
             DrawFindComment();
             DrawVideoRender();
             if (_playbackPerformance.IsOpen)
@@ -282,6 +305,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
                     DrawToolGlassBackdrop);
             DrawAudioMonitor();
             DrawFreqTrack();
+            DrawTrackFavorites();
             DrawSpeedEnvelope();
             DrawMultiTrackWindow();
             DrawApplicationUpdate();
@@ -301,6 +325,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             if (_multiTrackPreview?.IsPlaying == true)
                 _multiTrackPreview.Pause();
         }
+        ReleaseUnusedModPreviews();
         _modUi?.DrawWindows(_settingsWindow.IsOpen);
         if (!_numericDrawn)
             FinishNumericEdit();
@@ -314,6 +339,9 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         _glassFitPanels = false;
 
 #if !ANDROID
+        _manualKeyboard.Update(IsFocused && _playbackView == PlaybackView.Manual && HasCurrentPlayback &&
+            !ShortcutOverlayOpen && io->WantTextInput == 0 && !_multiTrackWindowFocused && _modUi?.HasFocus != true &&
+            _videoExport?.Request is null && _modFrameJob is null);
         GL.Viewport(0, 0, FramebufferSize.X, FramebufferSize.Y);
         ImVec4 background = *ImGui.GetStyleColorVec4((int)ImGuiCol.ImGuiCol_DockingEmptyBg);
         GL.ClearColor(background.x, background.y, background.z, background.w);
@@ -425,7 +453,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 #if !ANDROID
         base.OnClosing(e);
 #endif
-        if (!_allowClose && HasUnsavedChartChanges)
+        if (!_allowClose && (HasUnsavedChartChanges || _favoriteSession is not null))
         {
             e.Cancel = true;
             _closeRequested = true;
@@ -441,7 +469,11 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             ImGuiIO.AddFocusEvent(ImGui.GetIO(), (byte)(e.IsFocused ? 1 : 0));
         if (!e.IsFocused)
         {
+#if !ANDROID
+            _manualKeyboard.Reset();
+#endif
             _spacePressModifiers = null;
+            _uiKeysDown?.Clear();
             _inputMethod?.Restore();
             ResetCanvasGesture();
             _dragDecoration = null;
@@ -451,6 +483,9 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 
     protected override void OnUnload()
     {
+#if !ANDROID
+        _manualKeyboard.Dispose();
+#endif
         SaveGlassWorkspace();
         EndModPerformance();
 #if ANDROID
@@ -469,6 +504,11 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         DisposeVideoRender();
         DisposeModFrameCapture();
         DisposeMultiTrackPreview();
+        _modPreviewCount = 0;
+        ReleaseUnusedModPreviews();
+        _favoritePreview.Dispose();
+        _draftPreview.Dispose();
+        _trackPreviews.Dispose();
         DisposePlayback();
         // The main track, branches, and output preview share the same OpenAL device.
         AudioEngine.Shutdown();
@@ -544,6 +584,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             DrawMenuItems();
             if (_glassCompactMenu) ImGui.EndMenu();
         }
+        if (_favoriteSession is not null) DrawFavoriteEditControls();
         DrawGlassHeaderDetails();
         DrawGlassControls();
         EndGlassMenu();
@@ -557,8 +598,12 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             if (ImGui.MenuItem(L.T("New"), "Ctrl+N") != 0) NewLevel();
             if (ImGui.MenuItem(L.T("Open"), "Ctrl+O") != 0) Confirm(Open);
             DrawOpenLastChartMenuItem();
-            if (ImGui.MenuItem(L.T("Save"), "Ctrl+S") != 0) Save();
-            if (ImGui.MenuItem(L.T("SaveAs"), "Ctrl+Shift+S") != 0) Save(true);
+            if (ImGui.MenuItem(_favoriteSession is null ? L.T("Save") : SaveFavoriteLabel, "Ctrl+S") != 0) Save();
+            if (_favoriteSession is not null)
+            {
+                if (ImGui.MenuItem(ReturnFromFavoriteLabel) != 0) ReturnFromFavorite();
+            }
+            else if (ImGui.MenuItem(L.T("SaveAs"), "Ctrl+Shift+S") != 0) Save(true);
             if (ImGui.MenuItem(L.IsChinese ? "导出原版兼容副本…" : "Export vanilla-compatible copy…") != 0)
                 PrepareCompatibleExport();
             _modUi?.DrawItems(MenuSlot.File);
@@ -612,6 +657,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
                 _showSettings = _showDecorations = _showInspector = _showPalette = _showTimeline = _resetLayout = true;
                 _showParticle = false;
                 _showFreqTrack = false;
+                _showTrackFavorites = false;
                 _showMultiTrackWindow = false;
             }
             ImGui.Separator();
@@ -621,7 +667,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         }
         if (ImGui.BeginMenu(L.T("Chart")) != 0)
         {
-            if (ImGui.BeginMenu(L.IsChinese ? "分轨" : "Branches") != 0)
+            if (_favoriteSession is null && ImGui.BeginMenu(L.IsChinese ? "分轨" : "Branches") != 0)
             {
                 if (ImGui.MenuItem(L.IsChinese ? "创建分轨" : "Create branch", "Ctrl+Shift+B", 0,
                         (byte)(BranchEditTarget is null && CanCreateBranch() ? 1 : 0)) != 0)
@@ -676,6 +722,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         }
         if (ImGui.BeginMenu(L.T("MenuTools")) != 0)
         {
+            if (ImGui.MenuItem(L.T("Name_TrackSettings"), "Ctrl+T", (byte)(_showTrackFavorites ? 1 : 0)) != 0)
+                OpenTrackFavorites();
             if (ImGui.MenuItem(L.T("Decorations")) != 0) _showDecorations = _focusDecorations = true;
             if (ImGui.MenuItem(L.T("ParticleEditor"), null, 0, (byte)(IsSelectedParticle ? 1 : 0)) != 0) OpenParticle();
             ImGui.Separator();
@@ -689,6 +737,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         _modUi?.DrawMenuBar();
         if (ImGui.BeginMenu(L.T("MenuHelp")) != 0)
         {
+            if (ImGui.MenuItem(L.T("UserGuide")) != 0) _openUserGuide = true;
             ToggleMenu(L.T("Shortcuts"), ref _showShortcuts, "Alt+Shift+H");
             ImGui.Separator();
             if (ImGui.MenuItem(L.T("About")) != 0)
@@ -819,7 +868,7 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         ApplyUiScale(uiScale);
         // Keep the live dock tree when replacing a document. Reloading its INI
         // during a menu frame detaches panels before they are drawn as tabs.
-        OpenInitialBranch();
+        if (_favoriteSession is null) OpenInitialBranch();
     }
 
     private void OpenInitialBranch()
@@ -850,6 +899,20 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         _document.Modified || _branchMain?.Modified == true || _branchEditor?.Modified == true;
 
     private void Confirm(Action next)
+    {
+        if (_favoriteSession is null) ConfirmCurrent(next);
+        else
+        {
+            FinishNumericEdit();
+            ConfirmCurrent(() =>
+            {
+                EndFavoriteEdit();
+                ConfirmCurrent(next);
+            });
+        }
+    }
+
+    private void ConfirmCurrent(Action next)
     {
         // A confirmation that is waiting for a save path still owns its continuation.
         if (_pending is not null) return;
@@ -891,6 +954,13 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 
     private void Save(bool saveAs = false, Action<bool>? completed = null)
     {
+        if (_favoriteSession is { } session)
+        {
+            bool saved = SaveFavoriteEdit(session);
+            if (completed is not null) completed(saved);
+            else if (saved) EndFavoriteEdit();
+            return;
+        }
 #if ANDROID
         if (!saveAs && _document.Path is { } current)
             SaveChosenPath(current, _document, completed);
@@ -1002,7 +1072,8 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
         if (ImGui.BeginPopupModal(L.T("Unsaved")) != 0)
         {
             WindowThemeRuntime.DrawBackground();
-            ImGui.TextUnformatted(L.T("SavePrompt"));
+            ImGui.TextUnformatted(_favoriteSession is null ? L.T("SavePrompt") :
+                L.IsChinese ? "保存对收藏轨道的修改？" : "Save changes to the favorite track?");
             bool save = ImGui.Button(L.T("Save"), default) != 0;
             ImGui.SameLine();
             bool discard = ImGui.Button(L.T("Discard"), default) != 0;
@@ -1041,7 +1112,9 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
             action?.Invoke();
     }
 
-    private string ChartFileName => Path.GetFileName(_document.Path) ?? L.T("Untitled");
+    private string ChartFileName => _favoriteSession is { } session
+        ? (L.IsChinese ? "编辑收藏 · " : "Editing favorite · ") + session.Favorite.Name
+        : Path.GetFileName(_document.Path) ?? L.T("Untitled");
     private string UnsavedChartMarker =>
         _document.Modified || _branchMain?.Modified == true || _branchEditor?.Modified == true ? " *" : "";
 
@@ -1065,8 +1138,15 @@ internal sealed unsafe partial class EditorWindow : EditorPlatformHost
 #endif
     }
 
+    private HashSet<Keys>? _uiKeysDown;
+
     private void FeedKey(KeyboardKeyEventArgs e, bool down)
     {
+        // A gameplay-only key-up must not re-submit the macro's modifier state to ImGui.
+        // A key pressed in a text box or before entering manual play still needs its release.
+        if (down) (_uiKeysDown ??= []).Add(e.Key);
+        else if (_uiKeysDown?.Remove(e.Key) != true) return;
+
         if (down && !e.IsRepeat && e.Key == Keys.Space)
             _spacePressModifiers = e.Modifiers;
         ImGuiIO* io = ImGui.GetIO();

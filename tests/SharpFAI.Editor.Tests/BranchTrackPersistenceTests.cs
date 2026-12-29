@@ -23,6 +23,25 @@ public sealed class BranchTrackPersistenceTests
     public void TearDown() => _directory.Delete(recursive: true);
 
     [Test]
+    public void OpeningWorkspaceDeduplicatesMainAndUnopenedBranchesIndependently()
+    {
+        string path = Path.Combine(_directory.FullName, "twirls.adofai");
+        var source = BranchCompositionTests.MainChart();
+        source["actions"] = JArray.Parse("""[{"floor":1,"eventType":"Twirl"},{"floor":1,"eventType":"Twirl"}]""");
+        var workspace = BranchWorkspaceData.Create(source);
+        workspace.Branches.Add(BranchTrack.Create("a", "分轨", 1, source) with { Source = source });
+        var outer = BranchCompositionTests.MainChart();
+        outer[BranchWorkspaceData.RootKey] = workspace.CreateJson();
+        File.WriteAllText(path, outer.ToString());
+        var chart = new EditorDocument(path);
+        Assert.That(EditorDocument.Type(chart.Events(1).Single()), Is.EqualTo("Twirl"));
+        Assert.That(chart.Branches.Single().Source["actions"]!.Count(), Is.EqualTo(1));
+        var saved = chart.BuildRootForBackup()[BranchWorkspaceData.RootKey]!;
+        Assert.That(saved["main"]!["actions"]!.Count(), Is.EqualTo(1));
+        Assert.That(saved["branches"]![0]!["source"]!["actions"]!.Count(), Is.EqualTo(1));
+    }
+
+    [Test]
     public void StartModeSwitchIsUndoableAndSurvivesSaveAndReopen()
     {
         string path = Path.Combine(_directory.FullName, "level.adofai");

@@ -316,6 +316,8 @@ internal sealed unsafe partial class EditorWindow
         float menuWidth = new[] { "MenuFile", "MenuEdit", "MenuView", "Chart", "MenuRender", "MenuTools", "MenuHelp" }
             .Sum(key => MenuWidth(L.T(key))) + MenuWidth(L.IsChinese ? "设置" : "Settings");
         if (_modUi is not null) menuWidth += 140 * _uiScale;
+        if (_favoriteSession is not null)
+            menuWidth += ButtonWidth(SaveFavoriteLabel) + ButtonWidth(ReturnFromFavoriteLabel) + 2 * ImGui.GetStyle()->ItemSpacing.x;
         _glassCompactMenu = menuWidth + 86 * _uiScale > b.ContentWidth * .5f;
         // Paint the menu color over the entire rounded capsule. The native bar
         // otherwise paints a shorter square strip before we center the controls.

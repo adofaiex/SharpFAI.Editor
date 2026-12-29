@@ -135,7 +135,7 @@ public sealed class EventStackingRegressionTests
     }
 
     [Test]
-    public void LegacyDuplicatesArePreservedOnLoadAndWholeTileCopy()
+    public void LegacyTwirlDuplicatesAreRemovedBeforeWholeTileCopy()
     {
         string path = Path.Combine(TestContext.CurrentContext.TestDirectory, $"stacking-{Guid.NewGuid():N}.adofai");
         try
@@ -151,8 +151,8 @@ public sealed class EventStackingRegressionTests
             Assert.That(document.Modified, Is.False);
             document.PasteTiles(2, 2, document.CopyTiles(1, 2), includeDecorations: true);
 
-            Assert.That(document.Events(1).Select(item => item.Value<int>("testValue")), Is.EqualTo(new[] { 1, 2 }));
-            Assert.That(document.Events(3).Select(item => item.Value<int>("testValue")), Is.EqualTo(new[] { 1, 2 }));
+            Assert.That(document.Events(1).Single().Value<int>("testValue"), Is.EqualTo(1));
+            Assert.That(document.Events(3).Single().Value<int>("testValue"), Is.EqualTo(1));
         }
         finally
         {

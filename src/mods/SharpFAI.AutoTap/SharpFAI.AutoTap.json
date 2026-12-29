@@ -1,0 +1,8 @@
+{
+  "manifestVersion": 1,
+  "id": "com.sharpfai.auto-tap",
+  "name": "SharpFAI AutoTap",
+  "version": "1.0.0",
+  "api": "[1.0.2,2.0.0)",
+  "entryType": "SharpFAI.AutoTap.AutoTapMod"
+}

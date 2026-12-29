@@ -12,6 +12,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../../docs/user-guide.md" LogicalName="SharpFAI.Editor.UserGuide.md" />
     <!-- HTTP Mods share the ASP.NET Core runtime in the editor process. -->
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="ImGui4NET" Version="$(ImGui4NETVersion)" />
